@@ -9,7 +9,7 @@ Rules (no ground truth is used here):
   indentation the code needs, so executing unwitnessed code fails loudly instead of silently
   doing something invented; inside brackets or a string its first line becomes a stand-in that
   keeps the statement parseable (``*__ghost_gap__(n),`` in a list or call, ``**...`` in a dict,
-  ``""" + ... + """`` in a string) and raises when evaluated in a function, or, evaluated at
+  a closed-and-reopened string around it in a string) and raises when evaluated in a function, or, evaluated at
   import, logs a data gap and contributes nothing (``__ghost_datagap__``); blank lines there
   would silently drop list elements, call arguments or text. Gaps inside docstrings stay blank;
 * if the filled file still does not parse, the whole file becomes a stub that raises on import;
