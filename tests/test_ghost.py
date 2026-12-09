@@ -165,3 +165,22 @@ def test_layout_lines_are_module_level_blanks_and_comments():
     from ghostrepo.footprint import layout_lines
     src = "import os\n\n\ndef f():\n    return 1\n# note\n\nclass C:\n    x = 1\n"
     assert layout_lines(src) & set(range(1, 10)) == {2, 3, 6, 7}
+
+
+def test_tab_indented_file_gets_tab_fills():
+    src = "class A:\n\tdef f(self):\n\t\tx = 1\n\t\treturn x\n\n\tdef g(self):\n\t\treturn 2\n"
+    known, total = _known(src, [3, 4, 7])
+    out, kind = build_python_file(known, total)
+    assert kind == "filled" and build_python_file.last_kept == len(known)
+    assert "\t\traise __GhostGap__(3)" in out.split("\n")
+
+
+def test_known_empty_module_stays_empty_and_patched_stub_stays_stub(tmp_path):
+    from ghostrepo.ghost import STUB_SRC, GhostRepo, apply_patch_edits
+    g = GhostRepo.from_world({"app/models.py": {}}, {"app/models.py": 0}, {"app/models.py", "app/x.py"})
+    assert g.files["app/models.py"].text == "" and g.files["app/x.py"].text == STUB_SRC
+    g.write(str(tmp_path))
+    patch = ("diff --git a/app/x.py b/app/x.py\n--- a/app/x.py\n+++ b/app/x.py\n@@ -40,2 +40,3 @@\n"
+             "     def f(self):\n+        return 1\n         pass\n")
+    apply_patch_edits(str(tmp_path), patch)
+    assert (tmp_path / "app/x.py").read_text() == STUB_SRC

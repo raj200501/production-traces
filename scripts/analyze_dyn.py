@@ -98,7 +98,9 @@ def grade(task: dict, reg: dict) -> dict:
         # fail such imports too (optional dependencies), so it is reported separately.
         hits = runs[h].get("hits") or {}
         sig_core = (hits.get("gap", 0) + hits.get("stub", 0)) > 0
-        sig = sig_core or hits.get("undef", 0) > 0  # + names missing from partial modules
+        # + names missing from partial modules (import hooks) or defined nowhere in the
+        # reconstruction although a failing run looked them up (from the run's error output)
+        sig = sig_core or hits.get("undef", 0) > 0 or hits.get("undef_out", 0) > 0
         sig_any = sig or hits.get("nomodule", 0) > 0
         if not v_strict:
             kind = "FR" if real else "TR"

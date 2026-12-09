@@ -131,6 +131,18 @@ def _closers(prefix: str) -> str:
     return out
 
 
+def _ind(width: int) -> str:
+    """Indentation of ``width`` columns in the style of the file being built (tabs or spaces):
+    Python rejects a block that mixes the two."""
+    if _FILL_FLAGS.get("tabs"):
+        return "\t" * (width // 8) + " " * (width % 8)
+    return " " * width
+
+
+def _unit() -> int:
+    return 8 if _FILL_FLAGS.get("tabs") else 4
+
+
 def _width(s: str) -> int:
     return len(_indent(s).expandtabs(8))
 
@@ -208,7 +220,7 @@ def _levels_ahead(base: int, target: int, ahead: list[str]) -> list[tuple[int, s
 
 
 def _openers(levels: list[tuple[int, str]], lineno: int) -> list[str]:
-    return [" " * w + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
+    return [_ind(w) + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
 
 
 def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
@@ -220,8 +232,8 @@ def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
         if wi <= w:
             break
         if ki == "try":
-            out.append(f"{' ' * stack[i - 1][0]}finally:")
-            out.append(f"{' ' * wi}pass")
+            out.append(f"{_ind(stack[i - 1][0])}finally:")
+            out.append(f"{_ind(wi)}pass")
     return out
 
 
@@ -248,11 +260,13 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     sig = next((ln for ln in cand if ln.strip() and not ln.lstrip().startswith("#")), None)
     target = _width(sig) if sig is not None else None
     at_eof = next_line is None or (sig is None and eof)
+    if at_eof:
+        _FILL_FLAGS["module_gap"] = True  # an unknown tail may hold top-level definitions
     widths = [w for w, _ in stack]
     in_func = any(k == "def" for _, k in stack)
 
     def body(width: int, kind_in_func: bool, k0: int, count: int, need_stmt: bool) -> list[str]:
-        sp = " " * width
+        sp = _ind(width)
         if not kind_in_func and count and not any(k in ("def", "class") for wd, k in stack[1:] if wd <= width):
             _FILL_FLAGS["module_gap"] = True  # unknown module-scope statements: names may be missing
         if kind_in_func:
@@ -271,7 +285,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if last is not None and _opens_block(last):
         opener = last.lstrip()
         okind = "def" if opener.startswith(("def ", "async def ")) else ("class" if opener.startswith("class ") else "other")
-        bw = target if (target is not None and target > _width(last)) else _width(last) + 4
+        bw = target if (target is not None and target > _width(last)) else _width(last) + _unit()
         func = okind == "def" or (okind != "class" and in_func)
         if target is not None and target > _width(last) and ahead:
             levels = _levels_ahead(_width(last), target, ahead)
@@ -290,14 +304,14 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
             w = min(deeper)
             func = any(k == "def" and wd <= w for wd, k in stack[1:])
             return body(w, func, 0, n, need_stmt=False)
-        sp = " " * target
+        sp = _ind(target)
         if clause in ("except", "finally"):
             if n == 1:
                 return [f"{sp}try: raise {GAP_EXC}({lineno})"]
-            return [f"{sp}try:"] + body(target + 4, True, 1, n - 1, need_stmt=False)
+            return [f"{sp}try:"] + body(target + _unit(), True, 1, n - 1, need_stmt=False)
         if n == 1:
             return [f"{sp}if __ghost_gap__({lineno}): pass"]
-        return [f"{sp}if __ghost_gap__({lineno}):"] + body(target + 4, True, 1, n - 1, need_stmt=False)
+        return [f"{sp}if __ghost_gap__({lineno}):"] + body(target + _unit(), True, 1, n - 1, need_stmt=False)
 
     cur = widths[-1]
     if target is None or target <= cur:
@@ -312,7 +326,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
             if any(k == "def" and wd <= cur for wd, k in stack[1:]):
                 # the rest of the block we leave is unwitnessed code that would run: end the block
                 # with a raise, so a function whose tail was never seen cannot silently return
-                head = [f"{' ' * cur}raise {GAP_EXC}({lineno})"]
+                head = [f"{_ind(cur)}raise {GAP_EXC}({lineno})"]
         if closing and len(head) + len(closing) <= n:
             if target is None:  # end of file: fill, then close the open try blocks
                 fill = body(cur, in_func, len(head), n - len(head) - len(closing), need_stmt=False)
@@ -356,6 +370,8 @@ _FILL_FLAGS: dict[str, bool] = {}
 
 def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
     _FILL_FLAGS.clear()
+    if any(t.startswith("\t") for t in lines.values()):
+        _FILL_FLAGS["tabs"] = True
     last = max(lines)
     end = max(total or 0, last) if total is not None else last
     out: list[str] = []
@@ -376,6 +392,10 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
             i += 1
         out.extend(_gap_fill(out, nxt, j - k, k, ahead, eof=i > end))
         k = j
+    if total is None:
+        # the file's length was never seen: whatever follows the last witnessed line is unknown, so
+        # a function cut there must not fall off its end and return None
+        out.extend(_gap_fill(out, None, 1, end + 1))
     # a file whose known content ends inside a string or brackets: close them past the end, where
     # no witnessed line can be displaced
     depth, in_str, _ = _context("\n".join(out) + "\n")
@@ -579,8 +599,11 @@ class _GhostMissingFinder:
     imports that fail under a package directory the reconstruction has."""
     @staticmethod
     def find_spec(name, path=None, target=None):
-        if _ghost_root and "." in name:
-            top = name.split(".")[0]
+        parts = name.split(".")
+        if _ghost_root and "." in name and not any(
+                x in ("tests", "test", "testing", "conftest") or x.startswith("test_") for x in parts):
+            # test modules are copied whole into every reconstruction: a missing one is really missing
+            top = parts[0]
             for base in (_ghost_root, _gos.path.join(_ghost_root, "src")):
                 if _gos.path.isdir(_gos.path.join(base, top)):
                     _ghost_note("nomodule", name)
@@ -605,7 +628,9 @@ class GhostRepo:
             kept = len(d)
             module_gap = False
             kept_lines = None
-            if path.endswith(".py"):
+            if path.endswith(".py") and total == 0:
+                src, kind = "", "exact"  # a file known to be empty (e.g. a Django models.py)
+            elif path.endswith(".py"):
                 src, kind = build_python_file(d, total)
                 kept = build_python_file.last_kept
                 module_gap = build_python_file.last_module_gap
@@ -895,11 +920,16 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
         dst = os.path.join(root, info["path"])
         src = os.path.join(root, old_path)
         if info["new"] or not os.path.exists(src):
-            text = ""
+            text = None if (not info["new"] and dst.endswith(".py")) else ""
         else:
             with open(src, encoding="utf-8", errors="surrogateescape") as fh:
                 text = fh.read()
-        new = apply_edits(text, info["hunks"]) if info["hunks"] else text
+        if text is None or (text == STUB_SRC and dst.endswith(".py")):
+            # a patch to a module the reconstruction never saw: it stays unknown (and loud), since
+            # positional edits on a stub would only produce a fragment of the real file
+            new = STUB_SRC
+        else:
+            new = apply_edits(text, info["hunks"]) if info["hunks"] else text
         if old_path != info["path"] and os.path.exists(src):
             os.remove(src)
         os.makedirs(os.path.dirname(dst) or root, exist_ok=True)

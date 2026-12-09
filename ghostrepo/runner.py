@@ -133,6 +133,35 @@ def copytree(src: str, dst: str) -> None:
     shutil.copytree(src, dst, symlinks=True)
 
 
+_MISSING_RES = [
+    ("name", re.compile(r"NameError: name '(\w+)' is not defined")),
+    ("mod", re.compile(r"ImportError: cannot import name '(\w+)' from '([\w.]+)'")),
+    ("mod", re.compile(r"AttributeError: module '([\w.]+)' has no attribute '(\w+)'")),
+    ("type", re.compile(r"AttributeError: type object '(\w+)' has no attribute '(\w+)'")),
+    ("obj", re.compile(r"AttributeError: '(\w+)' object has no attribute '(\w+)'")),
+]
+_BUILTIN_TYPES = {"NoneType", "str", "int", "float", "bool", "bytes", "dict", "list", "tuple", "set",
+                  "frozenset", "object", "type", "function", "method", "module", "generator"}
+
+
+def missing_names(out: str, cap: int = 50) -> list[str]:
+    """Names a failing run looked up and did not find, from the error messages in its output:
+    ``name:N``, ``mod:M:N`` (module M lacks N), ``type:T:N`` / ``obj:T:N`` (class T lacks N)."""
+    found: set[str] = set()
+    for kind, rx in _MISSING_RES:
+        for m in rx.findall(out):
+            if kind == "name":
+                found.add(f"name:{m}")
+            elif kind == "mod":
+                name, mod = (m[0], m[1]) if rx.pattern.startswith("ImportError") else (m[1], m[0])
+                found.add(f"mod:{mod}:{name}")
+            elif m[0] not in _BUILTIN_TYPES:
+                found.add(f"{kind}:{m[0]}:{m[1]}")
+        if len(found) >= cap:
+            break
+    return sorted(found)[:cap]
+
+
 class TaskEnv:
     def __init__(self, work: str, repo_git: str, base_commit: str):
         self.work = work
@@ -290,7 +319,7 @@ class TaskEnv:
                         examples.append(ln.strip()[:200])
             os.remove(hit_log)
         return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:],
-                "hits": hits, "hit_examples": examples}
+                "hits": hits, "hit_examples": examples, "missing_names": missing_names(out)}
 
     @staticmethod
     def trace_lines(trace_out: str) -> dict[str, list[int]]:
