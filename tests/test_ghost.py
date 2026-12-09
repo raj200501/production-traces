@@ -418,3 +418,35 @@ def test_literal_cut_at_unknown_end_of_file_is_closed_loudly():
     assert kind == "filled"
     ns = _exec_ghost(src)
     assert ns["X"] == [1, 2] and ns["_seen"] == [4]
+
+
+def test_a_gap_after_a_nested_block_raises_on_every_path_out_of_it():
+    """The unwitnessed lines after a nested block may continue it or the function around it. A
+    raise only inside the nested block is skipped by an ``if`` not taken or an empty loop, or is
+    dead after a ``return``: the function then fell off its end and returned None silently."""
+    import pytest
+    cases = [
+        # (lines, length, call that must raise)
+        ({1: "def f(x):", 2: "    if x:", 3: "        return 1", 5: "def g():", 6: "    return 2"}, 6, "f(False)"),
+        ({1: "def f(x):", 2: "    if x:", 3: "        y = 1", 5: "def g():", 6: "    return 2"}, 6, "f(False)"),
+        ({1: "def f(x):", 2: "    if x:", 3: "        y = 1", 5: "def g():", 6: "    return 2"}, 6, "f(True)"),
+        ({1: "def f(xs):", 2: "    for x in xs:", 3: "        print(x)"}, 4, "f([])"),
+        ({1: "def f(a):", 2: "    def inner(b):", 3: "        return b * 2"}, 4, "f(2)"),
+        ({1: "def f(x):", 2: "    if x:", 3: "        return 1", 5: "    return 3"}, 5, "f(False)"),
+        ({1: "def f():", 2: "    try:", 3: "        x = 1", 7: "def h():", 8: "    pass"}, 8, "f()"),
+    ]
+    for lines, n, call in cases:
+        src, kind = build_python_file(lines, n)
+        assert kind == "filled" and build_python_file.last_kept == len(lines), src
+        ns = _exec_ghost(src)
+        with pytest.raises(BaseException) as ei:
+            eval(call, ns)
+        assert type(ei.value).__name__ == "__GhostGap__", (call, src)
+
+
+def test_a_gap_after_a_return_between_methods_stays_quiet():
+    # nothing after ``return`` can run, and the class level gets no raise: methods stay callable
+    lines = {1: "class A:", 2: "    def m(self):", 3: "        return 1", 5: "    def n(self):", 6: "        return 2"}
+    src, kind = build_python_file(lines, 6)
+    ns = _exec_ghost(src)
+    assert ns["A"]().m() == 1 and ns["A"]().n() == 2

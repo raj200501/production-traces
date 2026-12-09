@@ -1,0 +1,399 @@
+"""Disclosure on demand: answer a reconstruction's signals with exactly the code they name.
+
+A test run in a ghost repo that reaches something the reconstruction does not know logs where:
+the file and line of a gap it executed, a module it imported that was never seen, a name a partial
+module lacks, a data file known only in part. A grader that abstains on such a run can therefore
+say what it would need to give a verdict. This module turns those records into requests and
+answers them against the real repository, the way a repository owner would disclose code:
+
+* a gap reached inside a function: that function, whole (the innermost one around the line);
+* anything reached while a module is imported (a gap at module or class level, a stub module, a
+  name a partial module lacks, a module the reconstruction lacks): the module's *skeleton*, every
+  statement that runs at import with function bodies left out, together with the skeletons of the
+  repository modules it imports at import time, transitively;
+* a name defined nowhere in the reconstruction: the definitions of that name;
+* a data file: the file.
+
+Blank and comment lines that only separate statements are disclosed as blank lines, never with
+their text. Every answer is a set of line numbers per file, so what was disclosed and why is
+auditable.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import re
+from typing import Iterable, Optional
+
+from .footprint import layout_lines
+
+_FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_SEPARATOR = re.compile(r"^\s*(#.*)?$")
+
+
+def _first_line(node: ast.AST) -> int:
+    decos = getattr(node, "decorator_list", None) or []
+    return min([d.lineno for d in decos] + [node.lineno])
+
+
+def _span(node: ast.AST) -> set[int]:
+    return set(range(_first_line(node), node.end_lineno + 1))
+
+
+def _children(node: ast.AST) -> list[ast.stmt]:
+    out: list[ast.stmt] = []
+    for name in ("body", "orelse", "finalbody"):
+        out.extend(getattr(node, name, None) or [])
+    for h in getattr(node, "handlers", None) or []:
+        out.extend(h.body)
+    for c in getattr(node, "cases", None) or []:
+        out.extend(c.body)
+    return out
+
+
+def _glue(node: ast.AST) -> set[int]:
+    """Lines of a compound statement that belong to none of its child statements."""
+    s = _span(node)
+    for c in _children(node):
+        s -= _span(c)
+    return s
+
+
+def _is_docstring(st: ast.stmt) -> bool:
+    return isinstance(st, ast.Expr) and isinstance(getattr(st, "value", None), ast.Constant) \
+        and isinstance(st.value.value, str)
+
+
+def _def_header(node: ast.AST) -> set[int]:
+    """A function's decorators and signature, and its docstring; not its body."""
+    first = node.body[0]
+    if first.lineno <= node.lineno:  # def f(): return 1
+        return _span(node)
+    end = first.end_lineno if _is_docstring(first) else first.lineno - 1
+    return set(range(_first_line(node), end + 1))
+
+
+def _type_checking(node: ast.If) -> bool:
+    t = node.test
+    return (isinstance(t, ast.Name) and t.id == "TYPE_CHECKING") or \
+        (isinstance(t, ast.Attribute) and t.attr == "TYPE_CHECKING")
+
+
+class Oracle:
+    """The real repository, answering requests for code at the grain an owner discloses.
+
+    ``files`` are the paths the owner may disclose (the repository minus the verifier, which every
+    reconstruction already has whole); ``roots`` are the directories modules are imported from."""
+
+    def __init__(self, tree: str, files: Iterable[str], roots: Iterable[str] = ("", "src")):
+        self.tree = tree
+        self.files = set(files)
+        self.roots = sorted({r.strip("/") for r in roots} | {""}, key=len, reverse=True)
+        self._lines: dict[str, list[str]] = {}
+        self._ast: dict[str, Optional[ast.Module]] = {}
+
+    # -- the real files ------------------------------------------------------------------------
+    def lines(self, path: str) -> list[str]:
+        if path not in self._lines:
+            try:
+                with open(os.path.join(self.tree, path), encoding="utf-8", errors="replace") as fh:
+                    self._lines[path] = fh.read().split("\n")
+            except OSError:
+                self._lines[path] = []
+            if self._lines[path] and self._lines[path][-1] == "":
+                self._lines[path].pop()
+        return self._lines[path]
+
+    def parse(self, path: str) -> Optional[ast.Module]:
+        if path not in self._ast:
+            try:
+                self._ast[path] = ast.parse("\n".join(self.lines(path)) + "\n")
+            except (SyntaxError, ValueError):
+                self._ast[path] = None
+        return self._ast[path]
+
+    def module_file(self, modname: str) -> Optional[str]:
+        rel = modname.replace(".", "/")
+        for r in self.roots:
+            for cand in (rel + ".py", rel + "/__init__.py"):
+                p = f"{r}/{cand}" if r else cand
+                if p in self.files:
+                    return p
+        return None
+
+    def module_name(self, path: str) -> Optional[str]:
+        for r in self.roots:
+            if r and not path.startswith(r + "/"):
+                continue
+            rel = path[len(r) + 1:] if r else path
+            if not rel.endswith(".py"):
+                return None
+            rel = rel[:-3]
+            if rel.endswith("/__init__"):
+                rel = rel[: -len("/__init__")]
+            elif rel == "__init__":
+                return None
+            return rel.replace("/", ".")
+        return None
+
+    # -- units of disclosure -------------------------------------------------------------------
+    def function_at(self, path: str, line: int) -> Optional[set[int]]:
+        """The innermost function around ``line`` (with the glue of the classes around it), or
+        None if the line runs at import."""
+        tree = self.parse(path)
+        if tree is None:
+            return None
+        best = None
+        classes: list[ast.ClassDef] = []
+
+        def walk(node: ast.AST, owners: list[ast.ClassDef]) -> None:
+            nonlocal best, classes
+            for ch in ast.iter_child_nodes(node):
+                if not isinstance(ch, ast.stmt):
+                    continue
+                if isinstance(ch, _FUNCS) and _first_line(ch) <= line <= ch.end_lineno:
+                    if ch.body[0].lineno <= line or ch.body[0].lineno == ch.lineno:
+                        best, classes = ch, list(owners)  # a def line runs in the enclosing scope
+                    walk(ch, owners)
+                elif isinstance(ch, ast.ClassDef) and _first_line(ch) <= line <= ch.end_lineno:
+                    walk(ch, owners + [ch])
+                elif _first_line(ch) <= line <= ch.end_lineno:
+                    walk(ch, owners)
+
+        walk(tree, [])
+        if best is None:
+            return None
+        out = _span(best)
+        for c in classes:
+            out |= _glue(c)
+        return out | layout_lines("\n".join(self.lines(path)) + "\n")
+
+    def skeleton(self, path: str) -> set[int]:
+        """Every line that runs when the module is imported, without function bodies."""
+        tree = self.parse(path)
+        if tree is None:
+            return set(range(1, len(self.lines(path)) + 1))
+        out: set[int] = set()
+
+        def visit(body: list[ast.stmt]) -> None:
+            for st in body:
+                if isinstance(st, _FUNCS):
+                    out.update(_def_header(st))
+                elif isinstance(st, ast.ClassDef):
+                    out.update(_glue(st))
+                    visit(st.body)
+                else:
+                    out.update(_span(st))
+
+        visit(tree.body)
+        return out | layout_lines("\n".join(self.lines(path)) + "\n")
+
+    def import_closure(self, path: str) -> list[str]:
+        """``path`` and the repository modules it imports at import time, transitively, with the
+        ``__init__.py`` of every package on the way."""
+        seen: list[str] = []
+        todo = [path]
+        while todo:
+            p = todo.pop()
+            if p in seen:
+                continue
+            seen.append(p)
+            for m in self._import_time_imports(p):
+                parts = m.split(".")
+                for k in range(1, len(parts) + 1):
+                    f = self.module_file(".".join(parts[:k]))
+                    if f and f not in seen:
+                        todo.append(f)
+        return seen
+
+    def _import_time_imports(self, path: str) -> list[str]:
+        tree = self.parse(path)
+        if tree is None:
+            return []
+        me = self.module_name(path) or ""
+        pkg = me if path.endswith("__init__.py") else me.rpartition(".")[0]
+        out: list[str] = []
+
+        def visit(body: list[ast.stmt]) -> None:
+            for st in body:
+                if isinstance(st, _FUNCS):
+                    continue
+                if isinstance(st, ast.If) and _type_checking(st):
+                    visit(st.orelse)
+                    continue
+                if isinstance(st, ast.Import):
+                    out.extend(a.name for a in st.names)
+                elif isinstance(st, ast.ImportFrom):
+                    if st.level:
+                        base = pkg.split(".") if pkg else []
+                        base = base[: len(base) - (st.level - 1)] if st.level > 1 else base
+                        mod = ".".join(base + ([st.module] if st.module else []))
+                    else:
+                        mod = st.module or ""
+                    if mod:
+                        out.append(mod)
+                    for a in st.names:  # from pkg import submodule
+                        if a.name != "*":
+                            out.append(f"{mod}.{a.name}" if mod else a.name)
+                visit(_children(st))
+
+        visit(tree.body)
+        return out
+
+    def definitions(self, name: str, modname: Optional[str] = None) -> dict[str, set[int]]:
+        """Where ``name`` is defined: the skeleton of every module that defines it at module or
+        class level, the function that assigns it otherwise (``self.name = ...``). Looks in
+        ``modname`` first, then in the whole repository."""
+        order: list[str] = []
+        if modname:
+            f = self.module_file(modname)
+            if f:
+                order.append(f)
+        rx = re.compile(rf"\b{re.escape(name)}\b")
+        out: dict[str, set[int]] = {}
+        for p in order + sorted(x for x in self.files if x.endswith(".py") and x not in order):
+            if not rx.search("\n".join(self.lines(p))):
+                continue
+            tree = self.parse(p)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                hit = None
+                if isinstance(node, _FUNCS) and node.name == name:
+                    hit = node.body[0].lineno  # the function itself
+                elif isinstance(node, ast.ClassDef) and node.name == name:
+                    hit = node.lineno
+                elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for t in targets:
+                        for x in ast.walk(t):
+                            if (isinstance(x, ast.Name) and x.id == name) or \
+                                    (isinstance(x, ast.Attribute) and x.attr == name):
+                                hit = node.lineno
+                if hit is None:
+                    continue
+                unit = self.function_at(p, hit)
+                if unit is None:
+                    for f in self.import_closure(p):
+                        out.setdefault(f, set()).update(self.skeleton(f))
+                else:
+                    out.setdefault(p, set()).update(unit)
+            if out and p in order:
+                break  # found in the module that was asked about
+        return out
+
+    # -- requests ------------------------------------------------------------------------------
+    def answer(self, requests: Iterable[tuple]) -> dict[str, set[int]]:
+        """Lines to disclose per file. Requests: ("line", path, n), ("module", dotted name),
+        ("module_file", path), ("name", name, module or None), ("file", path)."""
+        out: dict[str, set[int]] = {}
+
+        def add(p: str, ks: Iterable[int]) -> None:
+            n = len(self.lines(p))
+            out.setdefault(p, set()).update(k for k in ks if 1 <= k <= n)
+
+        def module(p: str) -> None:
+            for f in self.import_closure(p):
+                add(f, self.skeleton(f))
+            # the packages above it run first
+            name = self.module_name(p) or ""
+            parts = name.split(".")
+            for k in range(1, len(parts)):
+                f = self.module_file(".".join(parts[:k]))
+                if f:
+                    for g in self.import_closure(f):
+                        add(g, self.skeleton(g))
+
+        for req in sorted(set(requests), key=str):
+            kind = req[0]
+            if kind == "line":
+                p, n = req[1], req[2]
+                if p not in self.files:
+                    continue
+                if not p.endswith(".py"):
+                    add(p, range(1, len(self.lines(p)) + 1))
+                    continue
+                unit = self.function_at(p, n)
+                if unit is None:
+                    module(p)
+                else:
+                    add(p, unit)
+            elif kind == "module":
+                f = self.module_file(req[1])
+                if f:
+                    module(f)
+            elif kind == "module_file":
+                if req[1] in self.files and req[1].endswith(".py"):
+                    module(req[1])
+            elif kind == "name":
+                for p, ks in self.definitions(req[1], req[2]).items():
+                    add(p, ks)
+            elif kind == "file":
+                p = req[1]
+                if p in self.files:
+                    add(p, range(1, len(self.lines(p)) + 1))
+        return out
+
+    def texts(self, answer: dict[str, set[int]]) -> dict[str, dict[int, str]]:
+        """The disclosed lines with their text; lines that only separate statements (blank or
+        comment lines outside any statement) are disclosed blank."""
+        out: dict[str, dict[int, str]] = {}
+        for p, ks in answer.items():
+            ls = self.lines(p)
+            if not p.endswith(".py"):
+                out[p] = {k: ls[k - 1] for k in ks}
+                continue
+            inside: set[int] = set()
+            tree = self.parse(p)
+            if tree is not None:
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.stmt) and not isinstance(node, (*_FUNCS, ast.ClassDef)) \
+                            and not _children(node):
+                        inside |= _span(node)  # a comment line inside a statement (a literal) is code
+                    elif isinstance(node, (*_FUNCS, ast.ClassDef)):
+                        inside |= set(range(_first_line(node), node.body[0].lineno))  # signature
+            out[p] = {k: ("" if (k not in inside and _SEPARATOR.match(ls[k - 1])) else ls[k - 1])
+                      for k in ks}
+        return out
+
+
+def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str], regime_dir: str) -> list[tuple]:
+    """Requests for everything a run reached and the reconstruction did not know."""
+    root = os.path.realpath(regime_dir)
+    reqs: list[tuple] = []
+
+    def rel(p: str) -> Optional[str]:
+        rp = os.path.realpath(p)
+        if rp.startswith(root + os.sep):
+            return os.path.relpath(rp, root)
+        return None
+
+    for ln in hit_lines:
+        kind, _, what = ln.strip().partition(" ")
+        if kind in ("gap", "datagap"):
+            m = re.match(r"^(.*):(\d+)$", what)
+            if m:
+                p = rel(m.group(1))
+                if p:
+                    reqs.append(("line", p, int(m.group(2))))
+            elif kind == "datagap" and what and what != "?":
+                reqs.append(("file", what.lstrip("/")))
+        elif kind == "nofile" and what:
+            reqs.append(("file", what.lstrip("/")))
+        elif kind in ("stub", "nomodule") and what:
+            reqs.append(("module", what))
+        elif kind == "undef" and ".py" in what:
+            path = what[: what.index(".py") + 3]
+            reqs.append(("module_file", path))
+    for e in unresolved_names:
+        parts = e.split(":")
+        if parts[0] == "nomod":
+            reqs.append(("module", parts[1]))
+        elif parts[0] == "name":
+            reqs.append(("name", parts[1], None))
+        elif parts[0] == "mod":
+            reqs.append(("name", parts[2], parts[1]))
+        elif parts[0] in ("type", "obj") and len(parts) >= 3:
+            reqs.append(("name", parts[2], None))
+    return reqs

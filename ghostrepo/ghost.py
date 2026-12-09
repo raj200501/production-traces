@@ -282,6 +282,48 @@ def _openers(levels: list[tuple[int, str]], lineno: int) -> list[str]:
     return [_ind(w) + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
 
 
+_TERMINAL_RE = re.compile(r"(return|raise|continue|break)\b")
+
+
+def _exit_lines(stack: list[tuple[int, str]], w: int, last: Optional[str], lineno: int,
+                n: int) -> Optional[list[str]]:
+    """Lines for a gap that leaves every open block deeper than width ``w``: a raise at the levels
+    of a function the gap may continue, and the clauses that close open ``try`` blocks. None if
+    the closing clauses alone do not fit in ``n`` lines.
+
+    The unwitnessed lines after a nested block may continue that block or any block around it. A
+    raise at the deepest level alone is skipped by every path that bypasses the nested block (an
+    ``if`` not taken, an empty loop) or leaves it (``return``), and the function then falls off
+    its end and returns None without a trace. The shallowest function level catches all of those
+    paths, so it always gets a raise; deeper levels get one too while lines remain, deepest
+    first. A level whose last statement is a return/raise/continue/break runs nothing after it."""
+    blocks = [(i, wi, ki) for i, (wi, ki) in enumerate(stack) if i > 0 and wi > w]
+    if not blocks:
+        return []
+    cur = stack[-1][0]
+    dead = last is not None and _width(last) == cur and _TERMINAL_RE.match(last.strip()) is not None
+    live = [wi for i, wi, _ in blocks
+            if any(k == "def" and wd <= wi for wd, k in stack[1:i + 1]) and not (wi == cur and dead)]
+    budget = n - 2 * sum(1 for _, _, ki in blocks if ki == "try")
+    if budget < 0:
+        return None
+    chosen: set[int] = set()
+    if live and budget > 0:
+        chosen.add(min(live))
+        for wi in sorted(live, reverse=True):
+            if len(chosen) >= budget:
+                break
+            chosen.add(wi)
+    out: list[str] = []
+    for i, wi, ki in reversed(blocks):  # deepest first
+        if wi in chosen:
+            out.append(f"{_ind(wi)}raise {GAP_EXC}({lineno + len(out)})")
+        if ki == "try":
+            out.append(f"{_ind(stack[i - 1][0])}finally:")
+            out.append(f"{_ind(wi)}pass")
+    return out
+
+
 def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
     """``finally`` clauses for every open ``try`` block deeper than width ``w`` (innermost first):
     a gap that leaves such a block must have held its except/finally clause."""
@@ -629,6 +671,16 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if target is None or target <= cur:
         w = target if (target is not None and target in widths) else cur
         func = in_func if w > 0 else False
+        if target is None or w < cur:
+            # the gap leaves blocks (at the end of the file, all of them): no path out of them may
+            # fall through the unwitnessed lines silently
+            exits = _exit_lines(stack, w if target is not None else 0, last, lineno, n)
+            if exits is not None:
+                if target is None:
+                    return exits + [""] * (n - len(exits))
+                func = any(k == "def" and wd <= w for wd, k in stack[1:]) or any(
+                    k == "def" and wd < w for wd, k in stack)
+                return exits + body(w, func, len(exits), n - len(exits), need_stmt=False)
         closing = _try_closers(stack, w if target is not None else -1) if (target is not None or at_eof) else []
         head: list[str] = []
         if w < cur or (target is None and closing):
