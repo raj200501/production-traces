@@ -979,6 +979,53 @@ MAX_REPAIRS = 400
 REPAIR_SECONDS = 20.0  # CPU seconds: the same result on a loaded machine
 
 
+def _is_gap_test(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "__ghost_gap__"
+            and len(node.args) == 1 and isinstance(node.args[0], ast.Constant))
+
+
+def _neutralize_openers(src: str) -> str:
+    """Comment out the body of every gap opener (``while __ghost_gap__(k):``, ``if``/``elif
+    __ghost_gap__(k):``) and leave ``pass``. The body never runs (the test raises), but the
+    compiler still reads it: witnessed lines of a hidden nested def placed there would make the
+    function around them a generator (a ``yield``), give it locals (any binding) or declarations
+    it does not have, and change what its other lines mean."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return src
+    regions = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.While, ast.If)) and _is_gap_test(node.test) and node.body \
+                and node.body[0].lineno > node.lineno:
+            regions.append((node.lineno, node.end_lineno))
+    if not regions:
+        return src
+    lines = src.split("\n")
+    last = 0
+    for a, b in sorted(regions):
+        if a <= last:
+            continue  # inside a region already commented out
+        last = b
+        head = lines[a - 1].rstrip()
+        if not head.endswith(":"):
+            continue
+        lines[a - 1] = head + " pass"
+        for L in range(a + 1, b + 1):
+            t = lines[L - 1]
+            if t.strip():
+                ind = len(t) - len(t.lstrip())
+                lines[L - 1] = t[:ind] + "#" + t[ind:]
+    out = "\n".join(lines)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(out, "<ghost>", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return src  # e.g. a witnessed nonlocal whose only binding was in a region
+    return out
+
+
 def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Optional[str], str]:
     """Return (source, kind) for a partially witnessed Python file, or (None, 'stub').
 
@@ -1023,7 +1070,7 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
             # filled file is partial: lookups of its names that fail are logged
             build_python_file.last_module_gap = True
             build_python_file.last_kept_lines = sorted(wit)
-            return src, "filled"
+            return _neutralize_openers(src), "filled"
         except (SyntaxError, ValueError, RecursionError, MemoryError) as ex:
             L = getattr(ex, "lineno", None) or len(out)
             msg = str(getattr(ex, "msg", ex))
@@ -1139,6 +1186,17 @@ class _GhostPartialLoader:
         origin = getattr(module, "__file__", None) or ""
         pkgdir = _gos.path.dirname(origin) if origin.endswith("__init__.py") else None
         d["__getattr__"] = _ghost_getattr(module.__name__, self._where, pkgdir)
+        facts = _ghost_facts.get(self._where)
+        if facts:
+            try:
+                code, stale = _ghost_facts_code(self._inner.get_source(module.__name__), facts, origin)
+            except Exception as ex:  # never silently: the module's facts could not be enforced
+                _ghost_note("hookfail", "facts " + self._where + " " + type(ex).__name__)
+            else:
+                exec(code, d)
+                for n in stale:  # their last binding is hidden: a lookup is logged as undefined
+                    d.pop(n, None)
+                return None
         return self._inner.exec_module(module)
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -1235,7 +1293,7 @@ def _ghost_by_importer():
             elif not any(x in fn for x in _ghost_neutral_parts):
                 return False
         f = f.f_back
-    return False
+    return True  # no program frame at all: the interpreter itself (e.g. printing a traceback)
 # Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
 # part ("datagap"), or a file under the repository that the ghost does not have at all ("nofile"),
 # is logged: such a read can fail or return wrong content that looks like an ordinary bug.
@@ -1321,6 +1379,306 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
 """
 
 
+FACTS_MANIFEST = ".ghost_facts.json"  # static facts (ghostrepo.scope) of partial modules, by path
+
+# Static facts (ghostrepo/scope.py): names and line numbers a data owner disclosed about a file,
+# enforced on its partial reconstruction at import. Hidden lines change what witnessed lines mean
+# without running (a hidden yield, decorator, binding or declaration); the loader rewrites the
+# module's tree so it means what the real file means, or stands in for what it cannot know.
+_FACTS_HOOKS = r'''
+_ghost_facts = {}
+if _ghost_root and _gos.path.exists(_gos.path.join(_ghost_root, ".ghost_facts.json")):
+    try:
+        import json as _gjson
+        with open(_gos.path.join(_ghost_root, ".ghost_facts.json")) as _gfh:
+            _ghost_facts = _gjson.load(_gfh)
+    except Exception:
+        _ghost_note("hookfail", "facts manifest")
+def __ghost_gap_at__(path, line):
+    raise __GhostGap__(line, _ghost_at=str(path) + ":" + str(line))
+def __ghost_note_at__(path, line):
+    # a hidden statement that does more than bind names ran, or may have: log it, run on
+    _ghost_note("gap", str(path) + ":" + str(line))
+class _GhostObj(object):
+    """A definition whose decorator was never witnessed: the decorator may have replaced it with
+    anything, so every use of it is a gap."""
+    __slots__ = ("_ghost_at_",)
+    def __init__(self, at):
+        object.__setattr__(self, "_ghost_at_", at)
+    def _gx(self, *a, **k):
+        raise __GhostGap__(0, _ghost_at=object.__getattribute__(self, "_ghost_at_"))
+    __call__ = __get__ = __getitem__ = __setitem__ = __iter__ = __len__ = __bool__ = _gx
+    __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = __hash__ = __contains__ = _gx
+    __enter__ = __exit__ = __await__ = __aiter__ = __int__ = __float__ = __index__ = _gx
+    def __getattr__(self, name):
+        self._gx()
+    def __setattr__(self, name, value):
+        self._gx()
+    def __repr__(self):
+        _ghost_note("gap", object.__getattribute__(self, "_ghost_at_"))
+        return "<ghost of an undisclosed definition>"
+def __ghost_deco__(path, line):
+    at = str(path) + ":" + str(line)
+    def deco(obj):
+        return _GhostObj(at)
+    return deco
+class _GhostAttr(object):
+    """A class attribute whose last binding was never witnessed: reading it is a gap."""
+    __slots__ = ("_ghost_at_",)
+    def __init__(self, at):
+        self._ghost_at_ = at
+    def __get__(self, obj, typ=None):
+        raise __GhostGap__(0, _ghost_at=self._ghost_at_)
+def __ghost_attr__(path, line):
+    return _GhostAttr(str(path) + ":" + str(line))
+builtins.__ghost_gap_at__ = __ghost_gap_at__
+builtins.__ghost_note_at__ = __ghost_note_at__
+builtins.__ghost_deco__ = __ghost_deco__
+builtins.__ghost_attr__ = __ghost_attr__
+def _gx_own(A, scope):
+    # the nodes evaluated in scope's own namespace (see ghostrepo.scope._own)
+    stack = list(getattr(scope, "body", []))
+    while stack:
+        n = stack.pop()
+        yield n
+        if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef)):
+            stack.extend(n.decorator_list)
+            stack.extend(n.args.defaults)
+            stack.extend(d for d in n.args.kw_defaults if d is not None)
+        elif isinstance(n, A.ClassDef):
+            stack.extend(n.decorator_list)
+            stack.extend(n.bases)
+            stack.extend(k.value for k in n.keywords)
+        elif isinstance(n, A.Lambda):
+            stack.extend(n.args.defaults)
+            stack.extend(d for d in n.args.kw_defaults if d is not None)
+        elif isinstance(n, (A.ListComp, A.SetComp, A.DictComp, A.GeneratorExp)):
+            stack.append(n.generators[0].iter)
+            stack.extend(x.target for x in A.walk(n) if isinstance(x, A.NamedExpr))
+        else:
+            stack.extend(A.iter_child_nodes(n))
+def _gx_header(A, st):
+    # the parts of a statement evaluated where it stands, without its nested statement lists
+    if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef)):
+        a = st.args
+        return list(st.decorator_list) + list(a.defaults) + [d for d in a.kw_defaults if d is not None]
+    if isinstance(st, A.ClassDef):
+        return list(st.decorator_list) + list(st.bases) + [k.value for k in st.keywords]
+    if isinstance(st, (A.If, A.While)):
+        return [st.test]
+    if isinstance(st, (A.For, A.AsyncFor)):
+        return [st.target, st.iter]
+    if isinstance(st, (A.With, A.AsyncWith)):
+        return [x for it in st.items for x in (it.context_expr, it.optional_vars) if x is not None]
+    if type(st).__name__ in ("Try", "TryStar"):
+        return [h.type for h in st.handlers if h.type is not None]
+    if type(st).__name__ == "Match":
+        return [st.subject] + [x for c in st.cases for x in (c.pattern, c.guard) if x is not None]
+    return [st]
+def _gx_names(A, nodes):
+    # names the given expression/statement nodes bind in their scope, and whether they yield
+    names, yields = set(), False
+    stack = list(nodes)
+    while stack:
+        n = stack.pop()
+        if isinstance(n, A.Name) and isinstance(n.ctx, (A.Store, A.Del)):
+            names.add(n.id)
+        elif isinstance(n, (A.Import, A.ImportFrom)):
+            names.update(a.asname or a.name.split(".")[0] for a in n.names if a.name != "*")
+        elif isinstance(n, (A.Yield, A.YieldFrom)):
+            yields = True
+        elif type(n).__name__ in ("MatchAs", "MatchStar") and getattr(n, "name", None):
+            names.add(n.name)
+        elif type(n).__name__ == "MatchMapping" and getattr(n, "rest", None):
+            names.add(n.rest)
+        if isinstance(n, A.Lambda):
+            stack.extend(n.args.defaults)
+            continue
+        if isinstance(n, (A.ListComp, A.SetComp, A.DictComp, A.GeneratorExp)):
+            stack.append(n.generators[0].iter)
+            stack.extend(x.target for x in A.walk(n) if isinstance(x, A.NamedExpr))
+            continue
+        if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+            names.add(n.name)
+            stack.extend(_gx_header(A, n))
+            continue
+        stack.extend(A.iter_child_nodes(n))
+    return names, yields
+def _gx_stmt_lists(A, scope):
+    # every statement list in scope's own namespace (not in nested functions or classes)
+    out, todo = [], [scope.body]
+    while todo:
+        lst = todo.pop()
+        out.append(lst)
+        for st in lst:
+            if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+                continue
+            for f in ("body", "orelse", "finalbody"):
+                sub = getattr(st, f, None)
+                if isinstance(sub, list) and sub and isinstance(sub[0], A.stmt):
+                    todo.append(sub)
+            for h in getattr(st, "handlers", None) or []:
+                todo.append(h.body)
+            for c in getattr(st, "cases", None) or []:
+                todo.append(c.body)
+    return out
+def _gx_at(A, path, line, where):
+    st = A.Expr(A.Call(A.Name("__ghost_gap_at__", A.Load()), [A.Constant(path), A.Constant(line)], []))
+    return A.copy_location(st, where)
+def _gx_bound(A, scope, patched, namespace):
+    # name -> lines where scope's own statements (outside patched lines) bind it
+    out = {}
+    for lst in _gx_stmt_lists(A, scope):
+        for st in lst:
+            nodes = _gx_header(A, st)
+            if namespace and isinstance(st, A.AnnAssign) and st.value is None:
+                continue
+            names, _ = _gx_names(A, nodes)
+            if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+                names.add(st.name)
+            for h in getattr(st, "handlers", None) or []:
+                if h.name:
+                    names.add(h.name)
+            for n in names:
+                out.setdefault(n, []).append(st.lineno)
+    return out
+def _gx_func(A, node, f, path, patched):
+    a = node.args
+    params = {x.arg for x in list(getattr(a, "posonlyargs", [])) + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+              if x is not None}
+    rdecl = {n: v[0] for n, v in f.get("decls", {}).items()}
+    rlocal = set(f.get("locals", {}))
+    ryield = bool(f.get("yields"))
+    lists = _gx_stmt_lists(A, node)
+    # declarations the real function does not make (code placed here from a hidden scope)
+    for lst in lists:
+        for i, st in enumerate(lst):
+            if isinstance(st, (A.Global, A.Nonlocal)) and st.lineno not in patched:
+                kind = "global" if isinstance(st, A.Global) else "nonlocal"
+                keep = [n for n in st.names if rdecl.get(n) == kind]
+                if len(keep) != len(st.names):
+                    if keep:
+                        st.names = keep
+                    else:
+                        lst[i] = _gx_at(A, path, st.lineno, st)
+    gdecl = set()
+    pnames, pyield = set(), False
+    for lst in lists:
+        for st in lst:
+            if isinstance(st, (A.Global, A.Nonlocal)):
+                gdecl.update(st.names)
+            elif st.lineno in patched:
+                nm, y = _gx_names(A, _gx_header(A, st))
+                pnames |= nm
+                pyield = pyield or y
+    # bindings and yields the real function does not have
+    spurious = set()
+    for n in _gx_bound(A, node, patched, False):
+        if n not in rlocal and n not in params and n not in rdecl and n not in gdecl and n not in pnames:
+            spurious.add(n)
+    gen_spurious = not ryield and not pyield
+    gyield = False
+    for lst in lists:
+        for i, st in enumerate(lst):
+            if st.lineno in patched or isinstance(st, (A.Global, A.Nonlocal)):
+                continue
+            nm, y = _gx_names(A, _gx_header(A, st))
+            if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+                nm.add(st.name)
+            if (nm & spurious) or (y and gen_spurious):
+                lst[i] = _gx_at(A, path, st.lineno, st)
+                continue
+            gyield = gyield or y
+            for h in getattr(st, "handlers", None) or []:
+                if h.name in spurious:
+                    h.name = None
+                    h.body = [_gx_at(A, path, h.lineno, h)]
+    gyield = gyield or pyield
+    # declarations, locals and generator-ness the real function has and this one lacks
+    head = 1 if (node.body and isinstance(node.body[0], A.Expr) and isinstance(node.body[0].value, A.Constant)
+                 and isinstance(node.body[0].value.value, str)) else 0
+    where = node.body[min(head, len(node.body) - 1)]
+    for kind, cls in (("global", A.Global), ("nonlocal", A.Nonlocal)):
+        lost = sorted(n for n, k in rdecl.items() if k == kind and n not in gdecl)
+        if lost:
+            node.body.insert(head, A.copy_location(cls(lost), where))
+    dead = [A.Assign([A.Name(n, A.Store())], A.Constant(None)) for n in sorted(rlocal - params - set(rdecl))]
+    if ryield and not gyield:
+        dead.append(A.Expr(A.Yield(None)))
+    if dead:
+        last = node.body[-1]
+        node.body.append(A.copy_location(A.If(A.Constant(False), dead, []), last))
+def _gx_namespace(A, node, names, path, patched):
+    # names whose last real binding is hidden and that no later witnessed or patched line rebinds
+    gb = _gx_bound(A, node, patched, True)
+    out = []
+    for n, ls in names.items():
+        if not ls:
+            continue
+        last = max(ls)
+        g = gb.get(n, [])
+        if last in g or any(L > last for L in g):
+            continue
+        out.append((last, n))
+    return sorted(out)
+def _gx_lines(A, tree):
+    return {n.lineno for n in A.walk(tree) if isinstance(n, A.stmt)}
+def _ghost_facts_code(src, facts, filename):
+    import ast as A
+    import __future__ as F
+    tree = A.parse(src, filename)
+    patched = set(facts.get("patched", ()))
+    stmt_lines = _gx_lines(A, tree)
+    defs = {}
+    for n in A.walk(tree):
+        if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+            defs[(n.lineno, n.name)] = n
+    for key, f in facts.get("scopes", {}).items():
+        node = defs.get((int(key), f.get("name")))
+        if node is None or node.lineno in patched:
+            continue
+        have = {d.lineno for d in node.decorator_list}
+        for d in f.get("decorators", ()):
+            if d not in have:
+                call = A.Call(A.Name("__ghost_deco__", A.Load()), [A.Constant(filename), A.Constant(d)], [])
+                pos = sum(1 for x in node.decorator_list if x.lineno < d)
+                node.decorator_list.insert(pos, A.copy_location(call, node))
+        if f.get("kind") == "class":
+            for last, n in _gx_namespace(A, node, f.get("names", {}), filename, patched):
+                val = A.Call(A.Name("__ghost_attr__", A.Load()), [A.Constant(filename), A.Constant(last)], [])
+                node.body.append(A.copy_location(A.Assign([A.Name(n, A.Store())], val), node.body[-1]))
+            for L in f.get("effects", ()):
+                if L not in stmt_lines:
+                    call = A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], [])
+                    node.body.append(A.copy_location(A.Expr(call), node.body[-1]))
+        else:
+            _gx_func(A, node, f, filename, patched)
+    stale = [n for _, n in _gx_namespace(A, tree, facts.get("names", {}), filename, patched)]
+    notes = []
+    for L in facts.get("effects", ()):
+        if L not in stmt_lines:
+            notes.append(A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()),
+                                       [A.Constant(filename), A.Constant(L)], [])))
+    if notes:
+        # after the docstring and __future__ imports, which must stay first
+        i = 0
+        while i < len(tree.body) and (
+                (i == 0 and isinstance(tree.body[0], A.Expr) and isinstance(tree.body[0].value, A.Constant))
+                or (isinstance(tree.body[i], A.ImportFrom) and tree.body[i].module == "__future__")):
+            i += 1
+        anchor = tree.body[min(i, len(tree.body) - 1)] if tree.body else None
+        for st in reversed(notes):
+            tree.body.insert(i, A.copy_location(st, anchor) if anchor is not None else st)
+    A.fix_missing_locations(tree)
+    flags = 0
+    for name in facts.get("future", ()):
+        feat = getattr(F, name, None)
+        if feat is not None:
+            flags |= feat.compiler_flag
+    return compile(tree, filename, "exec", flags=flags, dont_inherit=True), stale
+'''
+
+
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
@@ -1353,9 +1711,10 @@ class {GAP_EXC}(BaseException):
 
     A BaseException, so ``except Exception`` handlers and ``pytest.raises(Exception)`` cannot
     swallow it and turn missing code into a silent pass."""
-    def __init__(self, *args):
+    def __init__(self, *args, **kw):
+        at = kw.pop("_ghost_at", None)  # a stand-in for code elsewhere names where that code is
         super().__init__(*args)
-        _ghost_note("gap", _ghost_where())
+        _ghost_note("gap", at or _ghost_where())
 def {PRELUDE_NAME}(n):
     raise {GAP_EXC}(n)
 class _GhostEmpty(dict):
@@ -1474,7 +1833,7 @@ def _ghost_child_hook(ev, args):
         pass
 if _ghost_root and _ghost_log:
     _gsys.addaudithook(_ghost_child_hook)
-''' + _PARTIAL_HOOKS
+''' + _PARTIAL_HOOKS + _FACTS_HOOKS
 
 
 def _parents(d: str) -> list[str]:
@@ -1490,18 +1849,22 @@ class GhostRepo:
     files: dict[str, GhostFile] = field(default_factory=dict)
     dirs: set = field(default_factory=set)  # directories known to exist
     complete_dirs: set = field(default_factory=set)  # directories whose listing the ghost has whole
+    facts: dict = field(default_factory=dict)  # path -> static facts (ghostrepo.scope), if disclosed
 
     @staticmethod
     def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str],
                    files_exist: Iterable[str] = (), dirs_exist: Iterable[str] = (),
-                   complete_dirs: Iterable[str] = ()) -> "GhostRepo":
+                   complete_dirs: Iterable[str] = (), facts: Optional[dict] = None) -> "GhostRepo":
         """``exists``: paths known to exist (a trace's ``ls`` does not say which are directories, so
         only names with an extension become files). ``files_exist`` / ``dirs_exist``: paths known to
         be regular files / directories. ``complete_dirs``: directories known to hold nothing else
-        (listing any other directory of the repository is logged as a ``dirgap``)."""
+        (listing any other directory of the repository is logged as a ``dirgap``). ``facts``: the
+        static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on the ones that
+        are reconstructed in part."""
         g = GhostRepo()
         g.dirs = set(dirs_exist)
         g.complete_dirs = set(complete_dirs)
+        g.facts = dict(facts or {})
         for path, d in lines.items():
             total = lengths.get(path)
             kept = len(d)
@@ -1587,6 +1950,13 @@ class GhostRepo:
                  for p, gf in self.files.items() if gf.kind == "filled" and gf.kept_lines is not None}
         with open(os.path.join(root, KNOWN_SIDECAR), "w") as fh:
             json.dump(known, fh)
+        facts = {p: self.facts[p] for p in partial if self.facts.get(p) and self.files[p].kind == "filled"}
+        fpath = os.path.join(root, FACTS_MANIFEST)
+        if facts:
+            with open(fpath, "w") as fh:
+                json.dump(facts, fh)
+        elif os.path.exists(fpath):
+            os.remove(fpath)
 
     def summary(self) -> dict:
         kinds: dict[str, int] = {}
@@ -1783,12 +2153,13 @@ def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]]) 
 def edit_known(known: dict[int, str], total: int,
                hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> tuple[dict[int, str], int]:
     """Apply hunks by position to what a ghost *knows* of a file (line -> text; absent lines are
-    gaps). Removed positions disappear and context positions keep their status. An added line
-    becomes known only where its context is known: right after a known line, or at the top of the
-    file. Right after an unknown line it may continue a statement the reconstruction never saw (a
-    keyword argument of a hidden call reads as an assignment, which would make the name local to
-    the whole function), so it joins the gap instead, and running it is loud. Returns the patched
-    knowledge and its length."""
+    gaps). Removed positions disappear. An added line becomes known only where its context is
+    known: right after a known line, or at the top of the file. Right after an unknown line it may
+    continue a statement the reconstruction never saw (a keyword argument of a hidden call reads as
+    an assignment, which would make the name local to the whole function), so it joins the gap
+    instead, and running it is loud. A context line shows the real base line, so one the
+    reconstruction did not have is learned from the patch, under the same condition. Returns the
+    patched knowledge and its length."""
     cells: list[Optional[str]] = [known.get(k) for k in range(1, total + 1)]
     for start, length, ops in sorted(hunks, key=lambda h: -h[0]):
         s0 = start - 1 if length > 0 else start
@@ -1803,8 +2174,9 @@ def edit_known(known: dict[int, str], total: int,
             elif op == "-":
                 i += 1
             else:
-                out.append(cells[i])
-                prev_known = cells[i] is not None
+                cur = cells[i] if cells[i] is not None else (txt if prev_known else None)
+                out.append(cur)
+                prev_known = cur is not None
                 i += 1
         cells[s0:i] = out
     return {k + 1: t for k, t in enumerate(cells) if t is not None}, len(cells)
@@ -1835,6 +2207,15 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     except OSError:
         pdata = set()
     pdata0 = set(pdata)
+    facts_path = os.path.join(root, FACTS_MANIFEST)
+    facts_all: dict = {}
+    if os.path.exists(facts_path):
+        try:
+            with open(facts_path) as fh:
+                facts_all = json.load(fh)
+        except (OSError, ValueError):
+            facts_all = {}
+    facts0 = json.dumps(facts_all, sort_keys=True)
     for old_path, info in split_patch_ops(patch).items():
         if info["path"] in skip or old_path in skip:
             continue
@@ -1846,6 +2227,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             continue
         dst = os.path.join(root, info["path"])
         entry = side.pop(old_path, None)
+        f_old = facts_all.pop(old_path, None)
         if info["deleted"]:
             if os.path.exists(dst):
                 os.remove(dst)
@@ -1867,6 +2249,8 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                     fh.write(built)
                 if kind == "filled":
                     side[info["path"]] = {"kept": build_python_file.last_kept_lines, "total": new_total}
+                    if f_old is not None:
+                        facts_all[info["path"]] = remap_facts(f_old, total, info["hunks"])
                 if partial is None:
                     try:
                         with open(partial_path) as fh:
@@ -1920,7 +2304,53 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     if pdata != pdata0:
         with open(pdata_path, "w") as fh:
             fh.write("".join(p + "\n" for p in sorted(pdata)))
+    if json.dumps(facts_all, sort_keys=True) != facts0:
+        with open(facts_path, "w") as fh:
+            json.dump(facts_all, fh)
     return wrote
+
+
+def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> dict:
+    """A file's static facts carried through a patch: every line renumbered for the patched file;
+    a fact whose line the patch removed is dropped (the patch's own lines are visible, so the
+    reconstruction sees what it put there), and a definition whose header the patch rewrote loses
+    its facts. ``patched`` lists the lines the patch added: the loader never overrides them."""
+    origin = line_origins(n_old, hunks)
+    new_of = {o: i + 1 for i, o in enumerate(origin) if o is not None}
+    added = sorted(i + 1 for i, o in enumerate(origin) if o is None)
+
+    def ls(xs):
+        return [new_of[x] for x in xs if x in new_of]
+
+    def names(d: dict) -> dict:
+        out = {}
+        for n, xs in d.items():
+            ys = ls(xs)
+            if ys or not xs:
+                out[n] = ys
+        return out
+
+    out = {"future": list(facts.get("future", [])), "all": facts.get("all", False),
+           "names": names(facts.get("names", {})), "effects": ls(facts.get("effects", [])),
+           "patched": sorted({new_of[x] for x in facts.get("patched", []) if x in new_of} | set(added)),
+           "scopes": {}}
+    for key, f in facts.get("scopes", {}).items():
+        a = int(key)
+        if a not in new_of:
+            continue
+        g = dict(f)
+        span = ls(range(a, f.get("end", a) + 1))
+        g["end"] = max(span) if span else new_of[a]
+        g["decorators"] = ls(f.get("decorators", []))
+        if f.get("kind") == "class":
+            g["names"] = names(f.get("names", {}))
+            g["effects"] = ls(f.get("effects", []))
+        else:
+            g["yields"] = ls(f.get("yields", []))
+            g["decls"] = {n: [k, new_of[x]] for n, (k, x) in f.get("decls", {}).items() if x in new_of}
+            g["locals"] = names(f.get("locals", {}))
+        out["scopes"][str(new_of[a])] = g
+    return out
 
 
 def line_origins(n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> list[Optional[int]]:

@@ -92,15 +92,16 @@ def test_patch_lines_whose_context_is_unknown_join_the_gap():
     # base lines 3-6 are a call whose opening line 2 is known but whose middle is not; the patch
     # rewrites the keyword line 4. Placed as a statement it would read `origin = (origin(),)` and
     # make `origin` local to the function. It must stay unknown instead.
-    known = {1: "def cli(b):", 2: "    send(", 6: "    )", 7: "    return origin()"}
+    known = {1: "def cli(b):", 6: "    )", 7: "    return origin()"}
     hunks = [(3, 3, [(" ", "        a=1,"), ("-", "        origin=b,"), ("+", "        origin=origin(),"),
                      (" ", "        c=2,")])]
     new_known, total = edit_known(known, 7, hunks)
-    assert total == 7 and 4 not in new_known
-    # with the line before the hunk known, the added line is placed
-    known2 = {**known, 3: "        a=1,"}
+    assert total == 7 and 3 not in new_known and 4 not in new_known
+    # with the line before the hunk known, the patch's context line is learned and the added line
+    # after it is placed
+    known2 = {**known, 2: "    send("}
     new_known2, _ = edit_known(known2, 7, hunks)
-    assert new_known2[4] == "        origin=origin(),"
+    assert new_known2[3] == "        a=1," and new_known2[4] == "        origin=origin(),"
 
 
 def test_patched_keyword_line_inside_unwitnessed_call_does_not_shadow_a_global(tmp_path, py):
@@ -232,3 +233,20 @@ def test_a_listing_made_while_a_module_imports_is_the_program_not_the_importer(t
         pytest.skip("no pytest for " + py)
     assert r.returncode == 0, r.stdout + r.stderr
     assert _hits(log) == ["dirgap pkg/plugins"], _hits(log)
+
+
+def test_witnessed_lines_of_a_hidden_nested_def_do_not_change_the_function_around_them(tmp_path, py):
+    # `def inner():` is hidden: its witnessed body lands under a gap opener in `outer`. Its
+    # `yield` must not turn `outer` into a generator (calling it would then run nothing and
+    # reach no gap), nor may its bindings become locals of `outer`.
+    lines = {"pkg/__init__.py": {1: ""},
+             "pkg/m.py": {1: "def outer(xs):", 2: "    if not xs:", 3: "        return []",
+                          5: "        for x in xs:", 6: "            yield x", 7: "    return list(inner())"}}
+    root, site, log, env = _setup(tmp_path, lines, {"pkg/__init__.py": 1, "pkg/m.py": 7})
+    (root / "t.py").write_text(
+        "import inspect\nfrom pkg import m\n"
+        "assert not inspect.isgeneratorfunction(m.outer)\n"
+        "assert m.outer([]) == []\n"
+        "try:\n    m.outer([1])\nexcept BaseException as ex:\n    assert type(ex).__name__ == '__GhostGap__'\n")
+    subprocess.run([py, "t.py"], cwd=root, env=env, check=True)
+    assert [h.rsplit("/", 1)[-1] for h in _hits(log)] == ["m.py:4"], _hits(log)

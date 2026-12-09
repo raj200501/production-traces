@@ -113,7 +113,7 @@ def test_gap_before_deeper_line_recovers_missing_header():
     # one hidden line under the loop, with witnessed lines below it and an ``else`` at its own
     # level: it can only be a header there, so the trap sits in the loop body and the loop's
     # other paths (an empty ``xs``) still reach the witnessed ``return``
-    assert "        while __ghost_gap__(4):" in out.split("\n")
+    assert any(ln.startswith("        while __ghost_gap__(4):") for ln in out.split("\n"))
     ns = _exec_ghost(out)
     assert ns["f"]([]) == 0
 
@@ -143,7 +143,9 @@ def test_patch_applied_to_knowledge_reindents_gap_under_new_header(tmp_path):
     new = (tmp_path / "m.py").read_text()
     ast.parse(new)
     lines = new.split("\n")
-    assert lines[2] == "    if q is not None and q.ok:" and lines[3].startswith("        raise ")
+    # the patch's context line under the new header is real base text: it is learned, re-indented
+    # under the patched header as in the patched file
+    assert lines[2] == "    if q is not None and q.ok:" and lines[3] == "        out.append(q)"
 
 
 def test_module_with_top_level_gap_logs_undefined_names(tmp_path):

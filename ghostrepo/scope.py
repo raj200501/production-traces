@@ -1,0 +1,295 @@
+"""Static facts: what hidden lines change about the witnessed lines around them without running.
+
+Python settles several things about a scope at compile time, from all of its text: whether a
+function is a generator (a ``yield`` anywhere in it), which names are local to it (a binding
+anywhere in it), which it declares ``global`` or ``nonlocal``, and which decorators wrap a
+definition. At run time a module or class ends up with whatever its *last* executed binding of
+each name gave it. A reconstruction that keeps a scope's witnessed lines and stands in for its
+hidden ones can get each of these wrong while running witnessed lines only, so no gap is reached
+and nothing is logged:
+
+* a function that returns before its hidden ``yield`` returns a value, not a generator;
+* a method whose ``@property`` line is hidden returns a bound method instead of a value;
+* a name a hidden line binds is global to the function instead of local to it;
+* a name a hidden later line rebinds keeps the value of its witnessed earlier binding.
+
+The facts here carry no code, only names and line numbers, so a data owner can disclose them for
+a file in addition to (or instead of) its lines. :func:`scope_facts` computes them from the real
+file; the ghost loader enforces them (``ghost._PARTIAL_HOOKS``); :func:`scope_departures`
+measures how a reconstruction that does not have them departs from them (assumption A3).
+"""
+
+from __future__ import annotations
+
+import ast
+import builtins
+import warnings
+from typing import Iterable, Iterator, Optional
+
+_BUILTINS = frozenset(dir(builtins))
+
+
+def _parse(src: str) -> ast.Module:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # invalid escapes in old code are not our concern here
+        return ast.parse(src)
+
+_FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_COMPS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _own(scope: ast.AST) -> Iterator[ast.AST]:
+    """The nodes evaluated in ``scope``'s own namespace: its body, but not the bodies of nested
+    functions, classes, lambdas or comprehensions (their decorators, defaults, bases and first
+    iterator are evaluated here, and a ``:=`` in a comprehension binds here)."""
+    stack = list(getattr(scope, "body", []))
+    while stack:
+        n = stack.pop()
+        yield n
+        if isinstance(n, _FUNCS):
+            stack.extend(n.decorator_list)
+            stack.extend(n.args.defaults)
+            stack.extend(d for d in n.args.kw_defaults if d is not None)
+        elif isinstance(n, ast.ClassDef):
+            stack.extend(n.decorator_list)
+            stack.extend(n.bases)
+            stack.extend(k.value for k in n.keywords)
+        elif isinstance(n, ast.Lambda):
+            stack.extend(n.args.defaults)
+            stack.extend(d for d in n.args.kw_defaults if d is not None)
+        elif isinstance(n, _COMPS):
+            stack.append(n.generators[0].iter)
+            stack.extend(x.target for x in ast.walk(n) if isinstance(x, ast.NamedExpr))
+        else:
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def _bindings(scope: ast.AST, namespace: bool) -> dict[str, list[int]]:
+    """Lines where each name is bound (or deleted) in ``scope``'s own namespace. ``namespace``:
+    a module or class body, where an annotation without a value binds nothing."""
+    out: dict[str, set[int]] = {}
+
+    def add(name: str, line: int) -> None:
+        out.setdefault(name, set()).add(line)
+
+    bare_ann: set[int] = set()
+    if namespace:
+        for n in _own(scope):
+            if isinstance(n, ast.AnnAssign) and n.value is None and isinstance(n.target, ast.Name):
+                bare_ann.add(id(n.target))
+    for n in _own(scope):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            if id(n) not in bare_ann:
+                add(n.id, n.lineno)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                if a.name != "*":
+                    add(a.asname or a.name.split(".")[0], n.lineno)
+        elif isinstance(n, (*_FUNCS, ast.ClassDef)):
+            add(n.name, n.lineno)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            add(n.name, n.lineno)
+        elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and getattr(n, "name", None):
+            add(n.name, n.lineno)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            add(n.rest, n.lineno)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _is_main_guard(n: ast.AST) -> bool:
+    t = getattr(n, "test", None)
+    return (isinstance(n, ast.If) and isinstance(t, ast.Compare) and isinstance(t.left, ast.Name)
+            and t.left.id == "__name__" and len(t.comparators) == 1
+            and isinstance(t.comparators[0], ast.Constant) and t.comparators[0].value == "__main__")
+
+
+def _effects(scope: ast.AST) -> list[int]:
+    """Lines of the statements of a module or class body (outside its functions and classes) that
+    do something besides binding names of that namespace: calls and other expression statements,
+    and assignments to attributes or items (``registry[k] = f``, ``os.environ["X"] = "1"``). A
+    hidden one breaks assumption A1. The ``if __name__ == "__main__":`` block does not run on
+    import and is left out; so is a docstring."""
+    out: set[int] = set()
+
+    def visit(body: list[ast.stmt], top: bool) -> None:
+        for i, st in enumerate(body):
+            if _is_main_guard(st):
+                continue
+            if isinstance(st, (*_FUNCS, ast.ClassDef)):
+                continue
+            if isinstance(st, ast.Expr):
+                if not (top and i == 0 and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str)):
+                    if not (isinstance(st.value, ast.Constant)):  # a bare string or ... does nothing
+                        out.add(st.lineno)
+            elif isinstance(st, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+                targets = st.targets if isinstance(st, (ast.Assign, ast.Delete)) else [st.target]
+                for t in targets:
+                    if any(isinstance(x, (ast.Attribute, ast.Subscript)) for x in ast.walk(t)):
+                        out.add(st.lineno)
+                        break
+            for field in ("body", "orelse", "finalbody"):
+                sub = getattr(st, field, None)
+                if isinstance(sub, list) and sub and isinstance(sub[0], ast.stmt):
+                    visit(sub, False)
+            for h in getattr(st, "handlers", []) or []:
+                visit(h.body, False)
+            for c in getattr(st, "cases", []) or []:
+                visit(c.body, False)
+
+    visit(list(getattr(scope, "body", [])), True)
+    return sorted(out)
+
+
+def _yield_lines(fn: ast.AST) -> list[int]:
+    return sorted({n.lineno for n in _own(fn) if isinstance(n, (ast.Yield, ast.YieldFrom))})
+
+
+def _decls(fn: ast.AST) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for n in _own(fn):
+        if isinstance(n, (ast.Global, ast.Nonlocal)):
+            kind = "global" if isinstance(n, ast.Global) else "nonlocal"
+            for name in n.names:
+                out.setdefault(name, [kind, n.lineno])
+    return out
+
+
+def _params(fn: ast.AST) -> set[str]:
+    a = fn.args
+    xs = list(getattr(a, "posonlyargs", [])) + a.args + a.kwonlyargs + [a.vararg, a.kwarg]
+    return {x.arg for x in xs if x is not None}
+
+
+def _locals(fn: ast.AST) -> dict[str, list[int]]:
+    """A function's local names, as the compiler decides them: its parameters and every name
+    bound in its own scope, less those it declares global or nonlocal. (Computed from the tree,
+    not with ``symtable``, whose answer for comprehension variables changed in Python 3.12.)"""
+    lines = _bindings(fn, namespace=False)
+    decl = _decls(fn)
+    out = {n: ls for n, ls in lines.items() if n not in decl}
+    for p in _params(fn):
+        out.setdefault(p, [])
+    return dict(sorted(out.items()))
+
+
+def _defs(tree: ast.AST) -> list[ast.AST]:
+    return [n for n in ast.walk(tree) if isinstance(n, (*_FUNCS, ast.ClassDef))]
+
+
+def scope_facts(src: str) -> Optional[dict]:
+    """The static facts of a Python file, or None if it does not parse. JSON-ready:
+
+    ``{"future": [feature, ...], "names": {name: [lines]}, "all": bool,
+       "scopes": {"<def line>": {"kind": "def"|"async"|"class", "name": str, "end": int,
+                                 "decorators": [lines],
+                                 # functions
+                                 "yields": [lines], "locals": {name: [lines]},
+                                 "decls": {name: ["global"|"nonlocal", line]},
+                                 # classes
+                                 "names": {name: [lines]}}}}``
+
+    ``names`` are the lines that bind (or delete) each name in the module or class namespace;
+    ``locals`` the function's local names (as the compiler decides them) with the lines that bind them
+    (a parameter has none); ``yields`` the lines of the function's own ``yield``s."""
+    try:
+        tree = _parse(src)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    future = sorted({a.name for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"
+                     for a in n.names})
+    mod_names = _bindings(tree, namespace=True)
+    facts: dict = {"future": future, "names": mod_names, "all": "__all__" in mod_names,
+                   "effects": _effects(tree), "scopes": {}}
+    for node in _defs(tree):
+        f: dict = {"kind": "class" if isinstance(node, ast.ClassDef) else
+                   ("async" if isinstance(node, ast.AsyncFunctionDef) else "def"),
+                   "name": node.name, "end": node.end_lineno,
+                   "decorators": sorted(d.lineno for d in node.decorator_list)}
+        if isinstance(node, ast.ClassDef):
+            f["names"] = _bindings(node, namespace=True)
+            f["effects"] = _effects(node)
+        else:
+            f["yields"] = _yield_lines(node)
+            f["decls"] = _decls(node)
+            f["locals"] = _locals(node)
+        facts["scopes"][str(node.lineno)] = f
+    return facts
+
+
+def scope_departures(ghost_src: str, facts: dict, witnessed: Iterable[int]) -> dict[str, list]:
+    """How a reconstruction departs from the real file's static facts, for every definition
+    whose header the reconstruction kept (same line, same name). ``witnessed``: the real lines
+    the reconstruction kept verbatim. Each entry lists ``(def line, name, detail)``:
+
+    * ``gen_lost`` / ``gen_spurious``: a generator that is not one, or the reverse;
+    * ``local_lost`` / ``local_spurious``: names local in one and not the other;
+      ``local_shadow``: the lost locals that a witnessed line of the function reads and that
+      also name a module-level binding or a builtin, so the reconstruction reads that instead
+      of failing (any other read of a lost local fails as a logged undefined name);
+      ``local_spurious_shadow``: spurious locals a witnessed line reads that the real function
+      reads as a global or builtin (the reconstruction raises UnboundLocalError instead);
+    * ``decl_lost``: ``global``/``nonlocal`` declarations the reconstruction lacks;
+    * ``deco_lost``: decorators the reconstruction lacks;
+    * ``class_stale`` / ``module_stale``: names whose last binding in the real class or module is
+      hidden while the reconstruction binds them on a witnessed line (it keeps an earlier value);
+    * ``future_lost``: ``from __future__`` features the reconstruction lacks;
+    * ``effect_hidden``: hidden statements of a module or class body that do something besides
+      binding its names (assumption A1 says there are none)."""
+    out: dict[str, list] = {k: [] for k in ("gen_lost", "gen_spurious", "local_lost", "local_shadow", "local_spurious",
+                                            "local_spurious_shadow",
+                                            "decl_lost", "deco_lost", "class_stale", "module_stale",
+                                            "future_lost", "effect_hidden")}
+    try:
+        tree = _parse(ghost_src)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return out
+    wit = set(witnessed)
+    gfut = {a.name for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"
+            for a in n.names}
+    out["future_lost"] = [(0, "", x) for x in facts.get("future", []) if x not in gfut]
+
+    def stale(real: dict[str, list[int]], scope_line: int, scope_name: str, key: str) -> None:
+        for name, ls in real.items():
+            if ls and max(ls) not in wit and any(k in wit for k in ls):
+                out[key].append((scope_line, scope_name, name))
+
+    stale(facts.get("names", {}), 0, "", "module_stale")
+    out["effect_hidden"] = [(0, "", L) for L in facts.get("effects", []) if L not in wit]
+    ghost_defs = {(n.lineno, n.name): n for n in _defs(tree)}
+    for key, f in facts.get("scopes", {}).items():
+        line = int(key)
+        node = ghost_defs.get((line, f["name"]))
+        if node is None:
+            continue
+        gdeco = {d.lineno for d in node.decorator_list}
+        for d in f.get("decorators", []):
+            if d not in gdeco:
+                out["deco_lost"].append((line, f["name"], d))
+        if f["kind"] == "class":
+            stale(f.get("names", {}), line, f["name"], "class_stale")
+            out["effect_hidden"] += [(line, f["name"], L) for L in f.get("effects", []) if L not in wit]
+            continue
+        g_gen = bool(_yield_lines(node))
+        r_gen = bool(f.get("yields"))
+        if r_gen and not g_gen:
+            out["gen_lost"].append((line, f["name"], f["yields"][0]))
+        elif g_gen and not r_gen:
+            out["gen_spurious"].append((line, f["name"], _yield_lines(node)[0]))
+        if True:
+            glocal = set(_locals(node))
+            rlocal = set(f.get("locals", {}))
+            reads = {x.id for x in _own(node) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)
+                     and x.lineno in wit}
+            for n in sorted(rlocal - glocal):
+                out["local_lost"].append((line, f["name"], n))
+                if n in reads and (n in facts.get("names", {}) or n in _BUILTINS):
+                    out["local_shadow"].append((line, f["name"], n))
+            for n in sorted(glocal - rlocal):
+                out["local_spurious"].append((line, f["name"], n))
+                if n in reads and (n in facts.get("names", {}) or n in _BUILTINS):
+                    out["local_spurious_shadow"].append((line, f["name"], n))
+        gdecl = _decls(node)
+        for n, (kind, dl) in f.get("decls", {}).items():
+            if n not in gdecl:
+                out["decl_lost"].append((line, f["name"], f"{kind} {n}"))
+    return out
