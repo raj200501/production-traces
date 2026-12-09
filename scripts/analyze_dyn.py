@@ -10,7 +10,9 @@ candidate patches compare with the real repository's, under two grading policies
   *in the reconstruction*; the environment is discarded if no kept FAIL_TO_PASS test fails on the
   unpatched base; a candidate passes iff every kept test passes.
 
-Usage: python scripts/analyze_dyn.py OUT_DIR RESULTS_JSON [FIG_DIR]
+Usage: python scripts/analyze_dyn.py OUT_DIR RESULTS_JSON [--fig FIG_DIR] [--extra DIR ...]
+
+``--extra`` merges regimes graded elsewhere on the same candidates (llmfill_grade.py output).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import numpy as np
 REGIME_ORDER = [
     "control_full", "trace_f0", "trace_f1", "trace_s0", "trace_f0_files", "stitch_all", "stitch_files",
     "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_funcs", "fp_both_funcs",
-    "fp_base_files", "fp_gold_files",
+    "fp_base_files", "fp_gold_files", "llm_fill_f0",
 ]
 
 
@@ -118,10 +120,33 @@ def grade(task: dict, reg: dict) -> dict:
     return c
 
 
+def merge_extra(tasks: list[dict], extra_dirs: list[str]) -> int:
+    """Add regimes graded by other scripts (same candidates, same REQ) to the audited tasks."""
+    by_id = {t["instance_id"]: t for t in tasks if t.get("stage") == "done"}
+    n = 0
+    for d in extra_dirs:
+        for e in load(d):
+            t = by_id.get(e.get("instance_id"))
+            if t is None or {c["hash"] for c in e["candidates"]} != {c["hash"] for c in t["candidates"]}:
+                continue
+            if e.get("REQ_F2P") != t.get("REQ_F2P") or e.get("REQ_P2P") != t.get("REQ_P2P"):
+                continue
+            t["regimes"].update(e["regimes"])
+            n += 1
+    return n
+
+
 def main() -> None:
-    out_dir, res_path = sys.argv[1], sys.argv[2]
-    fig_dir = sys.argv[3] if len(sys.argv) > 3 else None
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out_dir")
+    ap.add_argument("res_path")
+    ap.add_argument("--fig")
+    ap.add_argument("--extra", nargs="*", default=[])
+    a = ap.parse_args()
+    out_dir, res_path, fig_dir = a.out_dir, a.res_path, a.fig
     tasks = load(out_dir)
+    n_merged = merge_extra(tasks, a.extra)
     stages = Counter(t.get("stage") for t in tasks)
     done = [t for t in tasks if t.get("stage") == "done"]
     errors = [t["instance_id"] for t in tasks if t.get("error")]
@@ -132,6 +157,7 @@ def main() -> None:
         "n_valid_real": sum(1 for t in tasks if t.get("valid")),
         "n_done": len(done),
         "n_repos": len({t["repo"] for t in done}),
+        "n_extra_merged": n_merged,
     }
     cands = [c for t in done for c in t["candidates"]]
     summary["n_candidates"] = len(cands)
@@ -148,6 +174,8 @@ def main() -> None:
                 continue
             if name.startswith("trace_") and not name.endswith("_files"):
                 reg = dict(reg, _source=name.split("_", 1)[1])
+            elif name == "llm_fill_f0":
+                reg = dict(reg, _source="f0")
             per.append((t, reg, grade(t, reg)))
         if not per:
             continue
@@ -219,6 +247,10 @@ def main() -> None:
     for name, r in regs.items():
         print(f"{name:18s} {fmt(r['abstain_coverage_pos']):>18s} {fmt(r['abstain_coverage_neg']):>18s} {fmt(r['abstain_FR']):>22s} "
               f"{fmt(r['abstain_FA']):>22s} {fmt(r['triage_recall']):>22s} {fmt(r['triage_false_alarm']):>22s}")
+    print(f"{'regime':18s} {'recall core':>22s} {'f.alarm core':>22s} {'recall +undef':>22s} {'f.alarm +undef':>22s} {'recall any':>22s} {'f.alarm any':>22s}")
+    for name, r in regs.items():
+        print(f"{name:18s} {fmt(r['triage_recall_core']):>22s} {fmt(r['triage_false_alarm_core']):>22s} {fmt(r['triage_recall']):>22s} "
+              f"{fmt(r['triage_false_alarm']):>22s} {fmt(r['triage_recall_any']):>22s} {fmt(r['triage_false_alarm_any']):>22s}")
     for name, r in regs.items():
         if "own_patch_FR" in r:
             print(f"{name}: own-patch FR {fmt(r['own_patch_FR'])} FA {fmt(r['own_patch_FA'])} | other FR {fmt(r['other_patch_FR'])} FA {fmt(r['other_patch_FA'])}")

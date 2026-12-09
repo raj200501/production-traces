@@ -162,6 +162,43 @@ def missing_names(out: str, cap: int = 50) -> list[str]:
     return sorted(found)[:cap]
 
 
+def unresolved(tree: str, names: list[str], local_tops: set[str]) -> list[str]:
+    """The missing names (see runner.missing_names) that no Python file in ``tree`` defines.
+
+    In a reconstruction, a lookup that fails for a name the reconstruction defines nowhere points
+    at the reconstruction (an unwitnessed definition, a star-import from a partial module), not
+    necessarily at the patch. Module attributes count only for modules of the repository."""
+    wanted: dict[str, str] = {}
+    for e in names:
+        parts = e.split(":")
+        if parts[0] == "mod" and parts[1].split(".")[0] not in local_tops:
+            continue
+        wanted[e] = parts[-1]
+    if not wanted:
+        return []
+    texts = []
+    for dp, dns, fns in os.walk(tree):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
+        for fn in fns:
+            if fn.endswith(".py"):
+                try:
+                    with open(os.path.join(dp, fn), encoding="utf-8", errors="replace") as fh:
+                        texts.append(fh.read())
+                except OSError:
+                    pass
+    blob = "\n".join(texts)
+    out = []
+    for e, n in wanted.items():
+        n = re.escape(n)
+        # imports do not count: ``from m import N`` defines N only if m has it
+        rx = re.compile(rf"(?m)^\s*(?:async\s+)?def\s+{n}\b|^\s*class\s+{n}\b"
+                        rf"|^\s*(?:[\w.]+\s*,\s*)*{n}\s*(?:,\s*[\w.]+\s*)*(?::[^=\n]*)?=(?!=)"
+                        rf"|\.{n}\s*=(?!=)")
+        if not rx.search(blob):
+            out.append(e)
+    return out
+
+
 class TaskEnv:
     def __init__(self, work: str, repo_git: str, base_commit: str):
         self.work = work
