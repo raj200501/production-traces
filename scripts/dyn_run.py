@@ -32,8 +32,9 @@ from multiprocessing import Pool
 
 from common import REPOS
 
-from ghostrepo.footprint import disclosed_lines, function_lines, layout_lines
-from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops, write_unknown_inits
+from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines
+from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritten_lines, split_patch_ops,
+                             write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
 
@@ -106,10 +107,15 @@ def classify(tail: str) -> list[str]:
     return tags
 
 
+# what a footprint knows about the file tree besides contents (see footprint.access_facts)
+TREE_FACTS = ("files_exist", "dirs_exist", "complete_dirs")
+
+
 def union_worlds(ws: list[dict]) -> dict:
     lines: dict[str, dict[int, str]] = {}
     lengths: dict[str, int] = {}
     exists: set[str] = set()
+    facts: dict[str, set] = {k: set() for k in TREE_FACTS}
     for w in ws:
         for p, d in w["lines"].items():
             tgt = lines.setdefault(p, {})
@@ -118,7 +124,9 @@ def union_worlds(ws: list[dict]) -> dict:
         for p, n in w["lengths"].items():
             lengths.setdefault(p, n)
         exists.update(w["exists"])
-    return {"lines": lines, "lengths": lengths, "exists": exists}
+        for k in TREE_FACTS:
+            facts[k].update(w.get(k, ()))
+    return {"lines": lines, "lengths": lengths, "exists": exists, **facts}
 
 
 def world_part(w: dict, keep) -> dict:
@@ -126,7 +134,16 @@ def world_part(w: dict, keep) -> dict:
         "lines": {p: d for p, d in w["lines"].items() if keep(p)},
         "lengths": {p: n for p, n in w["lengths"].items() if keep(p)},
         "exists": {p for p in w["exists"] if keep(p)},
+        "files_exist": {p for p in w.get("files_exist", ()) if keep(p)},
+        "dirs_exist": set(w.get("dirs_exist", ())),
+        "complete_dirs": set(w.get("complete_dirs", ())),
     }
+
+
+def ghost_from_world(world: dict) -> GhostRepo:
+    return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
+                                files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
+                                complete_dirs=world.get("complete_dirs", ()))
 
 
 def pick_sources(iid: str, trajs: list[dict]) -> tuple[random.Random, dict]:
@@ -207,7 +224,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     W_bin = [p for p in manifest if p not in V and p not in text_set]
     real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
     W_bytes = {p: os.path.getsize(os.path.join(tree, p)) for p in W_text}
+    W_bin_set = set(W_bin)
     res.update(n_files=len(manifest), n_W_text=len(W_text), W_bytes=sum(W_bytes.values()),
+               W_py_bytes=sum(n for p, n in W_bytes.items() if p.endswith(".py")),
                n_V=len(V), n_W_bin=len(W_bin))
 
     # -- environment ----------------------------------------------------------------------------
@@ -363,10 +382,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         opened = os.path.join(work, f"open_{label}.log")
         r = run(tree, patch, "git", timeout * 3, trace_out=trace_out, open_log=opened)
         executed = env.trace_lines(trace_out)
-        opened_files = set()
-        if os.path.exists(opened):
-            with open(opened) as fh:
-                opened_files = {ln.strip() for ln in fh if ln.strip()}
+        # every process's opens, directory listings and stat probes under the root
+        facts = access_facts(env.open_records(opened), W_text, manifest)
+        opened_files = facts["opened"]
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):
             lines: dict[str, dict[int, str]] = {}
             whole: set[str] = set()
@@ -385,8 +403,11 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                         with open(os.path.join(run_dir, p), encoding="utf-8", errors="replace") as fh:
                             psrc = fh.read()
                         origin = line_origins(len(rl), info["hunks"])
-                        keep = {origin[k - 1] for k in select(psrc, ex)
-                                if 1 <= k <= len(origin) and origin[k - 1]}
+                        sel = select(psrc, ex)
+                        keep = {origin[k - 1] for k in sel if 1 <= k <= len(origin) and origin[k - 1]}
+                        # and the base lines a hunk the run reached rewrote: a patch that leaves
+                        # them alone runs them where the gold patch ran its own version
+                        keep |= rewritten_lines(info["hunks"], sel)
                     else:
                         keep = select("\n".join(rl) + "\n", ex)
                     lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
@@ -403,13 +424,20 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 "lengths": {p: len(real_lines[p]) for p in lines},
                 "exists": set(lines),
                 "files": sorted(set(lines)),
+                "files_exist": {p for p in facts["files_exist"] if p not in lines},
+                "dirs_exist": set(facts["dirs_exist"]),
+                "complete_dirs": set(facts["complete_dirs"]),
                 "verdict_matches_real": verdict(r["status"]) == verdict((rg if label == "gold" else rb)["status"]),
                 "traced_files": len(executed),
+                "ran_tests": any(r["status"].get(t) in ("PASSED", "FAILED") for t in REQ),
             }
     res["footprint_check"] = {k: [v["verdict_matches_real"], v["traced_files"]] for k, v in footprints.items()}
+    # a run whose tests ran but whose tracer saw nothing (e.g. another tracer took over) discloses
+    # nothing but the files it opened: such a footprint says nothing about what the tests need
+    res["footprint_degenerate"] = sorted(k for k, v in footprints.items() if v["ran_tests"] and not v["traced_files"])
     # keep the footprints next to the result (small): what an owner would have to disclose
     with gzip.open(os.path.join(out_dir, f"{iid}.fp.pkl.gz"), "wb") as fh:
-        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "lengths", "files")}
+        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "lengths", "files") + TREE_FACTS}
                      for k, v in footprints.items()}, fh)
 
     # -- disclosure regimes -------------------------------------------------------------------
@@ -440,22 +468,26 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     regimes["fp_gold_files"] = (empty, set(footprints["gold"]["files"]))
 
     def disclosure(world_lines: dict, whole_files: set) -> dict:
-        b = f = 0
+        b = f = pb = 0
         for p in W_text:
             if p in whole_files:
-                b += W_bytes[p]
+                n = W_bytes[p]
                 f += 1
-                continue
-            d = world_lines.get(p)
-            if not d:
-                continue
-            rl = real_lines[p]
-            got = [k for k in d if 1 <= k <= len(rl)]
-            if any(d[k].strip() for k in got):
-                f += 1
-            # bytes actually disclosed (layout lines are disclosed as blanks: one byte each)
-            b += sum(len(d[k].encode("utf-8", "replace")) + 1 for k in got)
-        return {"bytes": b, "files": f, "frac_bytes": b / max(1, res["W_bytes"])}
+            else:
+                d = world_lines.get(p)
+                if not d:
+                    continue
+                rl = real_lines[p]
+                got = [k for k in d if 1 <= k <= len(rl)]
+                if any(d[k].strip() for k in got):
+                    f += 1
+                # bytes actually disclosed (layout lines are disclosed as blanks: one byte each)
+                n = sum(len(d[k].encode("utf-8", "replace")) + 1 for k in got)
+            b += n
+            if p.endswith(".py"):
+                pb += n
+        return {"bytes": b, "files": f, "frac_bytes": b / max(1, res["W_bytes"]),
+                "py_bytes": pb, "frac_py_bytes": pb / max(1, res["W_py_bytes"])}
 
     def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:
         dst = os.path.join(work, "regime_" + re.sub(r"[^\w]+", "_", name))
@@ -466,9 +498,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 dd = os.path.join(dst, p)
                 os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
                 shutil.copy2(s, dd, follow_symlinks=False)
-        g = GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]))
+        g = ghost_from_world(world)
         for p in list(g.files):
-            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files:
+            # binary files are copied in whole above; a trace that printed one saw no lines of it
+            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in W_bin_set:
                 del g.files[p]
         g.write(dst)
         for p in whole_files:

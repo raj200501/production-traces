@@ -15,7 +15,8 @@ raising stubs. So from the executed lines we disclose, per Python file:
 from __future__ import annotations
 
 import ast
-from typing import Iterable
+import os
+from typing import Iterable, Optional
 
 _BODIES = ("body", "orelse", "finalbody")
 
@@ -53,6 +54,45 @@ def _is_elif(node: ast.If, src_lines: list[str]) -> bool:
     return ln.startswith("elif")
 
 
+def _keyword_line(src_lines: list[str], lo: int, hi: int, kw: str) -> Optional[int]:
+    """The last line in [lo, hi] whose code starts with the clause keyword ``kw``."""
+    for k in range(min(hi, len(src_lines)), max(lo, 1) - 1, -1):
+        t = src_lines[k - 1].lstrip()
+        if t.startswith(kw) and (len(t) == len(kw) or not (t[len(kw)].isalnum() or t[len(kw)] == "_")):
+            return k
+    return None
+
+
+def _clause_heads(node: ast.stmt, src_lines: list[str]) -> set[int]:
+    """Line numbers of the ``else``/``elif``/``except``/``finally``/``case`` keywords of a compound
+    statement (not of statements nested in it)."""
+    out: set[int] = set()
+    body = getattr(node, "body", None) or []
+    prev_end = body[-1].end_lineno if body else node.lineno
+    for h in getattr(node, "handlers", None) or []:
+        out.add(h.lineno)
+        prev_end = h.body[-1].end_lineno if h.body else h.lineno
+    for c in getattr(node, "cases", None) or []:
+        out.add(c.pattern.lineno)
+    orelse = getattr(node, "orelse", None) or []
+    if orelse:
+        first = orelse[0]
+        if isinstance(node, ast.If) and isinstance(first, ast.If) and len(orelse) == 1 \
+                and src_lines[first.lineno - 1].lstrip().startswith("elif"):
+            out.add(first.lineno)
+        else:
+            k = _keyword_line(src_lines, prev_end, _first_line(first), "else")
+            if k is not None:
+                out.add(k)
+        prev_end = orelse[-1].end_lineno
+    final = getattr(node, "finalbody", None) or []
+    if final:
+        k = _keyword_line(src_lines, prev_end, _first_line(final[0]), "finally")
+        if k is not None:
+            out.add(k)
+    return out
+
+
 def disclosed_lines(src: str, executed: Iterable[int]) -> set[int]:
     """Line numbers to disclose for one file, given the lines coverage saw execute."""
     executed = set(executed)
@@ -72,11 +112,13 @@ def disclosed_lines(src: str, executed: Iterable[int]) -> set[int]:
         return bool(executed & set(range(first, hdr_end + 1))) or any(ran(c) for c in children)
 
     def glue(node: ast.stmt) -> set[int]:
-        """Lines of a compound statement that belong to no child statement."""
+        """Lines of a compound statement that belong to no child statement, and the lines of its
+        clause keywords even where a clause shares its line with its body (``else: x = 2``,
+        ``except E: y``): without them the clause would turn into a gap on executed paths."""
         s = _span(node)
         for c in _children(node):
             s -= _span(c)
-        return s
+        return s | _clause_heads(node, src_lines)
 
     def visit_block(stmts: list[ast.stmt], block_ran: bool) -> None:
         for node in stmts:
@@ -153,3 +195,44 @@ def function_lines(src: str, executed: Iterable[int]) -> set[int]:
                 out |= _span(node)
     n = len(src.split("\n"))
     return {k for k in out if 1 <= k <= n}
+
+
+def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterable[str] = ()) -> dict:
+    """What a run learned about the repository's files besides executing them, from its open log
+    (see ``runner.SITE_EXTRA``: ``path`` opened, ``D dir`` listed, ``S path`` probed with stat):
+
+    * ``opened``: files it opened;
+    * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed;
+    * ``complete_dirs``: directories it listed. Every entry of such a directory is then disclosed
+      as existing (``files_exist``), so a reconstruction lists it as the real run did, and listing
+      any other directory of the reconstruction is logged.
+
+    ``files``: the repository files whose existence can be disclosed (relative paths);
+    ``all_paths``: every tracked path, to tell directories apart."""
+    files = set(files)
+    dirs_all: set[str] = set()
+    for p in set(all_paths) | files:
+        d = os.path.dirname(p)
+        while d:
+            dirs_all.add(d)
+            d = os.path.dirname(d)
+    opened, probed, listed = set(), set(), set()
+    for r in records:
+        if r.startswith("D "):
+            listed.add(os.path.normpath(r[2:] or "."))
+        elif r.startswith("S "):
+            probed.add(os.path.normpath(r[2:] or "."))
+        elif r:
+            opened.add(os.path.normpath(r))
+    files_exist = {p for p in probed if p in files}
+    dirs_exist = {p for p in probed if p in dirs_all}
+    complete: set[str] = set()
+    for d in listed:
+        key = "" if d == "." else d
+        if key and key not in dirs_all:
+            continue
+        complete.add(d)
+        files_exist |= {p for p in files if os.path.dirname(p) == key}
+        dirs_exist |= {s for s in dirs_all if os.path.dirname(s) == key}
+    return {"opened": opened, "files_exist": files_exist, "dirs_exist": dirs_exist,
+            "complete_dirs": complete}

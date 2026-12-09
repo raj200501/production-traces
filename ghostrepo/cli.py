@@ -28,9 +28,9 @@ import sys
 import tempfile
 from typing import Optional
 
-from .footprint import disclosed_lines, function_lines, layout_lines
+from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
-from .runner import SIGNAL_MAIN, SITE_EXTRA, missing_names, python_text, unresolved
+from .runner import SIGNAL_MAIN, SITE_EXTRA, TaskEnv, missing_names, python_text, unresolved
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -46,6 +46,14 @@ def is_verifier(path: str) -> bool:
 def _world_json(lines: dict, lengths: dict, exists) -> dict:
     return {"lines": {p: {str(k): v for k, v in sorted(d.items())} for p, d in sorted(lines.items())},
             "lengths": dict(sorted(lengths.items())), "exists": sorted(exists)}
+
+
+def load_world_extra(path: str) -> dict:
+    """The optional existence facts of a world file (``files_exist``, ``dirs_exist``,
+    ``complete_dirs``; see ``footprint.access_facts``)."""
+    with open(path) as fh:
+        w = json.load(fh)
+    return {k: set(w.get(k, [])) for k in ("files_exist", "dirs_exist", "complete_dirs")}
 
 
 def load_world(path: str) -> tuple[dict, dict, set]:
@@ -110,8 +118,11 @@ def cmd_build(a: argparse.Namespace) -> int:
                     d = os.path.join(a.out_dir, rel)
                     os.makedirs(os.path.dirname(d) or a.out_dir, exist_ok=True)
                     shutil.copy2(os.path.join(dp, fn), d)
+    extra = load_world_extra(a.world)
     g = GhostRepo.from_world({p: d for p, d in lines.items() if not is_verifier(p)}, lengths,
-                             {p for p in exists if not is_verifier(p)})
+                             {p for p in exists if not is_verifier(p)},
+                             files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
+                             dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"])
     g.write(a.out_dir)
     write_unknown_inits(a.out_dir)
     write_site(a.out_dir)
@@ -157,9 +168,15 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
     rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
                          {"GHOST_TRACE_OUT": trace_out, "GHOST_OPEN_LOG": open_log})
-    executed = json.load(open(trace_out)) if os.path.exists(trace_out) else {}
-    opened = {ln.strip() for ln in open(open_log)} if os.path.exists(open_log) else set()
+    executed = TaskEnv.trace_lines(trace_out)
+    records = TaskEnv.open_records(open_log)
     shutil.rmtree(tmp, ignore_errors=True)
+    all_paths: set[str] = set()
+    for dp, dns, fns in os.walk(repo):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
+        all_paths |= {os.path.relpath(os.path.join(dp, fn), repo).replace(os.sep, "/") for fn in fns}
+    facts = access_facts(records, {p for p in all_paths if not is_verifier(p)}, all_paths)
+    opened = facts["opened"]
     select = {"line": disclosed_lines, "function": function_lines}.get(a.grain)
     lines: dict[str, dict[int, str]] = {}
     lengths: dict[str, int] = {}
@@ -191,8 +208,10 @@ def cmd_footprint(a: argparse.Namespace) -> int:
                 continue
             lines[rel], lengths[rel] = keep, len(rl)
             disclosed += sum(len(v.encode()) + 1 for v in keep.values())
+    world = _world_json(lines, lengths, set(lines))
+    world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs")})
     with open(a.output, "w") as fh:
-        json.dump(_world_json(lines, lengths, set(lines)), fh)
+        json.dump(world, fh)
     res = summarize(out)
     print(json.dumps({"tests_passed": len(res["passed"]), "tests_failed": len(res["failed"]) + len(res["errors"]),
                       "files": len(lines), "disclosed_bytes": disclosed, "repo_bytes": total_bytes,

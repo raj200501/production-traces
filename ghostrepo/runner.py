@@ -36,10 +36,13 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # signal: core, or it looked up a name a partial module lacks, or a failing run looked up a name the
 # reconstruction defines nowhere, or it read a data file the reconstruction has only in part. Any:
 # also failed imports under a package the reconstruction has and reads of files it does not have,
-# which real repositories produce too (optional dependencies, probing for files).
-SIGNAL_CORE = ("gap", "stub")
-SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit")
-SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile")
+# which real repositories produce too (optional dependencies, probing for files), and other
+# programs a test started (which may read the reconstruction's files unmonitored). A child Python
+# that runs without the hooks ("child") is main: a gap there is an unlogged NameError.
+SIGNAL_CORE = ("gap", "stub", "hookfail")
+SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap")
+SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile", "extproc")
+HOOKFAIL_MARK = "Error in sitecustomize"
 
 SITE_EXTRA = r'''
 import os as _os, sys as _sys
@@ -73,19 +76,44 @@ _trace = _os.environ.get("GHOST_TRACE_OUT")
 if _root:
     _roots = tuple({_os.path.abspath(_root) + _os.sep, _os.path.realpath(_root) + _os.sep})
 if _log and _root:
-    _fh = open(_log, "a")
-    def _hook(ev, args):
-        if ev == "open" and args and isinstance(args[0], (str, bytes, _os.PathLike)):
-            try:
-                p = _os.path.abspath(_os.fsdecode(_os.fspath(args[0])))
-            except Exception:
-                return
-            for r in _roots:
-                if p.startswith(r):
-                    _fh.write(p[len(r):] + "\n")
+    # what a run reads from the repository besides executing it: files opened ("path"), directories
+    # listed ("D path") and paths probed for existence ("S path"; os.path.exists and friends raise
+    # no audit event, so os.stat is wrapped). One file per process, merged by the reader.
+    _fh = open("%s.%d" % (_log, _os.getpid()), "a")
+    _seen_paths = set()
+    def _note_path(tag, p):
+        try:
+            p = _os.path.abspath(_os.fsdecode(_os.fspath(p)))
+        except Exception:
+            return
+        for r in _roots:
+            if p.startswith(r) or p + _os.sep == r:
+                rec = tag + p[len(r):]
+                if rec not in _seen_paths:
+                    _seen_paths.add(rec)
+                    _fh.write(rec + "\n")
                     _fh.flush()
-                    return
+                return
+    def _hook(ev, args):
+        if not args:
+            return
+        if ev == "open" and isinstance(args[0], (str, bytes, _os.PathLike)):
+            _note_path("", args[0])
+        elif ev in ("os.listdir", "os.scandir") and isinstance(args[0], (str, bytes, _os.PathLike)):
+            _note_path("D ", args[0])
     _sys.addaudithook(_hook)
+    _real_stat = _os.stat
+    def _stat(path, *a, **k):
+        if isinstance(path, (str, bytes, _os.PathLike)):
+            _note_path("S ", path)
+        return _real_stat(path, *a, **k)
+    _os.stat = _stat
+    try:
+        import pathlib as _pathlib
+        if hasattr(_pathlib, "_NormalAccessor"):  # Python < 3.11 binds os.stat at import
+            _pathlib._NormalAccessor.stat = staticmethod(_stat)
+    except Exception:
+        pass
 if _trace and _root:
     # a minimal line tracer (no third-party dependency): every line executed in files under the
     # root, keyed by repository-relative path
@@ -106,7 +134,8 @@ if _trace and _root:
             for r in _roots:
                 if fn.startswith(r):
                     out.setdefault(fn[len(r):], set()).update(ls)
-        with open(_trace, "w") as fh:
+        # one file per process (subprocesses and xdist workers run code too); the reader merges
+        with open("%s.%d" % (_trace, _os.getpid()), "w") as fh:
             _json.dump({k: sorted(v) for k, v in out.items()}, fh)
     _atexit.register(_dump)
     _sys.settrace(_global)
@@ -529,6 +558,9 @@ class TaskEnv:
         env["GHOST_HIT_LOG"] = hit_log
         pytest_args = ["-m", "pytest", "--no-header", "-rA", "--tb=line", "-p", "no:cacheprovider",
                        "-W", "ignore::DeprecationWarning", *test_files]
+        if trace_out and self.has_pytest_cov():
+            # coverage's tracer would replace the footprint tracer and leave the trace empty
+            pytest_args.insert(1 + pytest_args.index("pytest"), "--no-cov")
         cmd = [self.py, *pytest_args]
         t0 = time.time()
         rc, out = sh(cmd, cwd=tree, env=env, timeout=timeout)
@@ -536,6 +568,12 @@ class TaskEnv:
         hits: dict[str, int] = {}
         examples: list[str] = []
         distinct: dict[str, None] = {}  # every distinct record, in order (what a run would ask for)
+        if HOOKFAIL_MARK in out:
+            # site.py skips a sitecustomize that raises and only prints this line: without the
+            # hooks nothing is logged, so every verdict of the run is unvouched for
+            hits["hookfail"] = out.count(HOOKFAIL_MARK)
+            examples.append("hookfail " + HOOKFAIL_MARK)
+            distinct.setdefault("hookfail", None)
         if os.path.exists(hit_log):
             with open(hit_log, errors="replace") as fh:
                 for ln in fh:
@@ -552,7 +590,31 @@ class TaskEnv:
 
     @staticmethod
     def trace_lines(trace_out: str) -> dict[str, list[int]]:
-        if not os.path.exists(trace_out):
-            return {}
-        with open(trace_out) as fh:
-            return json.load(fh)
+        """Lines executed under the root, merged over every process of the run."""
+        out: dict[str, set] = {}
+        for fp in [trace_out] + sorted(glob.glob(glob.escape(trace_out) + ".*")):
+            if not os.path.isfile(fp):
+                continue
+            try:
+                with open(fp) as fh:
+                    d = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            for k, v in d.items():
+                out.setdefault(k, set()).update(v)
+        return {k: sorted(v) for k, v in out.items()}
+
+    @staticmethod
+    def open_records(open_log: str) -> list[str]:
+        """The open log's records (see SITE_EXTRA), merged over every process of the run."""
+        recs: dict[str, None] = {}
+        for fp in [open_log] + sorted(glob.glob(glob.escape(open_log) + ".*")):
+            if os.path.isfile(fp):
+                with open(fp, errors="replace") as fh:
+                    for ln in fh:
+                        if ln.strip():
+                            recs.setdefault(ln.rstrip("\n"), None)
+        return list(recs)
+
+    def has_pytest_cov(self) -> bool:
+        return bool(glob.glob(os.path.join(self.venv, "lib", "python*", "site-packages", "pytest_cov")))

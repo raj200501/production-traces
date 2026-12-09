@@ -33,8 +33,8 @@ from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import REPOS  # noqa: E402
-from dyn_run import (git_apply, is_text_file, is_verifier, patch_paths, pick_sources,  # noqa: E402
-                     read_lines, restore_from, union_worlds, world_part)
+from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, patch_paths,  # noqa: E402
+                     pick_sources, read_lines, restore_from, union_worlds, world_part)
 
 from ghostrepo.ask import Oracle, requests_from_run  # noqa: E402
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
@@ -89,6 +89,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     V = {p for p in manifest if is_verifier(p)}
     W_text = [p for p in text if p not in V]
     W_bin = [p for p in manifest if p not in V and p not in text_set]
+    W_bin_set = set(W_bin)
     real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
     W_bytes = sum(os.path.getsize(os.path.join(tree, p)) for p in W_text)
 
@@ -195,9 +196,9 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 dd = os.path.join(dst, p)
                 os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
                 shutil.copy2(s, dd, follow_symlinks=False)
-        g = GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]))
+        g = ghost_from_world(world)
         for p in list(g.files):
-            if is_verifier(p) or os.path.isabs(p) or p.startswith(".."):
+            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in W_bin_set:
                 del g.files[p]
         g.write(dst)
         write_unknown_inits(dst, absent)
@@ -210,7 +211,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             continue
         w0 = starts[name]
         world = {"lines": {p: dict(ls) for p, ls in w0["lines"].items()}, "lengths": dict(w0["lengths"]),
-                 "exists": set(w0["exists"])}
+                 "exists": set(w0["exists"]), "files_exist": set(w0.get("files_exist", ())),
+                 "dirs_exist": set(w0.get("dirs_exist", ())), "complete_dirs": set(w0.get("complete_dirs", ()))}
         absent: set[str] = set()
         gone: set[str] = set()  # names and modules the oracle says the repository does not have
         pending = list(patches)
@@ -263,6 +265,12 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                             new_lines += 1
                     world["lengths"][p] = len(real_lines[p])
                     world["exists"].add(p)
+                # a directory listing: every file in it exists (contents still unknown)
+                for d, fs in oracle.listings(reqs).items():
+                    if d not in world["complete_dirs"]:
+                        world["complete_dirs"].add(d)
+                        new_lines += 1
+                    world["files_exist"].update(f for f in fs if not is_verifier(f))
                 new_absent = oracle.absent_inits(reqs) - absent
                 absent |= new_absent
                 new_gone = oracle.absent_names(reqs) - gone

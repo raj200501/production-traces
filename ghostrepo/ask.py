@@ -354,6 +354,26 @@ class Oracle:
                 out.add("mod:" + r[1])
         return out
 
+    def listings(self, requests: Iterable[tuple]) -> dict[str, list[str]]:
+        """Answers to ``("dir", path)`` requests: the files directly in each directory asked about
+        (paths relative to the root; directories with no files of their own list empty). A
+        directory the repository does not have is answered with nothing."""
+        out: dict[str, list[str]] = {}
+        dirs: set[str] = set()
+        for f in self.files:
+            d = os.path.dirname(f)
+            while d:
+                dirs.add(d)
+                d = os.path.dirname(d)
+        for r in requests:
+            if r[0] != "dir":
+                continue
+            d = "" if r[1] in (".", "") else r[1].rstrip("/")
+            if d and d not in dirs:
+                continue
+            out[r[1]] = sorted(f for f in self.files if os.path.dirname(f) == d)
+        return out
+
     def absent_inits(self, requests: Iterable[tuple]) -> set[str]:
         """Directories asked about (``("init", dir)``) that have no ``__init__.py`` in the real
         repository either: the answer is that the file does not exist."""
@@ -395,7 +415,7 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
 
     for ln in hit_lines:
         kind, _, what = ln.strip().partition(" ")
-        if kind in ("gap", "datagap"):
+        if kind in ("gap", "datagap", "tryexit"):
             m = re.match(r"^(.*):(\d+)$", what)
             if m:
                 p = rel(m.group(1))
@@ -412,6 +432,8 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
             reqs.append(("module_file", path))
         elif kind == "nsinit" and what:
             reqs.append(("init", what.rstrip("/")))
+        elif kind == "dirgap" and what:
+            reqs.append(("dir", what.rstrip("/") or "."))
     for e in unresolved_names:
         parts = e.split(":")
         if parts[0] == "nomod":

@@ -28,6 +28,7 @@ import os
 import re
 import time
 import tokenize
+import warnings
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
@@ -36,6 +37,7 @@ PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplet
 KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
+COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 PRELUDE_NAME = "__ghost_gap__"
 DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated outside functions
 
@@ -1010,7 +1012,10 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
         try:
             # compile, not just parse: the fill can leave a witnessed return, yield, continue or
             # break outside the def or loop it belongs to, which only the compiler rejects, at import
-            compile(src, "<ghost>", "exec", dont_inherit=True)
+            with warnings.catch_warnings():
+                # under -W error a SyntaxWarning (an invalid escape) would read as a failure
+                warnings.simplefilter("ignore")
+                compile(src, "<ghost>", "exec", dont_inherit=True)
             for j in _FILL_FLAGS.get("dropped", ()):
                 wit.pop(j, None)
             build_python_file.last_kept = len(wit)
@@ -1198,6 +1203,39 @@ class _GhostPartialFinder:
         return None
 if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
+# Who is reading or listing: the innermost frame that is not plumbing decides. The import system,
+# package-metadata discovery, source display (tracebacks, linecache) and the test runner itself
+# read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob and
+# resource readers act for whoever called them ("neutral"); any other frame, the program's code or
+# a library it called, is the program reading data.
+_ghost_tool_parts = tuple(x.replace("/", _gos.sep) for x in (
+    "/_pytest/", "/pluggy/", "/coverage/", "/importlib/metadata", "/importlib_metadata/",
+    "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/tokenize.py", "/traceback.py"))
+_ghost_neutral_parts = tuple(x.replace("/", _gos.sep) for x in (
+    "/os.py", "/posixpath.py", "/ntpath.py", "/genericpath.py", "/pathlib.py", "/pathlib/", "/glob.py",
+    "/fnmatch.py", "/shutil.py", "/_pyio.py", "/io.py", "/codecs.py", "/functools.py", "/contextlib.py",
+    "/importlib/resources", "/importlib/readers.py", "/importlib/_adapters.py", "/importlib/_common.py",
+    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/"))
+def _ghost_by_importer():
+    try:
+        f = _gsys._getframe(1)
+    except Exception:
+        return False
+    rootp = _gos.path.realpath(_ghost_root) + _gos.sep if _ghost_root else None
+    while f is not None:
+        fn = f.f_code.co_filename
+        if fn != _ghost_here:
+            if fn.startswith("<frozen "):
+                if fn.startswith(("<frozen importlib", "<frozen zipimport")):
+                    return True
+            elif rootp and _gos.path.realpath(fn).startswith(rootp):
+                return False  # the repository's own code (or its tests)
+            elif any(x in fn for x in _ghost_tool_parts):
+                return True
+            elif not any(x in fn for x in _ghost_neutral_parts):
+                return False
+        f = f.f_back
+    return False
 # Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
 # part ("datagap"), or a file under the repository that the ghost does not have at all ("nofile"),
 # is logged: such a read can fail or return wrong content that looks like an ordinary bug.
@@ -1233,6 +1271,11 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
             else:
                 return
             parts = rel.split(_gos.sep)
+            if parts[-1].endswith(".py") and "__pycache__" not in parts:
+                # a reconstructed module read as text (a license-header check, a source scan)
+                if _gos.path.realpath(path) in _ghost_data and not _ghost_by_importer():
+                    _ghost_note("datagap", rel)
+                return
             if (parts[-1].endswith((".py", ".pyc")) or "__pycache__" in parts
                     or any(x in ("tests", "test", "testing") or x.endswith((".egg-info", ".dist-info"))
                            for x in parts[:-1])):
@@ -1244,19 +1287,67 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
         except Exception:
             pass
     _gsys.addaudithook(_ghost_open_hook)
+# Listings the reconstruction does not have whole: a directory of the repository that the ghost
+# holds only some entries of lists short (plugin discovery, template scans), so listing it is
+# logged ("dirgap") unless it is known complete. Test directories are copied whole.
+_ghost_cd_manifest = _gos.path.join(_ghost_root, ".ghost_complete_dirs") if _ghost_root else None
+if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
+    try:
+        with open(_ghost_cd_manifest) as _gfh:
+            _ghost_cdirs = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+                            for _ln in _gfh if _ln.strip()}
+    except Exception:
+        _ghost_cdirs = set()
+    _ghost_rootr = _gos.path.realpath(_ghost_root)
+    def _ghost_list_hook(ev, args):
+        if ev != "os.listdir" and ev != "os.scandir":
+            return
+        try:
+            p = args[0] if args else None
+            if isinstance(p, int):
+                return
+            rp = _gos.path.realpath(_gos.fsdecode(_gos.fspath(p)) if p is not None else ".")
+            if rp in _ghost_cdirs or not (rp == _ghost_rootr or rp.startswith(_ghost_rootr + _gos.sep)):
+                return
+            rel = _gos.path.relpath(rp, _ghost_rootr)
+            if any(x in ("tests", "test", "testing", "__pycache__") or x.endswith((".egg-info", ".dist-info"))
+                   for x in rel.split(_gos.sep)):
+                return
+            if _gos.path.isdir(rp) and not _ghost_by_importer():
+                _ghost_note("dirgap", rel)
+        except Exception:
+            pass
+    _gsys.addaudithook(_ghost_list_hook)
 """
 
 
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
+# The log is written through os-level calls bound now: a test that patches builtins.open (mock_open)
+# or os.open later must neither swallow a record nor see an extra call.
+_g_osopen, _g_oswrite, _g_osclose = _gos.open, _gos.write, _gos.close
+_g_flags = _gos.O_WRONLY | _gos.O_APPEND | _gos.O_CREAT
 def _ghost_note(kind, what):
     if _ghost_log:
         try:
-            with open(_ghost_log, "a") as fh:
-                fh.write(kind + " " + str(what) + "\\n")
+            fd = _g_osopen(_ghost_log, _g_flags, 0o644)
+            try:
+                _g_oswrite(fd, (kind + " " + str(what) + "\\n").encode("utf-8", "surrogateescape"))
+            finally:
+                _g_osclose(fd)
         except Exception:
             pass
+def _ghost_where(depth=2):
+    # the first frame outside this file: the ghost line that reached the gap, not a helper here
+    try:
+        f = _gsys._getframe(depth)
+        while f is not None and f.f_code.co_filename == _ghost_here:
+            f = f.f_back
+        return "?" if f is None else f.f_code.co_filename + ":" + str(f.f_lineno)
+    except Exception:
+        return "?"
+_ghost_here = _ghost_where.__code__.co_filename
 class {GAP_EXC}(BaseException):
     """Raised when code that the trace never witnessed is executed in a ghost repo.
 
@@ -1264,11 +1355,7 @@ class {GAP_EXC}(BaseException):
     swallow it and turn missing code into a silent pass."""
     def __init__(self, *args):
         super().__init__(*args)
-        try:
-            f = _gsys._getframe(1)
-            _ghost_note("gap", f.f_code.co_filename + ":" + str(f.f_lineno))
-        except Exception:
-            _ghost_note("gap", "?")
+        _ghost_note("gap", _ghost_where())
 def {PRELUDE_NAME}(n):
     raise {GAP_EXC}(n)
 class _GhostEmpty(dict):
@@ -1282,26 +1369,14 @@ class _GhostEmpty(dict):
 def __ghost_tryexit__(n):
     """The ``finally`` that closes a try statement whose remaining clauses were never witnessed:
     any way out of it (an exception, return, break, continue) may run unwitnessed handlers."""
-    try:
-        f = _gsys._getframe(1)
-        _ghost_note("tryexit", f.f_code.co_filename + ":" + str(f.f_lineno))
-    except Exception:
-        _ghost_note("tryexit", "?")
+    _ghost_note("tryexit", _ghost_where())
 def __ghost_reraise__(n):
     """The handler that closes a module-level try statement whose handlers were never witnessed:
     log the exception they may have caught, and let it propagate."""
-    try:
-        f = _gsys._getframe(1)
-        _ghost_note("gap", f.f_code.co_filename + ":" + str(f.f_lineno))
-    except Exception:
-        _ghost_note("gap", "?")
+    _ghost_note("gap", _ghost_where())
     raise
 def {DATAGAP_NAME}(n):
-    try:
-        f = _gsys._getframe(1)
-        _ghost_note("datagap", f.f_code.co_filename + ":" + str(f.f_lineno))
-    except Exception:
-        _ghost_note("datagap", "?")
+    _ghost_note("datagap", _ghost_where())
     return _GhostEmpty()
 def __ghost_missing__(name):
     _ghost_note("stub", name)
@@ -1328,6 +1403,77 @@ builtins.__ghost_tryexit__ = __ghost_tryexit__
 builtins.__ghost_reraise__ = __ghost_reraise__
 builtins.__ghost_missing__ = __ghost_missing__
 _gsys.meta_path.append(_GhostMissingFinder)
+# A child interpreter that does not load these hooks (a cleaned environment, or -S/-I/-E) runs the
+# reconstruction blind: a gap there is a NameError and nothing is logged ("child"). Other programs
+# started from a test are noted as "extproc": they may read the reconstruction's files unmonitored.
+_ghost_site = _gos.path.dirname(_gos.path.abspath(_ghost_here))
+def _ghost_is_python(prog):
+    b = _gos.path.basename(prog)
+    if b.startswith("python") and all(c.isdigit() or c == "." for c in b[6:]):
+        return True
+    try:
+        return _gos.path.realpath(prog) == _gos.path.realpath(_gsys.executable)
+    except Exception:
+        return False
+def _ghost_blind_flags(argv):
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--" or not a.startswith("-") or a == "-":
+            return False
+        if a.startswith("--"):
+            i += 1
+            continue
+        j = 1
+        while j < len(a):
+            c = a[j]
+            if c in "SIE":
+                return True
+            if c in "cm":
+                return False
+            if c in "WX":
+                if j == len(a) - 1:
+                    i += 1  # the option's argument is the next word
+                break
+            j += 1
+        i += 1
+    return False
+def _ghost_child_hook(ev, args):
+    try:
+        if ev == "subprocess.Popen":
+            exe, argv, env = args[0], args[1], args[3]
+        elif ev in ("os.exec", "os.posix_spawn"):
+            exe, argv, env = args[0], args[1], args[2]
+        elif ev == "os.spawn":
+            exe, argv, env = args[1], args[2], args[3]
+        elif ev == "os.system":
+            _ghost_note("extproc", "system")
+            return
+        else:
+            return
+        if isinstance(argv, (str, bytes)):
+            argv = [argv]
+        argv = [_gos.fsdecode(a) if isinstance(a, (bytes, _gos.PathLike)) else str(a) for a in (argv or ())]
+        prog = _gos.fsdecode(exe) if exe is not None else (argv[0] if argv else "")
+        if not _ghost_is_python(prog):
+            _ghost_note("extproc", _gos.path.basename(prog))
+            return
+        blind = _ghost_blind_flags(argv)
+        if not blind and env is not None:
+            def g(k):
+                v = env.get(k)
+                if v is None:
+                    v = env.get(k.encode())
+                return _gos.fsdecode(v) if isinstance(v, bytes) else v
+            pp = (g("PYTHONPATH") or "").split(_gos.pathsep)
+            blind = (g("GHOST_ROOT") != _ghost_root or g("GHOST_HIT_LOG") != _ghost_log
+                     or not any(p and _gos.path.abspath(p) == _ghost_site for p in pp))
+        if blind:
+            _ghost_note("child", _gos.path.basename(prog) + " " + " ".join(argv[1:4]))
+    except Exception:
+        pass
+if _ghost_root and _ghost_log:
+    _gsys.addaudithook(_ghost_child_hook)
 ''' + _PARTIAL_HOOKS
 
 
@@ -1342,10 +1488,20 @@ def _parents(d: str) -> list[str]:
 @dataclass
 class GhostRepo:
     files: dict[str, GhostFile] = field(default_factory=dict)
+    dirs: set = field(default_factory=set)  # directories known to exist
+    complete_dirs: set = field(default_factory=set)  # directories whose listing the ghost has whole
 
     @staticmethod
-    def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str]) -> "GhostRepo":
+    def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str],
+                   files_exist: Iterable[str] = (), dirs_exist: Iterable[str] = (),
+                   complete_dirs: Iterable[str] = ()) -> "GhostRepo":
+        """``exists``: paths known to exist (a trace's ``ls`` does not say which are directories, so
+        only names with an extension become files). ``files_exist`` / ``dirs_exist``: paths known to
+        be regular files / directories. ``complete_dirs``: directories known to hold nothing else
+        (listing any other directory of the repository is logged as a ``dirgap``)."""
         g = GhostRepo()
+        g.dirs = set(dirs_exist)
+        g.complete_dirs = set(complete_dirs)
         for path, d in lines.items():
             total = lengths.get(path)
             kept = len(d)
@@ -1387,12 +1543,28 @@ class GhostRepo:
                 g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)
             else:
                 g.files[path] = GhostFile(path, STUB_SRC, "stub")
+        for path in files_exist:
+            if path in g.files or path in dirs:
+                continue
+            if path.endswith("__init__.py"):
+                g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)
+            elif path.endswith(".py"):
+                g.files[path] = GhostFile(path, STUB_SRC, "stub")
+            else:
+                g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None)
         # every package directory that holds a ghost .py file gets an __init__.py if one was
         # witnessed to exist; otherwise leave it as a namespace package
         return g
 
     def write(self, root: str) -> None:
         os.makedirs(root, exist_ok=True)
+        for d in sorted(self.dirs):
+            try:
+                os.makedirs(os.path.join(root, d), exist_ok=True)
+            except OSError:
+                pass
+        with open(os.path.join(root, COMPLETE_DIRS_MANIFEST), "w") as fh:
+            fh.write("".join(d + "\n" for d in sorted(self.complete_dirs)))
         for path, gf in sorted(self.files.items()):
             dst = os.path.join(root, path)
             try:
@@ -1404,8 +1576,11 @@ class GhostRepo:
         partial = sorted(p for p, gf in self.files.items() if gf.module_gap)
         with open(os.path.join(root, PARTIAL_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial))
+        # data the ghost has only in part, including reconstructed modules (read as text, they
+        # are not the real source)
         partial_data = sorted(p for p, gf in self.files.items()
-                              if gf.kind == "nonpy" and (gf.total is None or gf.witnessed < gf.total))
+                              if (gf.kind == "nonpy" and (gf.total is None or gf.witnessed < gf.total))
+                              or (p.endswith(".py") and gf.kind in ("filled", "stub", "init_stub")))
         with open(os.path.join(root, PARTIAL_DATA_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial_data))
         known = {p: {"kept": gf.kept_lines, "total": gf.total}
@@ -1561,6 +1736,8 @@ def split_patch_ops(patch: str) -> dict[str, dict]:
                 cur["new"] = True
             elif ln.startswith("deleted file mode"):
                 cur["deleted"] = True
+            elif ln.startswith(("GIT binary patch", "Binary files ")):
+                cur["binary"] = True
             continue
         if ln.startswith("\\"):
             continue
@@ -1606,8 +1783,12 @@ def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]]) 
 def edit_known(known: dict[int, str], total: int,
                hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> tuple[dict[int, str], int]:
     """Apply hunks by position to what a ghost *knows* of a file (line -> text; absent lines are
-    gaps). Added lines become known, removed positions disappear, context positions keep their
-    status. Returns the patched knowledge and its length."""
+    gaps). Removed positions disappear and context positions keep their status. An added line
+    becomes known only where its context is known: right after a known line, or at the top of the
+    file. Right after an unknown line it may continue a statement the reconstruction never saw (a
+    keyword argument of a hidden call reads as an assignment, which would make the name local to
+    the whole function), so it joins the gap instead, and running it is loud. Returns the patched
+    knowledge and its length."""
     cells: list[Optional[str]] = [known.get(k) for k in range(1, total + 1)]
     for start, length, ops in sorted(hunks, key=lambda h: -h[0]):
         s0 = start - 1 if length > 0 else start
@@ -1615,13 +1796,15 @@ def edit_known(known: dict[int, str], total: int,
             cells.append(None)
         out: list[Optional[str]] = []
         i = s0
+        prev_known = s0 == 0 or cells[s0 - 1] is not None
         for op, txt in ops:
             if op == "+":
-                out.append(txt)
+                out.append(txt if prev_known else None)
             elif op == "-":
                 i += 1
             else:
                 out.append(cells[i])
+                prev_known = cells[i] is not None
                 i += 1
         cells[s0:i] = out
     return {k + 1: t for k, t in enumerate(cells) if t is not None}, len(cells)
@@ -1645,14 +1828,28 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             side = {}
     partial_path = os.path.join(root, PARTIAL_MANIFEST)
     partial: Optional[set] = None
+    pdata_path = os.path.join(root, PARTIAL_DATA_MANIFEST)
+    try:
+        with open(pdata_path) as fh:
+            pdata = {ln.rstrip("\n") for ln in fh if ln.strip()}
+    except OSError:
+        pdata = set()
+    pdata0 = set(pdata)
     for old_path, info in split_patch_ops(patch).items():
         if info["path"] in skip or old_path in skip:
+            continue
+        if info.get("binary"):
+            # a binary change cannot be applied as text edits: the ghost's bytes are not the
+            # patched file's, so reading it is a data gap
+            pdata.discard(old_path)
+            pdata.add(info["path"])
             continue
         dst = os.path.join(root, info["path"])
         entry = side.pop(old_path, None)
         if info["deleted"]:
             if os.path.exists(dst):
                 os.remove(dst)
+            pdata.discard(old_path)
             continue
         src = os.path.join(root, old_path)
         if entry is not None and info["hunks"] and os.path.exists(src):
@@ -1679,15 +1876,22 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                 partial.discard(old_path)
                 if kind == "filled" and build_python_file.last_module_gap:
                     partial.add(info["path"])
+                pdata.discard(old_path)
+                if kind == "filled":
+                    pdata.add(info["path"])
                 wrote.append(info["path"])
                 continue
     for old_path, info in split_patch_ops(patch).items():
-        if info["path"] in skip or old_path in skip or info["path"] in wrote or info["deleted"]:
+        if (info["path"] in skip or old_path in skip or info["path"] in wrote or info["deleted"]
+                or info.get("binary")):
             continue
         dst = os.path.join(root, info["path"])
         src = os.path.join(root, old_path)
+        fragment = False
         if info["new"] or not os.path.exists(src):
             text = None if (not info["new"] and dst.endswith(".py")) else ""
+            # edits to a data file the reconstruction never had only produce a fragment of it
+            fragment = not info["new"]
         else:
             with open(src, encoding="utf-8", errors="surrogateescape") as fh:
                 text = fh.read()
@@ -1695,6 +1899,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             # a patch to a module the reconstruction never saw: it stays unknown (and loud), since
             # positional edits on a stub would only produce a fragment of the real file
             new = STUB_SRC
+            fragment = True
         else:
             new = apply_edits(text, info["hunks"]) if info["hunks"] else text
         if old_path != info["path"] and os.path.exists(src):
@@ -1702,6 +1907,9 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
         os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
         with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
             fh.write(new)
+        if fragment or old_path in pdata:
+            pdata.discard(old_path)
+            pdata.add(info["path"])
         wrote.append(info["path"])
     if os.path.exists(side_path):
         with open(side_path, "w") as fh:
@@ -1709,6 +1917,9 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     if partial is not None:
         with open(partial_path, "w") as fh:
             fh.write("".join(p + "\n" for p in sorted(partial)))
+    if pdata != pdata0:
+        with open(pdata_path, "w") as fh:
+            fh.write("".join(p + "\n" for p in sorted(pdata)))
     return wrote
 
 
@@ -1732,3 +1943,31 @@ def line_origins(n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]]
                 i += 1
         lines[s:i] = out
     return lines
+
+
+def rewritten_lines(hunks: list[tuple[int, int, list[tuple[str, str]]]], selected_new: Iterable[int]) -> set[int]:
+    """The base lines a patch removed in every hunk whose patched region (its added and context
+    lines, numbered in the patched file) meets ``selected_new``. A run of the patched file that
+    executed such a region ran the patch's version of those lines; a patch shaped differently runs
+    the base version, so a footprint taken on the patched tree must disclose them too."""
+    sel = set(selected_new)
+    out: set[int] = set()
+    offset = 0
+    for start, length, ops in sorted(hunks, key=lambda h: h[0]):
+        s = start - 1 if length > 0 else start  # 0-based index of the hunk's first old line
+        old_i, new_i = s, s + offset
+        removed: list[int] = []
+        touched = False
+        for op, _ in ops:
+            if op == "-":
+                removed.append(old_i + 1)
+                old_i += 1
+            else:
+                touched = touched or (new_i + 1) in sel
+                new_i += 1
+                if op == " ":
+                    old_i += 1
+        if removed and touched:
+            out.update(removed)
+        offset = new_i - old_i
+    return out
