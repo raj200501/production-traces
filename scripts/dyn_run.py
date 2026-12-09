@@ -1,0 +1,462 @@
+"""Reward-fidelity audit: grade real candidate patches in the real repository and in
+reconstructions of it built from what traces witnessed or what a verifier executed.
+
+Per task:
+  1. check out the base commit, install dependencies into a venv, uninstall the project;
+  2. validate the real environment: the gold patch passes the FAIL_TO_PASS tests, the base fails
+     them, and candidate verdicts are compared with the recorded nebius outcomes;
+  3. record the verifier footprint (lines executed + files opened) of the base and gold runs;
+  4. build one environment per disclosure regime and grade base, gold and every candidate in it.
+
+The verifier (test files, conftest, pytest configuration) is given in full in every regime; the
+regimes differ only in how much of the rest of the repository (the *world*) they contain.
+
+Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N] [--limit N]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import pickle
+import random
+import re
+import shutil
+import sys
+import time
+import traceback
+from multiprocessing import Pool
+
+from common import REPOS
+
+from ghostrepo.footprint import disclosed_lines
+from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops
+from ghostrepo.gitrepo import is_text_path, split_lines
+from ghostrepo.runner import TaskEnv, copytree, sh
+
+WORK = os.environ.get("GHOST_WORK", "/tmp/claude-0/s/682167816027/scratchpad/dyn/work")
+TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
+HARNESS = {"pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py"}
+MAX_PASS = 6
+MAX_FAIL = 6
+
+
+def is_verifier(p: str) -> bool:
+    b = os.path.basename(p)
+    return bool(TEST_RE.search(p)) or b.startswith("test_") or b.endswith("_test.py") or b in HARNESS
+
+
+def is_text_file(path: str) -> bool:
+    if not is_text_path(path) or os.path.islink(path) or not os.path.isfile(path):
+        return False
+    with open(path, "rb") as fh:
+        return b"\0" not in fh.read(8192)
+
+
+def read_lines(path: str) -> list[str]:
+    with open(path, "rb") as fh:
+        return split_lines(fh.read())
+
+
+def patch_paths(patch: str) -> set[str]:
+    out = set()
+    for old, info in split_patch_ops(patch).items():
+        out.add(old)
+        out.add(info["path"])
+    return out
+
+
+def git_apply(tree: str, patch: str) -> bool:
+    if not patch.strip():
+        return True
+    data = patch if patch.endswith("\n") else patch + "\n"
+    rc, out = sh(["git", "apply", "--whitespace=nowarn", "-"], cwd=tree, input=data.encode())
+    if rc == 0:
+        return True
+    rc, out = sh(["patch", "-p1", "-F3", "--no-backup-if-mismatch", "-s", "-f"], cwd=tree, input=data.encode())
+    return rc == 0
+
+
+def restore_from(dst: str, ref: str, paths: set[str]) -> None:
+    """Make ``paths`` in ``dst`` identical to ``ref`` (the base tree with the test patch applied)."""
+    for p in paths:
+        s, d = os.path.join(ref, p), os.path.join(dst, p)
+        if os.path.lexists(d):
+            if os.path.isdir(d) and not os.path.islink(d):
+                shutil.rmtree(d)
+            else:
+                os.remove(d)
+        if os.path.lexists(s):
+            os.makedirs(os.path.dirname(d) or dst, exist_ok=True)
+            shutil.copy2(s, d, follow_symlinks=False)
+
+
+def classify(tail: str) -> list[str]:
+    tags = []
+    for tag, pat in (("ghostgap", "__GhostGap__"), ("ghost_import", "never witnessed in the trace"),
+                     ("modnotfound", "ModuleNotFoundError"), ("importerror", "ImportError"),
+                     ("syntax", "SyntaxError"), ("indent", "IndentationError"), ("nameerror", "NameError"),
+                     ("attributeerror", "AttributeError"), ("collect_error", "ERROR collecting"),
+                     ("filenotfound", "FileNotFoundError")):
+        if pat in tail:
+            tags.append(tag)
+    return tags
+
+
+def union_worlds(ws: list[dict]) -> dict:
+    lines: dict[str, dict[int, str]] = {}
+    lengths: dict[str, int] = {}
+    exists: set[str] = set()
+    for w in ws:
+        for p, d in w["lines"].items():
+            tgt = lines.setdefault(p, {})
+            for k, v in d.items():
+                tgt.setdefault(k, v)
+        for p, n in w["lengths"].items():
+            lengths.setdefault(p, n)
+        exists.update(w["exists"])
+    return {"lines": lines, "lengths": lengths, "exists": exists}
+
+
+def world_part(w: dict, keep) -> dict:
+    return {
+        "lines": {p: d for p, d in w["lines"].items() if keep(p)},
+        "lengths": {p: n for p, n in w["lengths"].items() if keep(p)},
+        "exists": {p for p in w["exists"] if keep(p)},
+    }
+
+
+def run_task(args) -> str:
+    task_file, out_dir, timeout_scale = args
+    with open(task_file, "rb") as fh:
+        d = pickle.load(fh)
+    meta, trajs = d["meta"], d["trajs"]
+    iid = meta["instance_id"]
+    out_path = os.path.join(out_dir, iid + ".json")
+    if os.path.exists(out_path):
+        return f"{iid}: cached"
+    t_start = time.time()
+    res: dict = {"instance_id": iid, "repo": meta["repo"], "stage": "start"}
+    work = os.path.join(WORK, iid)
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        _run(meta, trajs, work, res, timeout_scale)
+    except Exception:
+        res["error"] = traceback.format_exc()[-3000:]
+    res["secs"] = round(time.time() - t_start, 1)
+    with open(out_path + ".tmp", "w") as fh:
+        json.dump(res, fh)
+    os.replace(out_path + ".tmp", out_path)
+    if not os.environ.get("GHOST_KEEP"):
+        shutil.rmtree(work, ignore_errors=True)
+    return f"{iid}: {res['stage']} {res.get('valid')} {res['secs']}s"
+
+
+def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0) -> None:
+    iid = meta["instance_id"]
+    rng = random.Random(iid)
+    repo_git = os.path.join(REPOS, meta["repo"].replace("/", "__") + ".git")
+    env = TaskEnv(work, repo_git, meta["base_commit"])
+    manifest = env.checkout()
+    tree = env.tree
+    res["stage"] = "checkout"
+
+    text = [p for p in manifest if is_text_file(os.path.join(tree, p))]
+    text_set = set(text)
+    V = {p for p in manifest if is_verifier(p)}
+    W_text = [p for p in text if p not in V]
+    W_bin = [p for p in manifest if p not in V and p not in text_set]
+    real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
+    W_bytes = {p: os.path.getsize(os.path.join(tree, p)) for p in W_text}
+    res.update(n_files=len(manifest), n_W_text=len(W_text), W_bytes=sum(W_bytes.values()),
+               n_V=len(V), n_W_bin=len(W_bin))
+
+    # -- environment ----------------------------------------------------------------------------
+    res["install_ok"] = env.install()
+    res["stage"] = "install"
+    if not res["install_ok"]:
+        res["install_log"] = "\n".join(env.log)[-4000:]
+        return
+    manifest_set = set(manifest)
+    artifacts = []
+    for dp, dns, fns in os.walk(tree):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
+        for fn in fns:
+            rp = os.path.relpath(os.path.join(dp, fn), tree)
+            if rp not in manifest_set:
+                artifacts.append(rp)
+    res["artifacts"] = artifacts[:50]
+
+    tp_tree = os.path.join(work, "real_tp")
+    copytree(tree, tp_tree)
+    if not git_apply(tp_tree, meta["test_patch"]):
+        res["stage"] = "test_patch_failed"
+        return
+    tp_paths = patch_paths(meta["test_patch"])
+    F2P, P2P = meta["FAIL_TO_PASS"], meta["PASS_TO_PASS"]
+    known = set(F2P) | set(P2P)
+    test_files = sorted({t.split("::")[0] for t in known if os.path.exists(os.path.join(tp_tree, t.split("::")[0]))})
+    local_tops = {p.split("/")[0] for p in manifest} | {p.split("/")[1] for p in manifest if p.startswith("src/") and "/" in p[4:]}
+    local_tops = {x[:-3] if x.endswith(".py") else x for x in local_tops}
+
+    run_dir = os.path.join(work, "run")
+
+    def prepare(src_tree: str, patch: str, mode: str) -> bool:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        copytree(src_tree, run_dir)
+        ok = True
+        if patch:
+            if mode == "git":
+                ok = git_apply(run_dir, patch)
+            else:
+                try:
+                    apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
+                except Exception:
+                    ok = False
+        restore_from(run_dir, tp_tree, tp_paths)
+        return ok
+
+    def run(src_tree: str, patch: str, mode: str, timeout: float, **kw) -> dict:
+        applied = prepare(src_tree, patch, mode)
+        r = env.run_tests(run_dir, test_files, known, timeout=timeout, **kw)
+        r["applied"] = applied
+        return r
+
+    # -- real-environment validation ---------------------------------------------------------
+    for rnd in range(4):
+        rb = run(tree, "", "git", 600)
+        rg = run(tree, meta["patch"], "git", 600)
+        gold_pass = all(rg["status"].get(t) == "PASSED" for t in F2P)
+        if gold_pass:
+            break
+        need = env.missing_from_output(rb["tail"] + rg["tail"], local_tops)
+        if not need or not env.add_packages(need):
+            break
+    res["extra_packages"] = env.installed
+    res["real_base"] = {"status": rb["status"], "secs": rb["secs"], "rc": rb["rc"]}
+    res["real_gold"] = {"status": rg["status"], "secs": rg["secs"], "rc": rg["rc"]}
+    f2p_ok = [t for t in F2P if rg["status"].get(t) == "PASSED"]
+    p2p_ok = [t for t in P2P if rg["status"].get(t) == "PASSED"]
+    discrim = [t for t in f2p_ok if rb["status"].get(t) != "PASSED"]
+    REQ = f2p_ok + p2p_ok
+    res.update(REQ_F2P=f2p_ok, REQ_P2P=p2p_ok, n_F2P=len(F2P), n_P2P=len(P2P), discriminative=discrim)
+    res["stage"] = "validated"
+    res["valid"] = bool(discrim)
+    if not res["valid"]:
+        res["gold_tail"] = rg["tail"][-2500:]
+        res["install_log"] = "\n".join(env.log)[-2000:]
+        return
+    gold_secs = max(rg["secs"], rb["secs"], 1.0)
+    timeout = max(60.0, 4 * gold_secs + 30) * timeout_scale
+
+    def verdict(status: dict) -> bool:
+        return all(status.get(t) == "PASSED" for t in REQ)
+
+    # -- candidates ---------------------------------------------------------------------------
+    uniq: dict[str, dict] = {}
+    for i, tr in enumerate(trajs):
+        h = tr["patch_hash"]
+        if not h:
+            continue
+        u = uniq.setdefault(h, {"hash": h, "patch": tr["patch"], "targets": [], "models": [], "trajs": []})
+        u["targets"].append(tr["target"])
+        u["models"].append(tr["model"])
+        u["trajs"].append(i)
+    for u in uniq.values():
+        u["nebius"] = sum(u["targets"]) * 2 > len(u["targets"])
+    failed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and not tr["target"]]
+    passed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and tr["target"]]
+    sources = {}
+    for k, i in enumerate(rng.sample(failed_tr, min(2, len(failed_tr)))):
+        sources[f"f{k}"] = i
+    for k, i in enumerate(rng.sample(passed_tr, min(1, len(passed_tr)))):
+        sources[f"s{k}"] = i
+    chosen = {trajs[i]["patch_hash"] for i in sources.values()}
+    pool_pass = [h for h, u in sorted(uniq.items()) if u["nebius"] and h not in chosen]
+    pool_fail = [h for h, u in sorted(uniq.items()) if not u["nebius"] and h not in chosen]
+    n_pass = sum(1 for h in chosen if uniq[h]["nebius"])
+    n_fail = len(chosen) - n_pass
+    chosen |= set(rng.sample(pool_pass, max(0, min(MAX_PASS - n_pass, len(pool_pass)))))
+    chosen |= set(rng.sample(pool_fail, max(0, min(MAX_FAIL - n_fail, len(pool_fail)))))
+    cands = sorted(chosen)
+    res["sources"] = {k: {"traj": i, "model": trajs[i]["model"], "target": trajs[i]["target"],
+                          "hash": trajs[i]["patch_hash"], "n_actions": trajs[i]["n_actions"]}
+                      for k, i in sources.items()}
+    res["candidates"] = []
+    real_runs = {}
+    for h in cands:
+        u = uniq[h]
+        r = run(tree, u["patch"], "git", timeout)
+        real_runs[h] = r
+        res["candidates"].append({
+            "hash": h, "nebius": u["nebius"], "n_trajs": len(u["trajs"]), "models": sorted(set(u["models"])),
+            "real": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"],
+            "failed": [t for t in REQ if r["status"].get(t) != "PASSED"][:50],
+            "patch_files": sorted(patch_paths(u["patch"]))[:20],
+        })
+    agree = [c["real"] == c["nebius"] for c in res["candidates"]]
+    res["nebius_agreement"] = sum(agree) / max(1, len(agree))
+    res["stage"] = "real_graded"
+
+    # -- verifier footprint ---------------------------------------------------------------------
+    gold_by_path = {info["path"]: info for old, info in split_patch_ops(meta["patch"]).items() if old == info["path"]}
+    footprints = {}
+    for label, patch in (("base", ""), ("gold", meta["patch"])):
+        trace_out = os.path.join(work, f"trace_{label}.json")
+        opened = os.path.join(work, f"open_{label}.log")
+        r = run(tree, patch, "git", timeout * 3, trace_out=trace_out, open_log=opened)
+        executed = env.trace_lines(trace_out)
+        opened_files = set()
+        if os.path.exists(opened):
+            with open(opened) as fh:
+                opened_files = {ln.strip() for ln in fh if ln.strip()}
+        lines: dict[str, dict[int, str]] = {}
+        whole: set[str] = set()
+        for p in W_text:
+            if not p.endswith(".py"):
+                if p in opened_files:
+                    whole.add(p)
+                continue
+            ex = executed.get(p)
+            if ex:
+                rl = real_lines[p]
+                info = gold_by_path.get(p) if label == "gold" else None
+                if info and info["hunks"]:
+                    # the run executed the patched file: find the statements there, then keep the
+                    # base lines they came from (lines the patch added belong to the patch)
+                    with open(os.path.join(run_dir, p), encoding="utf-8", errors="replace") as fh:
+                        psrc = fh.read()
+                    origin = line_origins(len(rl), info["hunks"])
+                    keep = {origin[k - 1] for k in disclosed_lines(psrc, ex)
+                            if 1 <= k <= len(origin) and origin[k - 1]}
+                else:
+                    keep = disclosed_lines("\n".join(rl) + "\n", ex)
+                lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
+            elif p in executed or p in opened_files:
+                whole.add(p)  # imported but nothing executable ran (e.g. an empty __init__.py)
+        for p in whole:
+            lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
+        footprints[label] = {
+            "lines": lines,
+            "lengths": {p: len(real_lines[p]) for p in lines},
+            "exists": set(lines),
+            "files": sorted(set(lines)),
+            "verdict_matches_real": verdict(r["status"]) == verdict((rg if label == "gold" else rb)["status"]),
+            "traced_files": len(executed),
+        }
+    res["footprint_check"] = {k: [v["verdict_matches_real"], v["traced_files"]] for k, v in footprints.items()}
+    if os.environ.get("GHOST_KEEP"):
+        with open(os.path.join(work, "footprints.pkl"), "wb") as fh:
+            pickle.dump(footprints, fh)
+
+    # -- disclosure regimes -------------------------------------------------------------------
+    keepW = lambda p: not is_verifier(p)
+    W_set = set(W_text)
+    empty = {"lines": {}, "lengths": {}, "exists": set()}
+    regimes: dict[str, tuple[dict, set]] = {"control_full": (empty, set(W_text))}
+    for k, i in sources.items():
+        w = world_part({"lines": trajs[i]["lines"], "lengths": trajs[i]["lengths"],
+                        "exists": set(trajs[i]["exists"])}, keepW)
+        regimes[f"trace_{k}"] = (w, set())
+        if k == "f0":
+            regimes["trace_f0_files"] = (empty, {p for p in w["lines"] if p in W_set})
+    stitched = world_part(union_worlds([{"lines": t["lines"], "lengths": t["lengths"],
+                                         "exists": set(t["exists"])} for t in trajs]), keepW)
+    regimes["stitch_all"] = (stitched, set())
+    regimes["stitch_files"] = (empty, {p for p in stitched["lines"] if p in W_set})
+    regimes["fp_base"] = (footprints["base"], set())
+    regimes["fp_gold"] = (footprints["gold"], set())
+    if "trace_f0" in regimes:
+        regimes["fp_base+trace_f0"] = (union_worlds([footprints["base"], regimes["trace_f0"][0]]), set())
+    regimes["fp_both"] = (union_worlds([footprints["base"], footprints["gold"]]), set())
+    regimes["fp_base_files"] = (empty, set(footprints["base"]["files"]))
+    regimes["fp_gold_files"] = (empty, set(footprints["gold"]["files"]))
+
+    def disclosure(world_lines: dict, whole_files: set) -> dict:
+        b = f = 0
+        for p in W_text:
+            if p in whole_files:
+                b += W_bytes[p]
+                f += 1
+                continue
+            d = world_lines.get(p)
+            if not d:
+                continue
+            rl = real_lines[p]
+            got = [k for k in d if 1 <= k <= len(rl)]
+            if got:
+                f += 1
+                b += sum(len(rl[k - 1].encode("utf-8", "replace")) + 1 for k in got)
+        return {"bytes": b, "files": f, "frac_bytes": b / max(1, res["W_bytes"])}
+
+    def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:
+        dst = os.path.join(work, "regime_" + re.sub(r"[^\w]+", "_", name))
+        os.makedirs(dst, exist_ok=True)
+        for p in sorted(V) + W_bin + artifacts:
+            s = os.path.join(tree, p)
+            if os.path.lexists(s) and not os.path.isdir(s):
+                dd = os.path.join(dst, p)
+                os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
+                shutil.copy2(s, dd, follow_symlinks=False)
+        g = GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]))
+        for p in list(g.files):
+            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files:
+                del g.files[p]
+        g.write(dst)
+        for p in whole_files:
+            os.makedirs(os.path.dirname(os.path.join(dst, p)) or dst, exist_ok=True)
+            shutil.copy2(os.path.join(tree, p), os.path.join(dst, p), follow_symlinks=False)
+        kinds = g.summary()
+        wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
+        kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))
+        return dst, {"kinds": kinds, "py_witnessed": wit, "py_kept": kept, "whole_files": len(whole_files)}
+
+    res["regimes"] = {}
+    for name, (world, whole_files) in regimes.items():
+        dst, bstats = build(name, world, whole_files)
+        reg = {"disclosure": disclosure(world["lines"], whole_files), "build": bstats, "runs": {}}
+        for label, patch in [("base", ""), ("gold", meta["patch"])] + [(h, uniq[h]["patch"]) for h in cands]:
+            r = run(dst, patch, "edits", timeout)
+            reg["runs"][label] = {
+                "status": {t: r["status"].get(t, "MISSING") for t in REQ},
+                "verdict": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"],
+                "rc": r["rc"], "tags": classify(r["tail"]),
+            }
+            if label == "gold" and not reg["runs"][label]["verdict"]:
+                reg["gold_tail"] = r["tail"][-1500:]
+        res["regimes"][name] = reg
+        if not os.environ.get("GHOST_KEEP"):
+            shutil.rmtree(dst, ignore_errors=True)
+    res["real_runs"] = {h: {"status": {t: r["status"].get(t, "MISSING") for t in REQ}} for h, r in real_runs.items()}
+    res["stage"] = "done"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("tasks_dir")
+    ap.add_argument("out_dir")
+    ap.add_argument("--only", nargs="*")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--timeout-scale", type=float, default=1.0)
+    a = ap.parse_args()
+    os.makedirs(a.out_dir, exist_ok=True)
+    order = json.load(open(os.path.join(a.tasks_dir, "order.json")))
+    if a.only:
+        order = [i for i in order if i in set(a.only)]
+    if a.limit:
+        order = order[: a.limit]
+    jobs = [(os.path.join(a.tasks_dir, i + ".pkl"), a.out_dir, a.timeout_scale) for i in order]
+    if a.workers <= 1:
+        for j in jobs:
+            print(run_task(j), flush=True)
+        return
+    with Pool(a.workers, maxtasksperchild=1) as pool:
+        for msg in pool.imap_unordered(run_task, jobs):
+            print(msg, flush=True)
+
+
+if __name__ == "__main__":
+    main()
