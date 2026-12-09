@@ -80,6 +80,28 @@ class RepoStore:
             return None
         return r.stdout
 
+    def read_many(self, repo: str, sha: str, paths: list[str]) -> dict[str, Optional[bytes]]:
+        """Read many blobs with one ``git cat-file --batch`` process."""
+        gd = self._git_dir(repo)
+        if not paths:
+            return {}
+        req = "".join(f"{sha}:{p}\n" for p in paths).encode()
+        r = subprocess.run(["git", "--git-dir", gd, "cat-file", "--batch"], input=req, capture_output=True)
+        out: dict[str, Optional[bytes]] = {}
+        buf = r.stdout
+        pos = 0
+        for p in paths:
+            nl = buf.index(b"\n", pos)
+            header = buf[pos:nl].split()
+            pos = nl + 1
+            if len(header) >= 2 and header[-1] == b"missing":
+                out[p] = None
+                continue
+            size = int(header[2])
+            out[p] = buf[pos : pos + size] if header[1] == b"blob" else None
+            pos += size + 1
+        return out
+
     def read_lines(self, repo: str, sha: str, path: str) -> Optional[list[str]]:
         b = self.read(repo, sha, path)
         if b is None:
