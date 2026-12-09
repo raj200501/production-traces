@@ -35,7 +35,7 @@ def _indent(s: str) -> str:
 
 def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
     """Tokenizer state at the end of ``prefix``: (open bracket depth, inside a triple-quoted
-    string, indentation stack as [(width, kind)] where kind is 'def', 'class' or 'other')."""
+    string, indentation stack as [(width, kind)] where kind is 'def', 'class', 'try' or 'other')."""
     depth = 0
     stack: list[tuple[int, str]] = [(0, "module")]
     pending_kind = "other"
@@ -65,6 +65,8 @@ def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
                     pending_kind = "def"
                 elif tok.string == "class":
                     pending_kind = "class"
+                elif tok.string == "try":
+                    pending_kind = "try"
                 else:
                     pending_kind = "other"
                 line_start = False
@@ -79,12 +81,26 @@ def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
     return depth, False, stack
 
 
+_COMPOUND = {"def", "class", "if", "elif", "while", "for", "with", "async", "except"}
+
+
 def _closers(prefix: str) -> str:
-    """Text that closes every string and bracket still open at the end of ``prefix``."""
+    """Text that closes every string and bracket still open at the end of ``prefix`` (and adds the
+    colon when they were opened by a compound statement's header, e.g. a multi-line ``def f(``)."""
     brackets: list[str] = []
     quote = ""
+    stmt_kw = None
+    line_start = True
     try:
         for tok in tokenize.generate_tokens(io.StringIO(prefix).readline):
+            if tok.type in (tokenize.NEWLINE,):
+                line_start = True
+                continue
+            if tok.type in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT):
+                continue
+            if line_start:
+                stmt_kw = tok.string if tok.type == tokenize.NAME else None
+                line_start = False
             if tok.type == tokenize.OP:
                 if tok.string in "([{":
                     brackets.append(tok.string)
@@ -106,7 +122,10 @@ def _closers(prefix: str) -> str:
     except (IndentationError, SyntaxError):
         pass
     pairs = {"(": ")", "[": "]", "{": "}"}
-    return quote + "".join(pairs[b] for b in reversed(brackets))
+    out = quote + "".join(pairs[b] for b in reversed(brackets))
+    if brackets and stmt_kw in _COMPOUND:
+        out += ":" + (" pass" if stmt_kw == "class" else f" raise {GAP_EXC}(0)")
+    return out
 
 
 def _width(s: str) -> int:
@@ -159,6 +178,20 @@ def _logical_last(lines: list[str]) -> Optional[str]:
         if st and not st.startswith("#"):
             return ln
     return None
+
+
+def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
+    """``finally`` clauses for every open ``try`` block deeper than width ``w`` (innermost first):
+    a gap that leaves such a block must have held its except/finally clause."""
+    out = []
+    for i in range(len(stack) - 1, 0, -1):
+        wi, ki = stack[i]
+        if wi <= w:
+            break
+        if ki == "try":
+            out.append(f"{' ' * stack[i - 1][0]}finally:")
+            out.append(f"{' ' * wi}pass")
+    return out
 
 
 def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int) -> list[str]:
@@ -224,14 +257,23 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if target is None or target <= cur:
         w = target if (target is not None and target in widths) else cur
         func = in_func if w > 0 else False
-        if w < cur:
+        closing = _try_closers(stack, w if target is not None else -1)
+        head: list[str] = []
+        if w < cur or (target is None and closing):
             # dedenting: are we still inside a function at width w?
             func = any(k == "def" and wd <= w for wd, k in stack[1:]) or any(
                 k == "def" and wd < w for wd, k in stack)
             if any(k == "def" and wd <= cur for wd, k in stack[1:]):
                 # the rest of the block we leave is unwitnessed code that would run: end the block
                 # with a raise, so a function whose tail was never seen cannot silently return
-                return [f"{' ' * cur}raise {GAP_EXC}({lineno})"] + body(w, func, 1, n - 1, need_stmt=False)
+                head = [f"{' ' * cur}raise {GAP_EXC}({lineno})"]
+        if closing and len(head) + len(closing) <= n:
+            if target is None:  # end of file: fill, then close the open try blocks
+                fill = body(cur, in_func, len(head), n - len(head) - len(closing), need_stmt=False)
+                return head + fill + closing
+            return head + closing + body(w, func, len(head) + len(closing), n - len(head) - len(closing), need_stmt=False)
+        if head:
+            return head + body(w, func, 1, n - 1, need_stmt=False)
         return body(w, func, 0, n, need_stmt=False)
     # the next witnessed line is deeper than any open block: its opener is in the gap
     sp = " " * cur
@@ -272,6 +314,9 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         tail = _closers("\n".join(out) + "\n")
         if tail:
             out.append(tail)
+    depth, in_str, stack = _context("\n".join(out) + "\n")
+    if not in_str and depth == 0:
+        out.extend(_try_closers(stack, -1))
     return out
 
 
@@ -352,18 +397,53 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
 build_python_file.last_kept = 0
 
 
-STUB_SRC = "raise ImportError('ghost repo: this module was never witnessed in the trace')\n"
+STUB_SRC = "__ghost_missing__(__name__)\n"
 
-SITECUSTOMIZE = f'''import builtins
+# Every way a reconstruction can run into knowledge it does not have is logged (GHOST_HIT_LOG), so a
+# grader can tell "the environment does not know" apart from "the patch is wrong" and abstain.
+SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
+_ghost_log = _gos.environ.get("GHOST_HIT_LOG")
+_ghost_root = _gos.environ.get("GHOST_ROOT")
+def _ghost_note(kind, what):
+    if _ghost_log:
+        try:
+            with open(_ghost_log, "a") as fh:
+                fh.write(kind + " " + str(what) + "\\n")
+        except Exception:
+            pass
 class {GAP_EXC}(BaseException):
     """Raised when code that the trace never witnessed is executed in a ghost repo.
 
     A BaseException, so ``except Exception`` handlers and ``pytest.raises(Exception)`` cannot
     swallow it and turn missing code into a silent pass."""
+    def __init__(self, *args):
+        super().__init__(*args)
+        try:
+            f = _gsys._getframe(1)
+            _ghost_note("gap", f.f_code.co_filename + ":" + str(f.f_lineno))
+        except Exception:
+            _ghost_note("gap", "?")
 def {PRELUDE_NAME}(n):
     raise {GAP_EXC}(n)
+def __ghost_missing__(name):
+    _ghost_note("stub", name)
+    raise ImportError("ghost repo: module " + str(name) + " was never witnessed in the trace")
+class _GhostMissingFinder:
+    """Last on sys.meta_path: consulted only when no other finder can import a name. Notes
+    imports that fail under a package directory the reconstruction has."""
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if _ghost_root and "." in name:
+            top = name.split(".")[0]
+            for base in (_ghost_root, _gos.path.join(_ghost_root, "src")):
+                if _gos.path.isdir(_gos.path.join(base, top)):
+                    _ghost_note("nomodule", name)
+                    break
+        return None
 builtins.{GAP_EXC} = {GAP_EXC}
 builtins.{PRELUDE_NAME} = {PRELUDE_NAME}
+builtins.__ghost_missing__ = __ghost_missing__
+_gsys.meta_path.append(_GhostMissingFinder)
 '''
 
 

@@ -269,13 +269,28 @@ class TaskEnv:
             env["GHOST_OPEN_LOG"] = open_log
         if trace_out:
             env["GHOST_TRACE_OUT"] = trace_out
+        hit_log = os.path.join(self.work, "ghost_hits.log")
+        if os.path.exists(hit_log):
+            os.remove(hit_log)
+        env["GHOST_HIT_LOG"] = hit_log
         pytest_args = ["-m", "pytest", "--no-header", "-rA", "--tb=no", "-p", "no:cacheprovider",
                        "-W", "ignore::DeprecationWarning", *test_files]
         cmd = [self.py, *pytest_args]
         t0 = time.time()
         rc, out = sh(cmd, cwd=tree, env=env, timeout=timeout)
         st = parse_statuses(out, known)
-        return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:]}
+        hits: dict[str, int] = {}
+        examples: list[str] = []
+        if os.path.exists(hit_log):
+            with open(hit_log, errors="replace") as fh:
+                for ln in fh:
+                    kind = ln.split(" ", 1)[0]
+                    hits[kind] = hits.get(kind, 0) + 1
+                    if len(examples) < 5 and ln.strip() not in examples:
+                        examples.append(ln.strip()[:200])
+            os.remove(hit_log)
+        return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:],
+                "hits": hits, "hit_examples": examples}
 
     @staticmethod
     def trace_lines(trace_out: str) -> dict[str, list[int]]:

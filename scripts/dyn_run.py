@@ -292,7 +292,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         real_runs[h] = r
         res["candidates"].append({
             "hash": h, "nebius": u["nebius"], "n_trajs": len(u["trajs"]), "models": sorted(set(u["models"])),
-            "real": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"],
+            "real": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"], "hits": r["hits"],
             "failed": [t for t in REQ if r["status"].get(t) != "PASSED"][:50],
             "patch_files": sorted(patch_paths(u["patch"]))[:20],
         })
@@ -422,7 +422,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
             reg["runs"][label] = {
                 "status": {t: r["status"].get(t, "MISSING") for t in REQ},
                 "verdict": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"],
-                "rc": r["rc"], "tags": classify(r["tail"]),
+                "rc": r["rc"], "tags": classify(r["tail"]), "hits": r["hits"],
+                "hit_examples": r["hit_examples"][:3],
             }
             if label == "gold" and not reg["runs"][label]["verdict"]:
                 reg["gold_tail"] = r["tail"][-1500:]
