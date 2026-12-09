@@ -273,7 +273,7 @@ class TaskEnv:
         if os.path.exists(hit_log):
             os.remove(hit_log)
         env["GHOST_HIT_LOG"] = hit_log
-        pytest_args = ["-m", "pytest", "--no-header", "-rA", "--tb=no", "-p", "no:cacheprovider",
+        pytest_args = ["-m", "pytest", "--no-header", "-rA", "--tb=line", "-p", "no:cacheprovider",
                        "-W", "ignore::DeprecationWarning", *test_files]
         cmd = [self.py, *pytest_args]
         t0 = time.time()

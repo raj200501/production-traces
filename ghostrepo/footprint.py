@@ -115,3 +115,41 @@ def disclosed_lines(src: str, executed: Iterable[int]) -> set[int]:
 
     visit_block(tree.body, True)
     return {k for k in out if 1 <= k <= len(src_lines)}
+
+
+def layout_lines(src: str) -> set[int]:
+    """Module-level lines that belong to no statement: blank lines and comments between
+    top-level definitions.
+
+    A ghost cannot tell an unwitnessed blank line after a function's last statement from an
+    unwitnessed statement, so it ends the function with a raise there. A function that simply
+    falls off its end then raises in the ghost. Disclosing where top-level statements end (as
+    blank lines, never the comments' text) costs nothing and removes that failure, so footprint
+    regimes include it. Lines inside a compound statement's span are already disclosed as glue."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return set()
+    n = len(src.split("\n"))
+    covered: set[int] = set()
+    for node in tree.body:
+        covered |= _span(node)
+    return {k for k in range(1, n + 1) if k not in covered}
+
+
+def function_lines(src: str, executed: Iterable[int]) -> set[int]:
+    """Function-level footprint: :func:`disclosed_lines` plus the whole span of every function
+    whose body ran. A candidate patch that takes another branch of a function the tests call
+    then finds that branch present; functions the tests never entered stay undisclosed."""
+    executed = set(executed)
+    out = disclosed_lines(src, executed)
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return out
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            if executed & set(range(node.body[0].lineno, node.end_lineno + 1)):
+                out |= _span(node)
+    n = len(src.split("\n"))
+    return {k for k in out if 1 <= k <= n}

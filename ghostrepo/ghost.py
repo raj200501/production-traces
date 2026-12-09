@@ -17,6 +17,7 @@ Rules (no ground truth is used here):
 from __future__ import annotations
 
 import ast
+import json
 import io
 import os
 import re
@@ -26,6 +27,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 GAP_EXC = "__GhostGap__"
+PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
+KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
 PRELUDE_NAME = "__ghost_gap__"
 
 
@@ -180,6 +183,34 @@ def _logical_last(lines: list[str]) -> Optional[str]:
     return None
 
 
+def _levels_ahead(base: int, target: int, ahead: list[str]) -> list[tuple[int, str]]:
+    """Block levels strictly between ``base`` and ``target`` that the witnessed lines after a gap
+    use before returning to ``base`` or shallower: [(width, opener)], shallowest first.
+
+    After ``for el in xs:`` a gap followed by a line 8 columns deeper and then by an ``else:``
+    4 columns deeper means the gap held an ``if`` header at that middle level. Without it the
+    witnessed lines cannot be placed and repair would throw them away."""
+    found: dict[int, str] = {}
+    text = ""
+    for ln in ahead:
+        depth, in_str, _ = _context(text) if text else (0, False, [])
+        text += ln + "\n"
+        st = ln.strip()
+        if in_str or depth > 0 or not st or st.startswith("#"):
+            continue
+        w = _width(ln)
+        if w <= base:
+            break
+        if w < target and w not in found:
+            kw = _clause_kw(ln)
+            found[w] = "try:" if kw in ("except", "finally") else None
+    return [(w, found[w]) for w in sorted(found)]
+
+
+def _openers(levels: list[tuple[int, str]], lineno: int) -> list[str]:
+    return [" " * w + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
+
+
 def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
     """``finally`` clauses for every open ``try`` block deeper than width ``w`` (innermost first):
     a gap that leaves such a block must have held its except/finally clause."""
@@ -194,8 +225,11 @@ def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
     return out
 
 
-def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int) -> list[str]:
-    """Fill ``n`` unwitnessed lines after ``prev_lines`` and before ``next_line``."""
+def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int,
+              ahead: Optional[list[str]] = None, eof: bool = False) -> list[str]:
+    """Fill ``n`` unwitnessed lines after ``prev_lines`` and before ``next_line`` (``ahead``: the
+    witnessed lines that follow the gap, ``next_line`` first; ``eof``: nothing but blank lines and
+    comments follows them)."""
     if n <= 0:
         return []
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
@@ -206,15 +240,21 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
             # or by what is plainly a statement: close them first, then fill the rest
             first = _closers(prefix)
             if first:
-                return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1)
+                return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1, ahead, eof)
         return [""] * n
     last = _logical_last(prev_lines)
-    target = _width(next_line) if (next_line is not None and next_line.strip()) else None
+    # the next witnessed *statement* decides the structure; blank lines and comments do not
+    cand = ahead if ahead is not None else ([next_line] if next_line is not None else [])
+    sig = next((ln for ln in cand if ln.strip() and not ln.lstrip().startswith("#")), None)
+    target = _width(sig) if sig is not None else None
+    at_eof = next_line is None or (sig is None and eof)
     widths = [w for w, _ in stack]
     in_func = any(k == "def" for _, k in stack)
 
     def body(width: int, kind_in_func: bool, k0: int, count: int, need_stmt: bool) -> list[str]:
         sp = " " * width
+        if not kind_in_func and count and not any(k in ("def", "class") for wd, k in stack[1:] if wd <= width):
+            _FILL_FLAGS["module_gap"] = True  # unknown module-scope statements: names may be missing
         if kind_in_func:
             return [f"{sp}raise {GAP_EXC}({lineno + k0 + k})" for k in range(count)]
         out = [""] * count
@@ -226,18 +266,24 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if last is not None and last.lstrip().startswith("@") and not _opens_block(last):
         sp = _indent(last)
         first = f"{sp}def __ghost_fn_{lineno}__(*a, **k): raise {GAP_EXC}({lineno})"
-        return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1)
+        return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1, ahead, eof)
 
     if last is not None and _opens_block(last):
         opener = last.lstrip()
         okind = "def" if opener.startswith(("def ", "async def ")) else ("class" if opener.startswith("class ") else "other")
         bw = target if (target is not None and target > _width(last)) else _width(last) + 4
         func = okind == "def" or (okind != "class" and in_func)
+        if target is not None and target > _width(last) and ahead:
+            levels = _levels_ahead(_width(last), target, ahead)
+            if levels and len(levels) <= n:
+                # the body of ``last`` sits at the shallowest level and the gap held the headers
+                # of the blocks the witnessed lines are nested in
+                return _openers(levels, lineno) + body(target, func, len(levels), n - len(levels), need_stmt=False)
         return body(bw, func, 0, n, need_stmt=True)
 
     # the next witnessed line continues a compound statement (elif/else/except/finally): the gap
     # belongs to the body of the preceding branch, never to the clause's own level
-    clause = _clause_kw(next_line)
+    clause = _clause_kw(sig)
     if clause and target is not None:
         deeper = [w for w in widths if w > target]
         if deeper:
@@ -257,7 +303,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if target is None or target <= cur:
         w = target if (target is not None and target in widths) else cur
         func = in_func if w > 0 else False
-        closing = _try_closers(stack, w if target is not None else -1)
+        closing = _try_closers(stack, w if target is not None else -1) if (target is not None or at_eof) else []
         head: list[str] = []
         if w < cur or (target is None and closing):
             # dedenting: are we still inside a function at width w?
@@ -276,9 +322,21 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
             return head + body(w, func, 1, n - 1, need_stmt=False)
         return body(w, func, 0, n, need_stmt=False)
     # the next witnessed line is deeper than any open block: its opener is in the gap
-    sp = " " * cur
-    first = f"{sp}if __ghost_gap__({lineno}):"
-    return [first] + body(target, True, 1, n - 1, need_stmt=False)
+    head_op = None
+    text = ""
+    for ln in ahead or []:  # an except/finally back at this level means the gap held a try
+        depth, in_str, _ = _context(text) if text else (0, False, [])
+        text += ln + "\n"
+        if in_str or depth > 0 or not ln.strip() or ln.strip().startswith("#"):
+            continue
+        if _width(ln) <= cur:
+            if _width(ln) == cur and _clause_kw(ln) in ("except", "finally"):
+                head_op = "try:"
+            break
+    levels = [(cur, head_op)] + (_levels_ahead(cur, target, ahead) if ahead else [])
+    if len(levels) > n:
+        levels = levels[:1]
+    return _openers(levels, lineno) + body(target, True, len(levels), n - len(levels), need_stmt=False)
 
 
 @dataclass
@@ -289,9 +347,15 @@ class GhostFile:
     witnessed: int = 0
     total: Optional[int] = None
     kept: int = 0  # witnessed lines that survived repair
+    module_gap: bool = False  # top-level statements are missing: module names may be undefined
+    kept_lines: Optional[list] = None  # witnessed line numbers that survived repair (filled files)
+
+
+_FILL_FLAGS: dict[str, bool] = {}
 
 
 def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
+    _FILL_FLAGS.clear()
     last = max(lines)
     end = max(total or 0, last) if total is not None else last
     out: list[str] = []
@@ -305,7 +369,12 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         while j <= end and j not in lines:
             j += 1
         nxt = lines.get(j) if j <= end else None
-        out.extend(_gap_fill(out, nxt, j - k, k))
+        ahead = []
+        i = j
+        while i <= end and i in lines and len(ahead) < 80:
+            ahead.append(lines[i])
+            i += 1
+        out.extend(_gap_fill(out, nxt, j - k, k, ahead, eof=i > end))
         k = j
     # a file whose known content ends inside a string or brackets: close them past the end, where
     # no witnessed line can be displaced
@@ -344,6 +413,8 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
     witnessed lines survived.
     """
     build_python_file.last_kept = 0
+    build_python_file.last_module_gap = False
+    build_python_file.last_kept_lines = None
     if not lines:
         return None, "stub"
     if total is not None and len(lines) == total and all(k in lines for k in range(1, total + 1)):
@@ -365,6 +436,8 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
         try:
             ast.parse(src)
             build_python_file.last_kept = len(wit)
+            build_python_file.last_module_gap = bool(_FILL_FLAGS.get("module_gap"))
+            build_python_file.last_kept_lines = sorted(wit)
             return src, "filled"
         except (SyntaxError, ValueError, RecursionError) as ex:
             L = getattr(ex, "lineno", None) or len(out)
@@ -395,12 +468,85 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
 
 
 build_python_file.last_kept = 0
+build_python_file.last_module_gap = False
+build_python_file.last_kept_lines = None
 
 
 STUB_SRC = "__ghost_missing__(__name__)\n"
 
 # Every way a reconstruction can run into knowledge it does not have is logged (GHOST_HIT_LOG), so a
 # grader can tell "the environment does not know" apart from "the patch is wrong" and abstain.
+
+# Names a partial module never got. A module whose top-level code has unwitnessed gaps may lack
+# names the real module defines; looking one up then fails as an ImportError, AttributeError or
+# NameError that looks like an ordinary bug. For the modules listed in PARTIAL_MANIFEST the
+# import system pre-seeds a module __getattr__ (PEP 562: attribute access and from-imports) and a
+# builtins mapping whose __missing__ notes global-name misses, so these faults are logged as
+# "undef" hits instead of passing for a wrong patch.
+_PARTIAL_HOOKS = """
+def _ghost_partial_set():
+    try:
+        with open(_gos.path.join(_ghost_root, ".ghost_partial")) as fh:
+            return {_gos.path.realpath(_gos.path.join(_ghost_root, ln.strip())) for ln in fh if ln.strip()}
+    except Exception:
+        return set()
+_ghost_partial = _ghost_partial_set() if _ghost_root else set()
+class _GhostBuiltins(dict):
+    __slots__ = ("_where",)
+    def __missing__(self, key):
+        v = builtins.__dict__.get(key, _ghost_partial)
+        if v is not _ghost_partial:
+            return v
+        _ghost_note("undef", self._where + ":" + str(key))
+        raise KeyError(key)
+def _ghost_getattr(modname, where, pkgdir):
+    def __getattr__(name):
+        if not (name.startswith("__") and name.endswith("__")):
+            sub = pkgdir and (_gos.path.exists(_gos.path.join(pkgdir, name + ".py"))
+                              or _gos.path.isdir(_gos.path.join(pkgdir, name)))
+            if not sub:
+                _ghost_note("undef", where + "." + name)
+        raise AttributeError("module " + repr(modname) + " has no attribute " + repr(name))
+    return __getattr__
+class _GhostPartialLoader:
+    def __init__(self, inner, where):
+        self._inner = inner
+        self._where = where
+    def create_module(self, spec):
+        return self._inner.create_module(spec)
+    def exec_module(self, module):
+        d = module.__dict__
+        b = _GhostBuiltins(builtins.__dict__)
+        b._where = self._where
+        d["__builtins__"] = b
+        origin = getattr(module, "__file__", None) or ""
+        pkgdir = _gos.path.dirname(origin) if origin.endswith("__init__.py") else None
+        d["__getattr__"] = _ghost_getattr(module.__name__, self._where, pkgdir)
+        return self._inner.exec_module(module)
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+class _GhostPartialFinder:
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        for f in _gsys.meta_path:
+            if f is cls or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
+                continue
+            try:
+                spec = f.find_spec(name, path, target)
+            except Exception:
+                continue
+            if spec is None:
+                continue
+            o = spec.origin
+            if o and spec.loader is not None and _gos.path.realpath(o) in _ghost_partial:
+                spec.loader = _GhostPartialLoader(spec.loader, _gos.path.relpath(o, _ghost_root))
+            return spec
+        return None
+if _ghost_partial:
+    _gsys.meta_path.insert(0, _GhostPartialFinder)
+"""
+
+
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
@@ -444,7 +590,7 @@ builtins.{GAP_EXC} = {GAP_EXC}
 builtins.{PRELUDE_NAME} = {PRELUDE_NAME}
 builtins.__ghost_missing__ = __ghost_missing__
 _gsys.meta_path.append(_GhostMissingFinder)
-'''
+''' + _PARTIAL_HOOKS
 
 
 @dataclass
@@ -457,9 +603,13 @@ class GhostRepo:
         for path, d in lines.items():
             total = lengths.get(path)
             kept = len(d)
+            module_gap = False
+            kept_lines = None
             if path.endswith(".py"):
                 src, kind = build_python_file(d, total)
                 kept = build_python_file.last_kept
+                module_gap = build_python_file.last_module_gap
+                kept_lines = build_python_file.last_kept_lines
                 if src is None:
                     src = "" if path.endswith("__init__.py") else STUB_SRC
                     kind = "init_stub" if path.endswith("__init__.py") else "stub"
@@ -467,7 +617,9 @@ class GhostRepo:
                 n = max(total or 0, max(d) if d else 0)
                 src = "\n".join(d.get(k, "") for k in range(1, n + 1)) + ("\n" if n else "")
                 kind = "nonpy"
-            g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept)
+            g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept,
+                                      module_gap=kind == "filled" and module_gap,
+                                      kept_lines=kept_lines if kind == "filled" else None)
         for path in exists:
             if path in g.files or not path.endswith(".py"):
                 continue
@@ -489,6 +641,13 @@ class GhostRepo:
                     fh.write(gf.text)
             except OSError:  # a witnessed "file" that collides with a directory, etc.
                 continue
+        partial = sorted(p for p, gf in self.files.items() if gf.module_gap)
+        with open(os.path.join(root, PARTIAL_MANIFEST), "w") as fh:
+            fh.write("".join(p + "\n" for p in partial))
+        known = {p: {"kept": gf.kept_lines, "total": gf.total}
+                 for p, gf in self.files.items() if gf.kind == "filled" and gf.kept_lines is not None}
+        with open(os.path.join(root, KNOWN_SIDECAR), "w") as fh:
+            json.dump(known, fh)
 
     def summary(self) -> dict:
         kinds: dict[str, int] = {}
@@ -652,17 +811,88 @@ def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]]) 
     return "\n".join(lines) + ("\n" if lines else "")
 
 
+def edit_known(known: dict[int, str], total: int,
+               hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> tuple[dict[int, str], int]:
+    """Apply hunks by position to what a ghost *knows* of a file (line -> text; absent lines are
+    gaps). Added lines become known, removed positions disappear, context positions keep their
+    status. Returns the patched knowledge and its length."""
+    cells: list[Optional[str]] = [known.get(k) for k in range(1, total + 1)]
+    for start, length, ops in sorted(hunks, key=lambda h: -h[0]):
+        s0 = start - 1 if length > 0 else start
+        while len(cells) < s0 + length:
+            cells.append(None)
+        out: list[Optional[str]] = []
+        i = s0
+        for op, txt in ops:
+            if op == "+":
+                out.append(txt)
+            elif op == "-":
+                i += 1
+            else:
+                out.append(cells[i])
+                i += 1
+        cells[s0:i] = out
+    return {k + 1: t for k, t in enumerate(cells) if t is not None}, len(cells)
+
+
 def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> list[str]:
-    """Apply a unified diff to a directory as positional edits. Returns the paths it wrote."""
+    """Apply a unified diff to a directory as positional edits. Returns the paths it wrote.
+
+    For a ghost file whose witnessed lines are recorded in KNOWN_SIDECAR the patch is applied to
+    that knowledge and the file is rebuilt, so the gap filler sees the patched structure: a patch
+    that turns a statement into an ``if`` header gets an indented body under it, instead of the
+    filler lines that were guessed for the unpatched file."""
     wrote = []
+    side_path = os.path.join(root, KNOWN_SIDECAR)
+    side: dict = {}
+    if os.path.exists(side_path):
+        try:
+            with open(side_path) as fh:
+                side = json.load(fh)
+        except (OSError, ValueError):
+            side = {}
+    partial_path = os.path.join(root, PARTIAL_MANIFEST)
+    partial: Optional[set] = None
     for old_path, info in split_patch_ops(patch).items():
         if info["path"] in skip or old_path in skip:
             continue
         dst = os.path.join(root, info["path"])
+        entry = side.pop(old_path, None)
         if info["deleted"]:
             if os.path.exists(dst):
                 os.remove(dst)
             continue
+        src = os.path.join(root, old_path)
+        if entry is not None and info["hunks"] and os.path.exists(src):
+            with open(src, encoding="utf-8", errors="surrogateescape") as fh:
+                glines = fh.read().split("\n")
+            total = entry.get("total") or len(glines)
+            known = {k: glines[k - 1] for k in entry["kept"] if 1 <= k <= len(glines)}
+            new_known, new_total = edit_known(known, total, info["hunks"])
+            built, kind = build_python_file(new_known, new_total) if new_known else (None, "stub")
+            if built is not None:
+                if old_path != info["path"] and os.path.exists(src):
+                    os.remove(src)
+                os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
+                with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
+                    fh.write(built)
+                if kind == "filled":
+                    side[info["path"]] = {"kept": build_python_file.last_kept_lines, "total": new_total}
+                if partial is None:
+                    try:
+                        with open(partial_path) as fh:
+                            partial = {ln.strip() for ln in fh if ln.strip()}
+                    except OSError:
+                        partial = set()
+                partial.discard(old_path)
+                if kind == "filled" and build_python_file.last_module_gap:
+                    partial.add(info["path"])
+                wrote.append(info["path"])
+                continue
+    for old_path, info in split_patch_ops(patch).items():
+        if info["path"] in skip or old_path in skip or info["path"] in wrote or info["deleted"]:
+            continue
+        dst = os.path.join(root, info["path"])
         src = os.path.join(root, old_path)
         if info["new"] or not os.path.exists(src):
             text = ""
@@ -676,6 +906,12 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
         with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
             fh.write(new)
         wrote.append(info["path"])
+    if os.path.exists(side_path):
+        with open(side_path, "w") as fh:
+            json.dump(side, fh)
+    if partial is not None:
+        with open(partial_path, "w") as fh:
+            fh.write("".join(p + "\n" for p in sorted(partial)))
     return wrote
 
 

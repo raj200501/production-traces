@@ -89,3 +89,79 @@ def test_footprint_keeps_glue_and_docstrings():
     ghost, kind = build_python_file({k: lines[k - 1] for k in keep}, len(lines) - 1)
     assert build_python_file.last_kept == len(keep)
     ast.parse(ghost)
+
+
+def _known(src: str, drop) -> tuple[dict, int]:
+    rl = src.split("\n")[:-1]
+    return {k + 1: t for k, t in enumerate(rl) if k + 1 not in set(drop)}, len(rl)
+
+
+def test_gap_before_deeper_line_recovers_missing_header():
+    # the gap is an ``if`` header: the lines below it and the ``else`` must survive
+    src = ("def f(xs):\n    t = 0\n    for x in xs:\n        if x:\n            t += 1\n"
+           "        else:\n            t -= 1\n    return t\n")
+    known, total = _known(src, [4])
+    out, kind = build_python_file(known, total)
+    assert kind == "filled" and build_python_file.last_kept == len(known)
+    assert "        if __ghost_gap__(4):" in out.split("\n")
+
+
+def test_blank_line_after_gap_is_not_end_of_file():
+    # a known blank line after a gap inside ``try`` must not close the try with ``finally``
+    src = ("try:\n    import missing_mod\n\n    c = missing_mod.C()\n\n"
+           "except ImportError:\n    c = None\n")
+    known, total = _known(src, [4])
+    out, kind = build_python_file(known, total)
+    assert "finally" not in out
+    ns: dict = {}
+    exec(compile(out, "g.py", "exec"), ns)
+    assert ns["c"] is None
+
+
+def test_patch_applied_to_knowledge_reindents_gap_under_new_header(tmp_path):
+    from ghostrepo.ghost import GhostRepo, apply_patch_edits
+    src = ("def f(q):\n    out = []\n    if q.ok:\n        out.append(q)\n    return out\n")
+    known, total = _known(src, [3, 4])
+    g = GhostRepo.from_world({"m.py": known}, {"m.py": total}, {"m.py"})
+    g.write(str(tmp_path))
+    patch = ("diff --git a/m.py b/m.py\n--- a/m.py\n+++ b/m.py\n@@ -2,4 +2,4 @@ def f(q):\n"
+             "     out = []\n-    if q.ok:\n+    if q is not None and q.ok:\n         out.append(q)\n"
+             "     return out\n")
+    apply_patch_edits(str(tmp_path), patch)
+    new = (tmp_path / "m.py").read_text()
+    ast.parse(new)
+    lines = new.split("\n")
+    assert lines[2] == "    if q is not None and q.ok:" and lines[3].startswith("        raise ")
+
+
+def test_module_with_top_level_gap_logs_undefined_names(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo
+    root, site = tmp_path / "root", tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    lines = {"pkg/__init__.py": {1: "A = 1"},
+             "pkg/mod.py": {1: "A = 1", 3: "def f():", 4: "    return B"},
+             "pkg/sub.py": {1: "S = 1"}}
+    g = GhostRepo.from_world(lines, {"pkg/__init__.py": 1, "pkg/mod.py": 4, "pkg/sub.py": 1}, set(lines))
+    g.write(str(root))
+    assert (root / ".ghost_partial").read_text().split() == ["pkg/mod.py"]
+    (root / "t.py").write_text(
+        "from pkg import sub\nimport pkg.mod as m\n"
+        "try:\n    from pkg.mod import Nope\nexcept ImportError:\n    pass\n"
+        "try:\n    m.f()\nexcept NameError:\n    pass\n")
+    log = tmp_path / "hits.log"
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]))
+    subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
+    hits = log.read_text().split("\n")
+    assert "undef pkg/mod.py.Nope" in hits and "undef pkg/mod.py:B" in hits
+    assert not any("sub" in h for h in hits)
+
+
+def test_layout_lines_are_module_level_blanks_and_comments():
+    from ghostrepo.footprint import layout_lines
+    src = "import os\n\n\ndef f():\n    return 1\n# note\n\nclass C:\n    x = 1\n"
+    assert layout_lines(src) & set(range(1, 10)) == {2, 3, 6, 7}

@@ -17,6 +17,7 @@ Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ from multiprocessing import Pool
 
 from common import REPOS
 
-from ghostrepo.footprint import disclosed_lines
+from ghostrepo.footprint import disclosed_lines, function_lines, layout_lines
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, sh
@@ -142,7 +143,7 @@ def run_task(args) -> str:
     work = os.path.join(WORK, iid)
     shutil.rmtree(work, ignore_errors=True)
     try:
-        _run(meta, trajs, work, res, timeout_scale)
+        _run(meta, trajs, work, res, timeout_scale, out_dir)
     except Exception:
         res["error"] = traceback.format_exc()[-3000:]
     res["secs"] = round(time.time() - t_start, 1)
@@ -154,7 +155,8 @@ def run_task(args) -> str:
     return f"{iid}: {res['stage']} {res.get('valid')} {res['secs']}s"
 
 
-def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0) -> None:
+def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0,
+         out_dir: str = ".") -> None:
     iid = meta["instance_id"]
     rng = random.Random(iid)
     repo_git = os.path.join(REPOS, meta["repo"].replace("/", "__") + ".git")
@@ -312,44 +314,50 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         if os.path.exists(opened):
             with open(opened) as fh:
                 opened_files = {ln.strip() for ln in fh if ln.strip()}
-        lines: dict[str, dict[int, str]] = {}
-        whole: set[str] = set()
-        for p in W_text:
-            if not p.endswith(".py"):
-                if p in opened_files:
-                    whole.add(p)
-                continue
-            ex = executed.get(p)
-            if ex:
-                rl = real_lines[p]
-                info = gold_by_path.get(p) if label == "gold" else None
-                if info and info["hunks"]:
-                    # the run executed the patched file: find the statements there, then keep the
-                    # base lines they came from (lines the patch added belong to the patch)
-                    with open(os.path.join(run_dir, p), encoding="utf-8", errors="replace") as fh:
-                        psrc = fh.read()
-                    origin = line_origins(len(rl), info["hunks"])
-                    keep = {origin[k - 1] for k in disclosed_lines(psrc, ex)
-                            if 1 <= k <= len(origin) and origin[k - 1]}
-                else:
-                    keep = disclosed_lines("\n".join(rl) + "\n", ex)
-                lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
-            elif p in executed or p in opened_files:
-                whole.add(p)  # imported but nothing executable ran (e.g. an empty __init__.py)
-        for p in whole:
-            lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
-        footprints[label] = {
-            "lines": lines,
-            "lengths": {p: len(real_lines[p]) for p in lines},
-            "exists": set(lines),
-            "files": sorted(set(lines)),
-            "verdict_matches_real": verdict(r["status"]) == verdict((rg if label == "gold" else rb)["status"]),
-            "traced_files": len(executed),
-        }
+        for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):
+            lines: dict[str, dict[int, str]] = {}
+            whole: set[str] = set()
+            for p in W_text:
+                if not p.endswith(".py"):
+                    if p in opened_files:
+                        whole.add(p)
+                    continue
+                ex = executed.get(p)
+                if ex:
+                    rl = real_lines[p]
+                    info = gold_by_path.get(p) if label == "gold" else None
+                    if info and info["hunks"]:
+                        # the run executed the patched file: find the statements there, then keep
+                        # the base lines they came from (lines the patch added belong to the patch)
+                        with open(os.path.join(run_dir, p), encoding="utf-8", errors="replace") as fh:
+                            psrc = fh.read()
+                        origin = line_origins(len(rl), info["hunks"])
+                        keep = {origin[k - 1] for k in select(psrc, ex)
+                                if 1 <= k <= len(origin) and origin[k - 1]}
+                    else:
+                        keep = select("\n".join(rl) + "\n", ex)
+                    lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
+                    # where top-level statements end: blank/comment lines between them, as blanks
+                    for k in layout_lines("\n".join(rl) + "\n"):
+                        if 1 <= k <= len(rl) and k not in lines[p]:
+                            lines[p][k] = ""
+                elif p in executed or p in opened_files:
+                    whole.add(p)  # imported but nothing executable ran (e.g. an empty __init__.py)
+            for p in whole:
+                lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
+            footprints[label + grain] = {
+                "lines": lines,
+                "lengths": {p: len(real_lines[p]) for p in lines},
+                "exists": set(lines),
+                "files": sorted(set(lines)),
+                "verdict_matches_real": verdict(r["status"]) == verdict((rg if label == "gold" else rb)["status"]),
+                "traced_files": len(executed),
+            }
     res["footprint_check"] = {k: [v["verdict_matches_real"], v["traced_files"]] for k, v in footprints.items()}
-    if os.environ.get("GHOST_KEEP"):
-        with open(os.path.join(work, "footprints.pkl"), "wb") as fh:
-            pickle.dump(footprints, fh)
+    # keep the footprints next to the result (small): what an owner would have to disclose
+    with gzip.open(os.path.join(out_dir, f"{iid}.fp.pkl.gz"), "wb") as fh:
+        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "lengths", "files")}
+                     for k, v in footprints.items()}, fh)
 
     # -- disclosure regimes -------------------------------------------------------------------
     keepW = lambda p: not is_verifier(p)
@@ -371,6 +379,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     if "trace_f0" in regimes:
         regimes["fp_base+trace_f0"] = (union_worlds([footprints["base"], regimes["trace_f0"][0]]), set())
     regimes["fp_both"] = (union_worlds([footprints["base"], footprints["gold"]]), set())
+    regimes["fp_base_funcs"] = (footprints["base_funcs"], set())
+    regimes["fp_both_funcs"] = (union_worlds([footprints["base_funcs"], footprints["gold_funcs"]]), set())
     regimes["fp_base_files"] = (empty, set(footprints["base"]["files"]))
     regimes["fp_gold_files"] = (empty, set(footprints["gold"]["files"]))
 
@@ -386,9 +396,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 continue
             rl = real_lines[p]
             got = [k for k in d if 1 <= k <= len(rl)]
-            if got:
+            if any(d[k].strip() for k in got):
                 f += 1
-                b += sum(len(rl[k - 1].encode("utf-8", "replace")) + 1 for k in got)
+            # bytes actually disclosed (layout lines are disclosed as blanks: one byte each)
+            b += sum(len(d[k].encode("utf-8", "replace")) + 1 for k in got)
         return {"bytes": b, "files": f, "frac_bytes": b / max(1, res["W_bytes"])}
 
     def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:

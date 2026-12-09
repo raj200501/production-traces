@@ -25,7 +25,8 @@ import numpy as np
 
 REGIME_ORDER = [
     "control_full", "trace_f0", "trace_f1", "trace_s0", "trace_f0_files", "stitch_all", "stitch_files",
-    "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_files", "fp_gold_files",
+    "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_funcs", "fp_both_funcs",
+    "fp_base_files", "fp_gold_files",
 ]
 
 
@@ -91,8 +92,18 @@ def grade(task: dict, reg: dict) -> dict:
                 c[f"fn_tag_{tg}"] += 1
         # abstaining grader: when the run touched anything the reconstruction does not know
         # (a gap, a stub module, a missing module of a package it has), return no reward
+        # The core signal is executing a filled gap or importing a stub module: the run provably
+        # reached code the reconstruction does not have. A failed import of a module that is
+        # absent from the reconstruction ("nomodule") is also logged, but real repositories
+        # fail such imports too (optional dependencies), so it is reported separately.
         hits = runs[h].get("hits") or {}
-        sig = (hits.get("gap", 0) + hits.get("stub", 0) + hits.get("nomodule", 0)) > 0
+        sig_core = (hits.get("gap", 0) + hits.get("stub", 0)) > 0
+        sig = sig_core or hits.get("undef", 0) > 0  # + names missing from partial modules
+        sig_any = sig or hits.get("nomodule", 0) > 0
+        if not v_strict:
+            kind = "FR" if real else "TR"
+            c[f"rej_sigany_{kind}"] += int(sig_any)
+            c[f"rej_sigcore_{kind}"] += int(sig_core)
         if sig:
             c[f"abst_skip_{pos}"] += 1
         else:
@@ -168,6 +179,10 @@ def main() -> None:
         r["abstain_FA"] = boot_ci([(c["abst_FP"], c["abst_N"]) for _, _, c in per])
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
         r["triage_false_alarm"] = boot_ci([(c["rej_sig_TR"], c["rej_TR"]) for _, _, c in per])
+        r["triage_recall_any"] = boot_ci([(c["rej_sigany_FR"], c["rej_FR"]) for _, _, c in per])
+        r["triage_recall_core"] = boot_ci([(c["rej_sigcore_FR"], c["rej_FR"]) for _, _, c in per])
+        r["triage_false_alarm_core"] = boot_ci([(c["rej_sigcore_TR"], c["rej_TR"]) for _, _, c in per])
+        r["triage_false_alarm_any"] = boot_ci([(c["rej_sigany_TR"], c["rej_TR"]) for _, _, c in per])
         r["n_false_rejects"] = sum(c["rej_FR"] for _, _, c in per)
         r["n_true_rejects"] = sum(c["rej_TR"] for _, _, c in per)
         # on-path vs off-path
