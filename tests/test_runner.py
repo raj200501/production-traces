@@ -72,3 +72,42 @@ def test_scrub_is_idempotent(tmp_path):
     again = TaskEnv(str(tmp_path / "work"), "unused.git", "HEAD")
     assert again.scrub_editable() == []
     assert again.import_roots == ["lib", "src"]
+
+
+def test_plugin_options_in_addopts_name_the_plugin_to_install(tmp_path):
+    from ghostrepo.runner import TaskEnv, plugin_for_option
+
+    assert plugin_for_option("--cov=skhep") == "pytest-cov"
+    assert plugin_for_option("--cov-report=term-missing") == "pytest-cov"
+    assert plugin_for_option("-n") == "pytest-xdist" and plugin_for_option("-n4") == "pytest-xdist"
+    assert plugin_for_option("--doctest-plus") == "pytest-doctestplus"
+    assert plugin_for_option("--strict-markers") is None  # pytest's own
+    assert plugin_for_option("--covfefe") is None  # a prefix only counts at a "-" boundary
+    env = TaskEnv(str(tmp_path / "w"), "unused.git", "HEAD")
+    out = ("ERROR: usage: __main__.py [options] [file_or_dir] [file_or_dir] [...]\n"
+           "__main__.py: error: unrecognized arguments: --cov=skhep --cov-branch -n auto --timeout=30\n")
+    assert env.missing_from_output(out, set()) == ["pytest-cov", "pytest-timeout", "pytest-xdist"]
+    out = "ERROR: Missing required plugins: pytest-mock>=3, pytest-asyncio\n"
+    assert env.missing_from_output(out, set()) == ["pytest-asyncio", "pytest-mock"]
+
+
+def test_dependency_cutoff_is_the_task_date_only_when_older_than_the_default():
+    import sys
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+    from dyn_run import task_cutoff
+
+    assert task_cutoff({"created_at": "2021-06-29 18:54:17+00:00"}) == "2021-06-29T18:54:17Z"
+    assert task_cutoff({"created_at": "2025-01-02T00:00:00Z"}) is None  # newer than the default
+    assert task_cutoff({}) is None and task_cutoff({"created_at": "soon"}) is None
+
+
+def test_reset_venv_starts_over_with_the_new_cutoff(tmp_path):
+    from ghostrepo.runner import EXCLUDE_NEWER, TaskEnv
+
+    env = TaskEnv(str(tmp_path / "w"), "unused.git", "HEAD")
+    os.makedirs(env.venv)
+    env.installed = ["pytest-cov"]
+    assert env.exclude_newer == EXCLUDE_NEWER
+    env.reset_venv("2021-06-29T18:54:17Z")
+    assert not os.path.exists(env.venv) and env.installed == [] and env.exclude_newer == "2021-06-29T18:54:17Z"

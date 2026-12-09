@@ -25,6 +25,9 @@ UV = shutil.which("uv") or "/root/.local/bin/uv"
 PY = os.environ.get("GHOST_PY", "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9")
 # The nebius evaluation logs are dated September 2024: resolve dependencies as of then.
 EXCLUDE_NEWER = os.environ.get("GHOST_EXCLUDE_NEWER", "2024-09-01T00:00:00Z")
+# With an older cutoff, setuptools still comes from mid-2023 (68.x). Editable builds need 64+, and
+# 71+ prefers an installed `packaging` to its own copy, which breaks against an old `packaging`.
+SETUPTOOLS_FLOOR = "2023-06-30T00:00:00Z"
 
 STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 
@@ -134,6 +137,38 @@ FIXTURE_TO_DIST = {
     "snapshot": "syrupy", "capture_logs": "structlog", "caplog": None, "subtests": "pytest-subtests",
     "fs": "pyfakefs", "time_machine": "time-machine", "lazy_fixture": "pytest-lazy-fixture",
 }
+# pytest options that plugins define. A project whose configuration passes one (addopts) cannot
+# start pytest without the plugin: the run ends at argument parsing, before any test is collected.
+# An option matches a key exactly or extends it with "-" (--cov-branch is --cov's).
+PYTEST_OPTION_TO_DIST = {
+    "--cov": "pytest-cov", "--no-cov": "pytest-cov", "-n": "pytest-xdist", "--numprocesses": "pytest-xdist",
+    "--dist": "pytest-xdist", "--maxprocesses": "pytest-xdist", "--forked": "pytest-forked",
+    "--timeout": "pytest-timeout", "--timeout_method": "pytest-timeout", "--doctest-plus": "pytest-doctestplus",
+    "--doctest-rst": "pytest-doctestplus", "--mypy": "pytest-mypy", "--asyncio-mode": "pytest-asyncio",
+    "--reruns": "pytest-rerunfailures", "--only-rerun": "pytest-rerunfailures", "--benchmark": "pytest-benchmark",
+    "--flake8": "pytest-flake8", "--black": "pytest-black", "--isort": "pytest-isort", "--pylint": "pytest-pylint",
+    "--pycodestyle": "pytest-pycodestyle", "--pydocstyle": "pytest-pydocstyle", "--ruff": "pytest-ruff",
+    "--mpl": "pytest-mpl", "--remote-data": "pytest-remotedata", "--hypothesis": "hypothesis",
+    "--html": "pytest-html", "--randomly": "pytest-randomly",
+    "--random-order": "pytest-random-order", "--snapshot-update": "syrupy", "--instafail": "pytest-instafail",
+    "--nbval": "nbval", "--disable-socket": "pytest-socket", "--allow-hosts": "pytest-socket",
+    "--record-mode": "pytest-recording", "--block-network": "pytest-recording", "--vcr-record": "pytest-vcr",
+    "--count": "pytest-repeat", "--reuse-db": "pytest-django", "--ds": "pytest-django",
+    "--nomigrations": "pytest-django", "--create-db": "pytest-django", "--md-report": "pytest-md-report",
+    "--codeblocks": "pytest-codeblocks", "--testmon": "pytest-testmon", "--memray": "pytest-memray",
+}
+
+
+def plugin_for_option(opt: str) -> Optional[str]:
+    """The distribution that defines a pytest command-line option, if known."""
+    opt = opt.split("=", 1)[0]
+    if re.fullmatch(r"-n\w*", opt):  # -n auto, -n4, -nauto
+        return "pytest-xdist"
+    best = None
+    for key, dist in PYTEST_OPTION_TO_DIST.items():
+        if dist and (opt == key or opt.startswith(key + "-")) and (best is None or len(key) > len(best[0])):
+            best = (key, dist)
+    return best[1] if best else None
 
 
 def sh(cmd, cwd=None, env=None, timeout=None, input=None) -> tuple:
@@ -257,6 +292,7 @@ class TaskEnv:
         self.site = os.path.join(work, "site")
         self.log: list[str] = []
         self.installed: list[str] = []
+        self.exclude_newer = EXCLUDE_NEWER  # packages uploaded after this are not candidates
         os.makedirs(work, exist_ok=True)
         os.makedirs(self.site, exist_ok=True)
         with open(os.path.join(self.site, "sitecustomize.py"), "w") as fh:
@@ -284,7 +320,10 @@ class TaskEnv:
 
     # -- dependencies -----------------------------------------------------------------------
     def _uv_install(self, args: list[str], timeout=900) -> tuple:
-        cmd = [UV, "pip", "install", "-q", "--python", self.py, "--exclude-newer", EXCLUDE_NEWER, *args]
+        cmd = [UV, "pip", "install", "-q", "--python", self.py, "--exclude-newer", self.exclude_newer]
+        if self.exclude_newer < SETUPTOOLS_FLOOR:
+            cmd += ["--exclude-newer-package", f"setuptools={SETUPTOOLS_FLOOR}"]
+        cmd += args
         # a checkout has no .git: give setuptools-scm style builds a version instead of failing
         env = dict(os.environ, UV_HTTP_TIMEOUT="120")
         env.setdefault("SETUPTOOLS_SCM_PRETEND_VERSION", "0.0.0")
@@ -332,6 +371,15 @@ class TaskEnv:
         if removed:
             self.log.append("scrubbed editable hooks: " + " ".join(removed))
         return True
+
+    def reset_venv(self, exclude_newer: str) -> None:
+        """Delete the environment so that the next install resolves dependencies as of another date
+        (an old commit can need the versions that were current when it was written)."""
+        shutil.rmtree(self.venv, ignore_errors=True)
+        self.exclude_newer = exclude_newer
+        self.installed = []
+        self._import_roots = None
+        self.log.append(f"reset venv: dependencies as of {exclude_newer}")
 
     def scrub_editable(self) -> list[str]:
         """Remove the import hooks of the project's editable install, keeping its metadata.
@@ -437,6 +485,16 @@ class TaskEnv:
             need.append("pytest-asyncio")
         if re.search(r"Unknown pytest\.mark\.asyncio|PytestUnknownMarkWarning: Unknown pytest.mark.asyncio", out):
             need.append("pytest-asyncio")
+        for m in re.finditer(r"error: unrecognized arguments: (.+)", out):
+            for tok in m.group(1).split():
+                d = plugin_for_option(tok) if tok.startswith("-") else None
+                if d:
+                    need.append(d)
+        for m in re.finditer(r"Missing required plugins: (.+)", out):
+            for spec in m.group(1).split(","):
+                name = re.split(r"[<>=!~;\s\[]", spec.strip(), maxsplit=1)[0]
+                if name:
+                    need.append(name)
         return sorted(set(need))
 
     # -- test runs ----------------------------------------------------------------------------

@@ -2,13 +2,16 @@
 
 For every reconstruction regime: how much of the repository it discloses, whether it would pass
 the usual environment validation (gold passes, base fails), and how its verdicts on real
-candidate patches compare with the real repository's, under two grading policies:
+candidate patches compare with the real repository's, under three grading policies:
 
 * strict: a candidate passes iff every test that passes with the gold patch in the *real*
   environment passes in the reconstruction;
 * validated: the pipeline-realistic policy. Tests are kept only if they pass with the gold patch
   *in the reconstruction*; the environment is discarded if no kept FAIL_TO_PASS test fails on the
-  unpatched base; a candidate passes iff every kept test passes.
+  unpatched base; a candidate passes iff every kept test passes;
+* abstaining: strict, except that a run that logged a main-tier signal (it reached something the
+  reconstruction does not know) returns no verdict. A *silent error* is a verdict that differs
+  from the real repository's in a run that logged no such signal.
 
 Usage: python scripts/analyze_dyn.py OUT_DIR RESULTS_JSON [--fig FIG_DIR] [--extra DIR ...]
 
@@ -216,6 +219,14 @@ def main() -> None:
         r["abstain_coverage_neg"] = boot_ci([(c["abst_N"], c["abst_N"] + c["abst_skip_N"]) for _, _, c in per])
         r["abstain_FR"] = boot_ci([(c["abst_FN"], c["abst_P"]) for _, _, c in per])
         r["abstain_FA"] = boot_ci([(c["abst_FP"], c["abst_N"]) for _, _, c in per])
+        r["abstain_coverage"] = boot_ci([(c["abst_P"] + c["abst_N"], c["abst_P"] + c["abst_N"] + c["abst_skip_P"] + c["abst_skip_N"])
+                                         for _, _, c in per])
+        r["n_graded"] = sum(c["strict_P"] + c["strict_N"] for _, _, c in per)
+        r["n_abstained"] = sum(c["abst_skip_P"] + c["abst_skip_N"] for _, _, c in per)
+        r["n_silent_FR"] = sum(c["abst_FN"] for _, _, c in per)  # wrong verdicts with no signal
+        r["n_silent_FA"] = sum(c["abst_FP"] for _, _, c in per)
+        r["n_strict_FR"] = sum(c["strict_FN"] for _, _, c in per)
+        r["n_strict_FA"] = sum(c["strict_FP"] for _, _, c in per)
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
         r["triage_false_alarm"] = boot_ci([(c["rej_sig_TR"], c["rej_TR"]) for _, _, c in per])
         r["triage_recall_any"] = boot_ci([(c["rej_sigany_FR"], c["rej_FR"]) for _, _, c in per])
@@ -268,33 +279,101 @@ def main() -> None:
 
     if fig_dir:
         os.makedirs(fig_dir, exist_ok=True)
-        figure(regs, os.path.join(fig_dir, "reward_fidelity_frontier.png"))
+        figure(regs, os.path.join(fig_dir, "reward_fidelity.png"))
+
+
+FAMILY_COLOR = {"trace": "#257de0", "footprint": "#f47230", "files": "#00b894", "control": "#666666"}
+FAMILY_LABEL = {"trace": "lines a trace witnessed", "footprint": "lines the tests execute",
+                "files": "whole files", "control": "whole repository (control)"}
+
+
+def family(name: str) -> str:
+    if name == "control_full":
+        return "control"
+    if name.endswith("_files"):
+        return "files"
+    if name.startswith("fp_"):
+        return "footprint"
+    return "trace"
 
 
 def figure(regs: dict, path: str) -> None:
+    """One row per regime (sorted by how much of the repository it discloses), one panel per
+    measure: disclosure, strict false rejects, abstaining-grader coverage, silent errors."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
 
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
-    for ax, key, title in ((axes[0], "strict_FR", "False rejects of correct patches"),
-                           (axes[1], "validated_FA", "False accepts after gold validation")):
-        for name, r in regs.items():
-            x = r["disclosure_median"] * 100
-            est, lo, hi = r[key]
+    ink, ink2, grid, base = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+    names = sorted(regs, key=lambda n: (n == "control_full", regs[n]["disclosure_median"]))
+    names = names[::-1]  # most disclosed at the top
+    y = np.arange(len(names))
+    fig, axes = plt.subplots(1, 4, figsize=(12.5, 0.36 * len(names) + 1.9), sharey=True,
+                             gridspec_kw={"width_ratios": [1.15, 1.15, 1.15, 0.75], "wspace": 0.08})
+
+    def style(ax, title):
+        ax.set_title(title, fontsize=9, color=ink, loc="left")
+        ax.grid(axis="x", color=grid, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(base)
+        ax.tick_params(colors=ink2, labelsize=8, length=0)
+
+    def dots(ax, key, scale=100.0):
+        for yi, n in zip(y, names):
+            est, lo, hi = regs[n][key]
             if est != est:
                 continue
-            color = "#555" if name == "control_full" else ("#c0392b" if name.startswith(("trace", "stitch")) else "#2471a3")
-            ax.errorbar([x], [est * 100], yerr=[[max(0, (est - lo) * 100)], [max(0, (hi - est) * 100)]], fmt="o", color=color, capsize=3)
-            ax.annotate(name, (x, est * 100), textcoords="offset points", xytext=(4, 4), fontsize=7)
-        ax.set_xscale("symlog", linthresh=1)
-        ax.set_xlabel("repository disclosed (median % of source bytes)")
-        ax.set_ylabel("%")
-        ax.set_title(title, fontsize=10)
-        ax.grid(alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(path, dpi=160)
+            c = FAMILY_COLOR[family(n)]
+            ax.plot([lo * scale, hi * scale], [yi, yi], color=c, linewidth=1.4, alpha=0.55, solid_capstyle="round")
+            ax.plot([est * scale], [yi], "o", color=c, markersize=6.5, markeredgecolor="white", markeredgewidth=1.2)
+
+    ax = axes[0]
+    for yi, n in zip(y, names):
+        ax.plot([regs[n]["disclosure_median"] * 100], [yi], "o", color=FAMILY_COLOR[family(n)], markersize=6.5,
+                markeredgecolor="white", markeredgewidth=1.2)
+    ax.set_xscale("log")
+    ax.set_xlim(0.1, 150)
+    ax.set_xticks([0.1, 1, 10, 100])
+    ax.set_xticklabels(["0.1%", "1%", "10%", "100%"])
+    style(ax, "repository disclosed\n(median share of source bytes)")
+    ax.set_yticks(y)
+    ax.set_yticklabels(names, fontsize=8, color=ink)
+
+    dots(axes[1], "strict_FR")
+    axes[1].set_xlim(-3, 103)
+    style(axes[1], "correct patches rejected\n(strict grader, 95% CI)")
+    dots(axes[2], "abstain_coverage")
+    axes[2].set_xlim(-3, 103)
+    style(axes[2], "candidates given a verdict\n(abstaining grader)")
+    for a in axes[1:3]:
+        a.set_xticks([0, 25, 50, 75, 100])
+        a.set_xticklabels(["0", "25", "50", "75", "100%"])
+
+    ax = axes[3]
+    for yi, n in zip(y, names):
+        r = regs[n]
+        silent = r["n_silent_FR"] + r["n_silent_FA"]
+        given = r["n_graded"] - r["n_abstained"]
+        ax.text(0.02, yi, f"{silent:,}", va="center", ha="left", fontsize=8.5, color=ink,
+                fontweight="bold" if silent else "normal")
+        ax.text(0.30, yi, f"of {given:,} verdicts", va="center", ha="left", fontsize=7.5, color=ink2)
+    ax.set_xlim(0, 1)
+    ax.set_xticks([])
+    style(ax, "silent errors\n(wrong verdict, no signal)")
+    ax.grid(False)
+    ax.spines["bottom"].set_visible(False)
+
+    handles = [Line2D([], [], marker="o", linestyle="", color=FAMILY_COLOR[f], markersize=7, label=FAMILY_LABEL[f])
+               for f in ("trace", "footprint", "files", "control") if any(family(n) == f for n in names)]
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.01, 1.0), ncol=len(handles), frameon=False,
+               fontsize=8, labelcolor=ink, handletextpad=0.3, columnspacing=1.4)
+    fig.subplots_adjust(left=0.13, right=0.99, top=1 - 0.95 / (0.36 * len(names) + 1.9), bottom=0.6 / (0.36 * len(names) + 1.9))
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
 
 
 if __name__ == "__main__":

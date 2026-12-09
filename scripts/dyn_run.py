@@ -144,6 +144,26 @@ def pick_sources(iid: str, trajs: list[dict]) -> tuple[random.Random, dict]:
     return rng, sources
 
 
+def task_cutoff(meta: dict):
+    """The task's creation time as an --exclude-newer cutoff, if it is older than the default one."""
+    from datetime import datetime, timezone
+
+    from ghostrepo.runner import EXCLUDE_NEWER
+
+    raw = meta.get("created_at")
+    if not raw:
+        return None
+    try:
+        t = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    if t >= datetime.fromisoformat(EXCLUDE_NEWER.replace("Z", "+00:00")):
+        return None
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def run_task(args) -> str:
     task_file, out_dir, timeout_scale = args
     with open(task_file, "rb") as fh:
@@ -191,20 +211,20 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                n_V=len(V), n_W_bin=len(W_bin))
 
     # -- environment ----------------------------------------------------------------------------
+    # Dependencies are resolved as of the default cutoff. If that environment cannot be installed,
+    # or the gold patch does not validate in it, it is rebuilt once with dependencies resolved as of
+    # the task's creation date (old commits break on newer releases of their dependencies).
+    cutoff = task_cutoff(meta)
     res["install_ok"] = env.install()
     res["stage"] = "install"
+    if not res["install_ok"] and cutoff:
+        res["first_install_log"] = "\n".join(env.log)[-1500:]
+        env.reset_venv(cutoff)
+        res["install_ok"] = env.install()
+        res["exclude_newer"] = cutoff
     if not res["install_ok"]:
         res["install_log"] = "\n".join(env.log)[-4000:]
         return
-    manifest_set = set(manifest)
-    artifacts = []
-    for dp, dns, fns in os.walk(tree):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
-        for fn in fns:
-            rp = os.path.relpath(os.path.join(dp, fn), tree)
-            if rp not in manifest_set:
-                artifacts.append(rp)
-    res["artifacts"] = artifacts[:50]
 
     tp_tree = os.path.join(work, "real_tp")
     copytree(tree, tp_tree)
@@ -242,16 +262,41 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         return r
 
     # -- real-environment validation ---------------------------------------------------------
-    for rnd in range(4):
-        rb = run(tree, "", "git", 600)
-        rg = run(tree, meta["patch"], "git", 600)
-        gold_pass = all(rg["status"].get(t) == "PASSED" for t in F2P)
-        if gold_pass:
-            break
-        need = env.missing_from_output(rb["tail"] + rg["tail"], local_tops)
-        if not need or not env.add_packages(need):
-            break
+    def validate() -> tuple:
+        for rnd in range(4):
+            rb = run(tree, "", "git", 600)
+            rg = run(tree, meta["patch"], "git", 600)
+            gold_pass = all(rg["status"].get(t) == "PASSED" for t in F2P)
+            if gold_pass:
+                break
+            need = env.missing_from_output(rb["tail"] + rg["tail"], local_tops)
+            if not need or not env.add_packages(need):
+                break
+        return rb, rg
+
+    def discriminates(rb: dict, rg: dict) -> bool:
+        return any(rg["status"].get(t) == "PASSED" and rb["status"].get(t) != "PASSED" for t in F2P)
+
+    rb, rg = validate()
+    if not discriminates(rb, rg) and cutoff and env.exclude_newer != cutoff:
+        res["first_resolution"] = {"exclude_newer": env.exclude_newer, "packages": list(env.installed),
+                                   "gold_tail": rg["tail"][-1500:]}
+        env.reset_venv(cutoff)
+        res["exclude_newer"] = cutoff
+        if env.install():
+            rb, rg = validate()
+        else:
+            res["install_log"] = "\n".join(env.log)[-2000:]
     res["extra_packages"] = env.installed
+    manifest_set = set(manifest)
+    artifacts = []  # files the install wrote into the checkout (versions files, egg-info)
+    for dp, dns, fns in os.walk(tree):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
+        for fn in fns:
+            rp = os.path.relpath(os.path.join(dp, fn), tree)
+            if rp not in manifest_set:
+                artifacts.append(rp)
+    res["artifacts"] = artifacts[:50]
     res["real_base"] = {"status": rb["status"], "secs": rb["secs"], "rc": rb["rc"]}
     res["real_gold"] = {"status": rg["status"], "secs": rg["secs"], "rc": rg["rc"]}
     f2p_ok = [t for t in F2P if rg["status"].get(t) == "PASSED"]
