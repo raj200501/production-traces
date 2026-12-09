@@ -289,3 +289,132 @@ def test_missing_local_module_in_output_is_unresolved(tmp_path):
     names = missing_names(out)
     assert names == ["nomod:numpy", "nomod:pkg.gone", "nomod:pkg.here"]
     assert unresolved(str(tmp_path), names, {"pkg"}) == ["nomod:pkg.gone"]
+
+
+def test_package_dir_with_unknown_init_is_logged_as_partial(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo, write_unknown_inits
+    root, site = tmp_path / "root", tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    lines = {"pkg/mod.py": {1: "class BoolVariable:", 2: "    pass"}, "lib/known/__init__.py": {1: "A = 1"},
+             "lib/known/x.py": {1: "B = 2"}}
+    GhostRepo.from_world(lines, {"pkg/mod.py": 2, "lib/known/__init__.py": 1, "lib/known/x.py": 1},
+                         set(lines)).write(str(root))
+    (root / "tests").mkdir()
+    (root / "tests" / "test_a.py").write_text("")
+    (root / "src").mkdir()
+    (root / "src" / "top.py").write_text("")
+    assert write_unknown_inits(str(root)) == ["lib", "pkg"]
+    (root / "t.py").write_text(
+        "import pkg.mod\n"
+        "from pkg import mod\n"
+        "from pkg import *\n"
+        "try:\n    from pkg import BoolVariable\nexcept ImportError:\n    pass\n"
+        "import lib.known\n")
+    log = tmp_path / "hits.log"
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]))
+    subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
+    hits = {h for h in log.read_text().split("\n") if h}
+    assert {"undef pkg/__init__.py.__all__", "undef pkg/__init__.py.BoolVariable"} <= hits, hits
+    assert not any("mod" in h.split(".")[-1] or "lib" in h for h in hits), hits
+
+
+def _exec_ghost(src: str) -> dict:
+    """Execute a built file with the ghost prelude's names, logging nothing."""
+    ns: dict = {}
+    exec(compile(
+        "class __GhostGap__(BaseException): pass\n"
+        "def __ghost_gap__(n): raise __GhostGap__(n)\n"
+        "class _E(dict):\n"
+        "    def __add__(self, o): return o\n"
+        "    def __radd__(self, o): return o\n"
+        "def __ghost_datagap__(n):\n"
+        "    _seen.append(n)\n"
+        "    return _E()\n"
+        "_seen = []\n", "<prelude>", "exec"), ns)
+    exec(compile(src, "<ghost>", "exec"), ns)
+    return ns
+
+
+def test_gap_inside_a_call_in_a_function_raises_instead_of_dropping_arguments():
+    import pytest
+    lines = {1: "def f():", 2: "    return g(", 3: "        1,", 6: "        3,", 7: "    )",
+             8: "def g(*a):", 9: "    return a"}
+    src, kind = build_python_file(lines, 9)
+    assert kind == "filled" and build_python_file.last_kept == len(lines)
+    ns = _exec_ghost(src)
+    assert ns["g"](1, 3) == (1, 3)
+    with pytest.raises(BaseException) as ei:
+        ns["f"]()  # blank lines here would silently call g(1, 3)
+    assert type(ei.value).__name__ == "__GhostGap__"
+
+
+def test_gaps_in_dicts_strings_and_mid_expression_stay_loud_and_parse():
+    import pytest
+    cases = [
+        {1: "def f():", 2: "    d = {", 3: "        'a': 1,", 5: "        'c': 3,", 6: "    }", 7: "    return d"},
+        {1: "def f(a=1, b=2):", 2: "    return h(a", 4: "             b)", 5: "def h(*x):", 6: "    return x"},
+        {1: "def f(a=1, b=2):", 2: "    return h(a=1,", 4: "             b=2)", 5: "def h(**x):", 6: "    return x"},
+        {1: "def f(a=(1, 2)):", 2: "    return [", 4: "        x for x in a]"},
+        {1: "def f():", 2: '    q = """select', 4: '    from t"""', 5: "    return q"},
+        {1: "def f():", 2: '    q = f"""select {1}', 4: '    from t"""', 5: "    return q"},
+    ]
+    for lines in cases:
+        total = max(lines)
+        src, kind = build_python_file(lines, total)
+        assert kind == "filled" and build_python_file.last_kept == len(lines), src
+        ns = _exec_ghost(src)
+        with pytest.raises(BaseException) as ei:
+            ns["f"]()
+        assert type(ei.value).__name__ == "__GhostGap__", src
+
+
+def test_docstring_gap_stays_blank_and_function_still_runs():
+    lines = {1: "def f():", 2: '    """Doc', 4: '    """', 5: "    return 1"}
+    src, kind = build_python_file(lines, 5)
+    assert kind == "filled" and "__ghost" not in src
+    assert _exec_ghost(src)["f"]() == 1
+
+
+def test_module_level_literal_gap_is_logged_at_import_not_silently_shortened(tmp_path):
+    """A data table whose middle rows were never witnessed (nba_api's teams list under a gold
+    footprint whose patch rewrote every row) must not import as a shorter table unannounced."""
+    import os
+    import subprocess
+    import sys
+    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo
+    lines = {1: "teams = [", 2: "    [1, 'ATL'],", 3: "    [2, 'BOS'],", 7: "]",
+             8: "LIMITS = {", 9: "    'a': 1,", 11: "}", 12: "def n():", 13: "    return len(teams)"}
+    src, kind = build_python_file(lines, 13)
+    assert kind == "filled" and build_python_file.last_kept == len(lines)
+    assert "*__ghost_datagap__(4)," in src and "**__ghost_datagap__(10)," in src
+    root, site = tmp_path / "root", tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    GhostRepo.from_world({"pkg/__init__.py": {1: ""}, "pkg/data.py": lines},
+                         {"pkg/__init__.py": 1, "pkg/data.py": 13},
+                         {"pkg/__init__.py", "pkg/data.py"}).write(str(root))
+    (root / "t.py").write_text("from pkg import data\nassert data.n() == 2 and data.LIMITS == {'a': 1}\n")
+    log = tmp_path / "hits.log"
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]))
+    subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
+    hits = [h.split()[0] + " " + h.split()[1].rsplit("/", 2)[-1] for h in log.read_text().split("\n") if h]
+    assert hits == ["datagap data.py:4", "datagap data.py:10"]
+
+
+def test_unterminated_f_string_is_inside_a_string():
+    from ghostrepo.ghost import _context
+    assert _context('def f():\n    s = f"""abc {x}\n')[1]
+    assert _context('x = rb"""abc\n')[1]
+
+
+def test_literal_cut_at_unknown_end_of_file_is_closed_loudly():
+    src, kind = build_python_file({1: "X = [", 2: "    1,", 3: "    2,"}, None)
+    assert kind == "filled"
+    ns = _exec_ghost(src)
+    assert ns["X"] == [1, 2] and ns["_seen"] == [4]

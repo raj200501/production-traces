@@ -33,7 +33,7 @@ from multiprocessing import Pool
 from common import REPOS
 
 from ghostrepo.footprint import disclosed_lines, function_lines, layout_lines
-from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops
+from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops, write_unknown_inits
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, sh, unresolved
 
@@ -376,12 +376,14 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         w = world_part({"lines": trajs[i]["lines"], "lengths": trajs[i]["lengths"],
                         "exists": set(trajs[i]["exists"])}, keepW)
         regimes[f"trace_{k}"] = (w, set())
-        if k == "f0":
-            regimes["trace_f0_files"] = (empty, {p for p in w["lines"] if p in W_set})
+        if k == "f0":  # the same knowledge, with every file the trace saw disclosed whole
+            regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])),
+                                         {p for p in w["lines"] if p in W_set})
     stitched = world_part(union_worlds([{"lines": t["lines"], "lengths": t["lengths"],
                                          "exists": set(t["exists"])} for t in trajs]), keepW)
     regimes["stitch_all"] = (stitched, set())
-    regimes["stitch_files"] = (empty, {p for p in stitched["lines"] if p in W_set})
+    regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])),
+                               {p for p in stitched["lines"] if p in W_set})
     regimes["fp_base"] = (footprints["base"], set())
     regimes["fp_gold"] = (footprints["gold"], set())
     if "trace_f0" in regimes:
@@ -427,6 +429,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         for p in whole_files:
             os.makedirs(os.path.dirname(os.path.join(dst, p)) or dst, exist_ok=True)
             shutil.copy2(os.path.join(tree, p), os.path.join(dst, p), follow_symlinks=False)
+        if name != "control_full":  # with every file present, a missing __init__.py is known missing
+            write_unknown_inits(dst)
         kinds = g.summary()
         wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
         kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))

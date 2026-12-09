@@ -5,9 +5,13 @@ Rules (no ground truth is used here):
 * every witnessed line is written verbatim at its original line number, so tracebacks,
   coverage and positional patches line up with the real repository;
 * a gap (unwitnessed run of lines) in a Python file is filled according to the tokenizer state
-  at the gap: inside brackets or a triple-quoted string it becomes blank lines; in statement
-  context it becomes ``raise __GhostGap__(...)`` lines at the indentation the code needs, so
-  executing unwitnessed code fails loudly instead of silently doing something invented;
+  at the gap: in statement context it becomes ``raise __GhostGap__(...)`` lines at the
+  indentation the code needs, so executing unwitnessed code fails loudly instead of silently
+  doing something invented; inside brackets or a string its first line becomes a stand-in that
+  keeps the statement parseable (``*__ghost_gap__(n),`` in a list or call, ``**...`` in a dict,
+  ``""" + ... + """`` in a string) and raises when evaluated in a function, or, evaluated at
+  import, logs a data gap and contributes nothing (``__ghost_datagap__``); blank lines there
+  would silently drop list elements, call arguments or text. Gaps inside docstrings stay blank;
 * if the filled file still does not parse, the whole file becomes a stub that raises on import;
 * files known to exist but never shown are stubs (``__init__.py`` stubs are empty);
 * the file tail after the last witnessed line is filled the same way when the base length is
@@ -19,6 +23,7 @@ from __future__ import annotations
 import ast
 import json
 import io
+import keyword
 import os
 import re
 import time
@@ -30,7 +35,16 @@ GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
 KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
+UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 PRELUDE_NAME = "__ghost_gap__"
+DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated outside functions
+
+
+def _unterminated_string(ex: tokenize.TokenError) -> bool:
+    """Whether a TokenError means the text ends inside a triple-quoted string (the message
+    differs between Python versions, and between plain strings and f-strings)."""
+    msg = str(ex.args[0]) if ex.args else ""
+    return "multi-line string" in msg or "unterminated triple-quoted" in msg
 
 
 def _indent(s: str) -> str:
@@ -40,11 +54,35 @@ def _indent(s: str) -> str:
 def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
     """Tokenizer state at the end of ``prefix``: (open bracket depth, inside a triple-quoted
     string, indentation stack as [(width, kind)] where kind is 'def', 'class', 'try' or 'other')."""
+    return _context_ex(prefix)[:3]
+
+
+_MEMO: dict = {}  # repair rebuilds a file many times; most prefixes recur unchanged
+
+
+def _memo(key, fn):
+    if key in _MEMO:
+        return _MEMO[key]
+    if len(_MEMO) > 50000:
+        _MEMO.clear()
+    _MEMO[key] = val = fn()
+    return val
+
+
+def _context_ex(prefix: str) -> tuple[int, bool, list[tuple[int, str]], int]:
+    """``_context`` plus the line where the logical line still open at the end of ``prefix``
+    starts (the line after the last complete statement when none is open)."""
+    d, s, st, sl = _memo(("ctx", len(prefix), hash(prefix)), lambda: _context_scan(prefix))
+    return d, s, list(st), sl
+
+
+def _context_scan(prefix: str) -> tuple[int, bool, list[tuple[int, str]], int]:
     depth = 0
     stack: list[tuple[int, str]] = [(0, "module")]
     pending_kind = "other"
     line_start = True
     n_lines = prefix.count("\n")
+    after_nl, stmt_line = 1, None
     try:
         for tok in tokenize.generate_tokens(io.StringIO(prefix).readline):
             if tok.type == tokenize.OP:
@@ -54,7 +92,11 @@ def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
                     depth = max(0, depth - 1)
             if tok.type in (tokenize.NEWLINE,):
                 line_start = True
+                after_nl, stmt_line = tok.start[0] + 1, None
                 continue
+            if stmt_line is None and tok.type not in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT,
+                                                      tokenize.DEDENT, tokenize.ENDMARKER):
+                stmt_line = tok.start[0]
             if tok.type == tokenize.INDENT:
                 stack.append((len(tok.string.expandtabs(8)), pending_kind))
                 continue
@@ -79,10 +121,10 @@ def _context(prefix: str) -> tuple[int, bool, list[tuple[int, str]]]:
                     pending_kind = "other"
                 line_start = False
     except tokenize.TokenError as ex:
-        return depth, "multi-line string" in str(ex), stack
+        return depth, _unterminated_string(ex), stack, stmt_line or after_nl
     except (IndentationError, SyntaxError):
-        return depth, False, stack
-    return depth, False, stack
+        return depth, False, stack, stmt_line or after_nl
+    return depth, False, stack, stmt_line or after_nl
 
 
 _COMPOUND = {"def", "class", "if", "elif", "while", "for", "with", "async", "except"}
@@ -254,6 +296,237 @@ def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
     return out
 
 
+_FSTRING_END = getattr(tokenize, "FSTRING_END", None)
+
+
+def _is_operand_end(tok: Optional[tuple[int, str]]) -> bool:
+    """Whether a token can end an operand (so an operator or a comma may follow it)."""
+    if tok is None:
+        return False
+    tt, ts = tok
+    if tt == tokenize.NAME:
+        return not keyword.iskeyword(ts) or ts in ("True", "False", "None")
+    return tt in (tokenize.NUMBER, tokenize.STRING) or tt == _FSTRING_END or ts in (")", "]", "}")
+
+
+def _bracket_kind(ch: str, last: Optional[tuple[int, str]], prev2: Optional[tuple[int, str]]) -> str:
+    """call, sub (subscript), def (parameter list), import (name list) or display."""
+    name_before = last is not None and last[0] == tokenize.NAME and not keyword.iskeyword(last[1])
+    if ch == "(":
+        if name_before and prev2 is not None and prev2[1] == "def":
+            return "def"
+        if last is not None and last[1] == "import":
+            return "import"
+        return "call" if _is_operand_end(last) else "display"
+    if ch == "[":
+        return "sub" if _is_operand_end(last) else "display"
+    return "display"
+
+
+def _tok_state(prefix: str, start_line: int = 1) -> Optional[dict]:
+    """Where the end of ``prefix`` sits inside an unfinished statement.
+
+    Returns ``{"stmt", "kw", "last", "opens", "str"}``: the offset of the logical line's first
+    token and that token; the last significant token; the brackets still open, outermost first,
+    each with its kind, the offset just past its last top-level comma and what the elements
+    before that comma imply (dict items, keyword arguments, ``*``/``**`` unpacking, parameter
+    defaults); and the open triple-quoted string, if any (offset, quote, prefix letters, and
+    whether it is the first token of its logical line, i.e. a bare string statement)."""
+    all_lines = prefix.split("\n")
+    base = sum(len(ln) + 1 for ln in all_lines[: start_line - 1])  # tokenize from the statement on
+    lines = all_lines[start_line - 1:]
+    offs = [base]
+    for ln in lines:
+        offs.append(offs[-1] + len(ln) + 1)
+
+    def at(lc: tuple[int, int]) -> int:
+        return offs[lc[0] - 1] + lc[1]
+
+    opens: list[dict] = []
+    stmt, kw, last, prev2 = base, None, None, None
+    line_start = True
+    st_str = None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(prefix[base:]).readline):
+            tt, ts = tok.type, tok.string
+            if tt in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER):
+                continue
+            if tt == tokenize.NEWLINE:
+                line_start, opens, last, prev2 = True, [], None, None
+                continue
+            if line_start:
+                stmt, kw, line_start = at(tok.start), ts, False
+            if tt == tokenize.OP and ts in ("(", "[", "{"):
+                opens.append({"ch": ts, "at": at(tok.start), "kind": _bracket_kind(ts, last, prev2),
+                              "comma": None, "before": set(), "cur": set()})
+            elif tt == tokenize.OP and ts in (")", "]", "}"):
+                if opens:
+                    opens.pop()
+            elif opens and tt == tokenize.OP:
+                o = opens[-1]
+                if ts == ",":
+                    o["comma"] = at(tok.end)
+                    o["before"] |= o["cur"]
+                    o["cur"] = set()
+                elif ts == ":" and o["ch"] == "{":
+                    o["cur"].add("colon")
+                elif ts == "=":
+                    o["cur"].add("kw")
+                elif ts in ("*", "**") and (last is None or last[1] in ("(", "[", "{", ",")):
+                    o["cur"].add("dstar" if ts == "**" else "star")
+            prev2, last = last, (tt, ts)
+    except tokenize.TokenError as ex:
+        if _unterminated_string(ex) and len(ex.args) > 1 and isinstance(ex.args[1], tuple):
+            ln, col = ex.args[1]
+            line = lines[ln - 1] if 0 < ln <= len(lines) else ""
+            best = None
+            for q in ('"""', "\'\'\'"):
+                i = line.find(q)
+                while i != -1:
+                    if best is None or abs(i - col) < abs(best[0] - col):
+                        best = (i, q)
+                    i = line.find(q, i + 1)
+            if best is None:
+                return None
+            i, q = best
+            j = i
+            while j > 0 and line[j - 1] in "rRbBfFuU":
+                j -= 1
+            st_str = {"at": offs[ln - 1] + j, "quote": q, "letters": line[j:i], "first": line_start}
+            if line_start:
+                stmt, kw = st_str["at"], None
+    except (IndentationError, SyntaxError):
+        return None
+    return {"stmt": stmt, "kw": kw, "last": last, "opens": opens, "str": st_str}
+
+
+def _placeholder(o: dict) -> str:
+    """Stands in for the complete elements of an open bracket: keeps what a later element must
+    be consistent with (a dict's items, keyword arguments, ``**`` unpacking, defaults)."""
+    b = o["before"]
+    if o["kind"] == "def":
+        return ("_p=0, " if "kw" in b else "") + ("*_a, " if "star" in b else "")
+    if o["ch"] == "{":
+        return "_k: _v, " if ("colon" in b or "dstar" in b) else ("_v, " if b else "")
+    if o["kind"] == "call":
+        return "**_v, " if "dstar" in b else ("_k=_v, " if "kw" in b else "")
+    return ""
+
+
+def _compressed_head(prefix: str, st: dict) -> Optional[str]:
+    """The unfinished statement at the end of ``prefix``, with the complete elements of each open
+    bracket replaced by a placeholder: short even inside a literal thousands of lines long."""
+    out, cur = [], st["stmt"]
+    for o in st["opens"]:
+        if o["at"] < cur:
+            return None
+        out.append(prefix[cur:o["at"] + 1])
+        if o["comma"] is not None:
+            out.append(_placeholder(o))
+            cur = o["comma"]
+        else:
+            cur = o["at"] + 1
+    out.append(prefix[cur:])
+    return "".join(out)
+
+
+def _stmt_parses(head: str, fill: str, ahead: list[str], kw: Optional[str]) -> bool:
+    """Whether the statement ``head`` + ``fill`` + the witnessed lines that follow parses, up to
+    where it ends (closed past the last witnessed line when it does not end there)."""
+    text = head + fill + "\n" + "".join(a + "\n" for a in ahead)
+    end_line, colon, last = None, False, None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.NEWLINE:
+                end_line, colon = tok.start[0], last == ":"
+                break
+            if tok.type not in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT):
+                last = tok.string
+    except tokenize.TokenError:
+        pass
+    except (IndentationError, SyntaxError):
+        return False
+    if end_line is None:
+        stmt = text + _closers(text)
+    else:
+        stmt = "\n".join(text.split("\n")[:end_line]) + ("\n    pass" if colon else "")
+    if kw == "@":
+        stmt += "\ndef _f(): pass"
+    elif kw == "elif":
+        stmt = "if" + stmt[4:]
+    elif kw in ("except", "finally"):
+        stmt = "try:\n    pass\n" + stmt
+    try:
+        ast.parse(stmt)
+        return True
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+
+
+def _loud_candidates(st: dict, g: str, lineno: int) -> list[str]:
+    """Stand-ins for an unwitnessed part of a statement, at the tokenizer state ``st``: each
+    evaluates ``g`` (which raises or logs) wherever the statement is evaluated, in place of
+    blank lines that would silently drop list elements, call arguments or string text."""
+    s = st["str"]
+    if s is not None:
+        if s["first"]:
+            return []  # a bare string statement (a docstring): its text changes nothing that runs
+        q = s["quote"]
+        return [f"{q} + {g} + {s['letters']}{q}"]
+    if not st["opens"]:
+        return []
+    o = st["opens"][-1]
+    last = st["last"]
+    if o["kind"] == "import" or (last is not None and last[1] == "."):
+        return []  # a name it hid is undefined where used, and undefined names are logged
+    if o["kind"] == "def":
+        p = f"__ghost_p{lineno}__={g}"
+        return [f"{p},", f", {p},", p]
+    elems = ([f"*{g}", f"**{g}"] if o["kind"] != "sub" else []) + [g]  # no * in [] before 3.11
+    if last is not None and last[0] == tokenize.OP and last[1] in ("(", "[", "{", ","):
+        return [f"{e}," for e in elems] + [g, f"{g} +"]
+    if _is_operand_end(last):
+        joins = [f"+ {g}", f"+ {g} +"] if last[0] == tokenize.STRING else [f"+ {g}"]
+        return joins + [f", {e}," for e in elems] + [f"+ {g} +"]
+    return [g, f"{g} +", f"{g},"]
+
+
+def _loud_inside(prefix: str, n: int, lineno: int, func: bool, ahead: Optional[list[str]],
+                 close: bool = False, start_line: int = 1) -> Optional[list[str]]:
+    """Fill a gap that starts inside brackets or a string with a loud stand-in that keeps the
+    statement parseable, then blank lines; with ``close``, one line that also closes what is
+    open (for a gap at the end of what is known). None when no stand-in fits."""
+    key = ("loud", len(prefix), hash(prefix), n, lineno, func, tuple(ahead or ()), close, start_line)
+    out, partial = _memo(key, lambda: _loud_choice(prefix, n, lineno, func, ahead, close, start_line))
+    if partial:
+        _FILL_FLAGS["module_gap"] = True  # the unwitnessed text may also hold whole statements
+    return out
+
+
+def _loud_choice(prefix: str, n: int, lineno: int, func: bool, ahead: Optional[list[str]],
+                 close: bool, start_line: int) -> tuple[Optional[list[str]], bool]:
+    st = _tok_state(prefix, start_line)
+    if st is None:
+        return None, False
+    g = f"{PRELUDE_NAME}({lineno})" if func else f"{DATAGAP_NAME}({lineno})"
+    cands = _loud_candidates(st, g, lineno)
+    if not cands:
+        return None, False
+    head = _compressed_head(prefix, st)
+    if head is None or head.count("\n") > 4000:
+        return None, not func
+    for c in cands:
+        if close:
+            if st["str"] is not None:
+                c = f"{st['str']['quote']} + {g}"
+            c = c + _closers(head + c + "\n")
+            if _stmt_parses(head, c, [], st["kw"]):
+                return [c], not func
+        elif _stmt_parses(head, c, ahead or [], st["kw"]):
+            return [c] + [""] * (n - 1), not func
+    return None, not func
+
+
 def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int,
               ahead: Optional[list[str]] = None, eof: bool = False) -> list[str]:
     """Fill ``n`` unwitnessed lines after ``prev_lines`` and before ``next_line`` (``ahead``: the
@@ -262,15 +535,23 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     if n <= 0:
         return []
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
-    depth, in_str, stack = _context(prefix)
+    depth, in_str, stack, sline = _context_ex(prefix)
     if in_str or depth > 0:
+        func = any(k == "def" for _, k in stack)
         if next_line is None or (in_str and depth == 0 and _CODE_RE.match(next_line)):
             # a gap that starts inside a string or brackets and is followed by the end of the file
-            # or by what is plainly a statement: close them first, then fill the rest
-            first = _closers(prefix)
+            # or by what is plainly a statement: close them first (after a loud stand-in for the
+            # rest of the literal), then fill the rest
+            loud = _loud_inside(prefix, 1, lineno, func, None, close=True, start_line=sline)
+            first = loud[0] if loud else _closers(prefix)
             if first:
-                return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1, ahead, eof)
-        return [""] * n
+                rest = prev_lines + [first]
+                d2, s2, _ = _context("\n".join(rest) + "\n")
+                if not s2 and d2 == 0:
+                    return [first] + _gap_fill(rest, next_line, n - 1, lineno + 1, ahead, eof)
+        # inside a literal or a call, blank lines would silently drop elements or arguments: the
+        # first line becomes an element that raises (in a function) or logs (at import) instead
+        return _loud_inside(prefix, n, lineno, func, ahead, start_line=sline) or [""] * n
     last = _logical_last(prev_lines)
     # the next witnessed *statement* decides the structure; blank lines and comments do not
     cand = ahead if ahead is not None else ([next_line] if next_line is not None else [])
@@ -429,9 +710,12 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         out.extend(_gap_fill(out, None, 1, end + 1))
     # a file whose known content ends inside a string or brackets: close them past the end, where
     # no witnessed line can be displaced
-    depth, in_str, _ = _context("\n".join(out) + "\n")
+    depth, in_str, stack, sline = _context_ex("\n".join(out) + "\n")
     if in_str or depth > 0:
-        tail = _closers("\n".join(out) + "\n")
+        prefix = "\n".join(out) + "\n"
+        loud = _loud_inside(prefix, 1, len(out) + 1, any(k == "def" for _, k in stack), None,
+                            close=True, start_line=sline)
+        tail = loud[0] if loud else _closers(prefix)
         if tail:
             out.append(tail)
     depth, in_str, stack = _context("\n".join(out) + "\n")
@@ -451,7 +735,7 @@ def _segments(keys: list[int]) -> list[tuple[int, int]]:
 
 
 MAX_REPAIRS = 400
-REPAIR_SECONDS = 20.0
+REPAIR_SECONDS = 20.0  # CPU seconds: the same result on a loaded machine
 
 
 def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Optional[str], str]:
@@ -477,10 +761,10 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
         build_python_file.last_kept = len(lines)
         return src, "exact"
     wit = dict(lines)
-    t0 = time.monotonic()
+    t0 = time.process_time()
     strikes: dict[tuple[int, int], int] = {}
     for _ in range(MAX_REPAIRS):
-        if not wit or time.monotonic() - t0 > REPAIR_SECONDS:
+        if not wit or time.process_time() - t0 > REPAIR_SECONDS:
             return None, "stub"
         out = _assemble(wit, total)
         src = "\n".join(out) + "\n"
@@ -580,6 +864,24 @@ class _GhostPartialLoader:
         return self._inner.exec_module(module)
     def __getattr__(self, name):
         return getattr(self._inner, name)
+def _ghost_nsdirs_set():
+    try:
+        with open(_gos.path.join(_ghost_root, ".ghost_nsdirs")) as fh:
+            return {_gos.path.realpath(_gos.path.join(_ghost_root, ln.strip())) for ln in fh if ln.strip()}
+    except Exception:
+        return set()
+_ghost_nsdirs = _ghost_nsdirs_set() if _ghost_root else set()
+class _GhostNamespaceLoader:
+    # a namespace package over a directory whose __init__.py the reconstruction does not know
+    def __init__(self, where, pkgdir):
+        self._where = where
+        self._pkgdir = pkgdir
+    def create_module(self, spec):
+        return None
+    def exec_module(self, module):
+        module.__dict__["__getattr__"] = _ghost_getattr(module.__name__, self._where, self._pkgdir)
+    def is_package(self, fullname):
+        return True
 class _GhostPartialFinder:
     @classmethod
     def find_spec(cls, name, path=None, target=None):
@@ -595,9 +897,15 @@ class _GhostPartialFinder:
             o = spec.origin
             if o and spec.loader is not None and _gos.path.realpath(o) in _ghost_partial:
                 spec.loader = _GhostPartialLoader(spec.loader, _gos.path.relpath(o, _ghost_root))
+            elif spec.loader is None and spec.submodule_search_locations is not None and _ghost_nsdirs:
+                for loc in list(spec.submodule_search_locations):
+                    if _gos.path.realpath(loc) in _ghost_nsdirs:
+                        where = _gos.path.join(_gos.path.relpath(loc, _ghost_root), "__init__.py")
+                        spec.loader = _GhostNamespaceLoader(where, loc)
+                        break
             return spec
         return None
-if _ghost_partial:
+if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
 # Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
 # part ("datagap"), or a file under the repository that the ghost does not have at all ("nofile"),
@@ -635,8 +943,9 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
                 return
             parts = rel.split(_gos.sep)
             if (parts[-1].endswith((".py", ".pyc")) or "__pycache__" in parts
-                    or any(x in ("tests", "test", "testing") for x in parts[:-1])):
-                return
+                    or any(x in ("tests", "test", "testing") or x.endswith((".egg-info", ".dist-info"))
+                           for x in parts[:-1])):
+                return  # tests are whole; package metadata is probed by importlib.metadata
             if _gos.path.realpath(path) in _ghost_data:
                 _ghost_note("datagap", rel)
             elif not _gos.path.exists(path):
@@ -671,6 +980,21 @@ class {GAP_EXC}(BaseException):
             _ghost_note("gap", "?")
 def {PRELUDE_NAME}(n):
     raise {GAP_EXC}(n)
+class _GhostEmpty(dict):
+    """What an unwitnessed part of a literal evaluated outside any function stands for: nothing
+    (an empty iterable and mapping, neutral in + concatenation). Evaluating it is logged."""
+    __slots__ = ()
+    def __add__(self, other):
+        return other
+    def __radd__(self, other):
+        return other
+def {DATAGAP_NAME}(n):
+    try:
+        f = _gsys._getframe(1)
+        _ghost_note("datagap", f.f_code.co_filename + ":" + str(f.f_lineno))
+    except Exception:
+        _ghost_note("datagap", "?")
+    return _GhostEmpty()
 def __ghost_missing__(name):
     _ghost_note("stub", name)
     raise ImportError("ghost repo: module " + str(name) + " was never witnessed in the trace")
@@ -691,6 +1015,7 @@ class _GhostMissingFinder:
         return None
 builtins.{GAP_EXC} = {GAP_EXC}
 builtins.{PRELUDE_NAME} = {PRELUDE_NAME}
+builtins.{DATAGAP_NAME} = {DATAGAP_NAME}
 builtins.__ghost_missing__ = __ghost_missing__
 _gsys.meta_path.append(_GhostMissingFinder)
 ''' + _PARTIAL_HOOKS
@@ -766,6 +1091,32 @@ class GhostRepo:
         for gf in self.files.values():
             kinds[gf.kind] = kinds.get(gf.kind, 0) + 1
         return kinds
+
+
+def write_unknown_inits(root: str) -> list[str]:
+    """List the package directories under ``root`` that hold Python files but no ``__init__.py``,
+    in UNKNOWN_INIT_MANIFEST. Call it once every file of a reconstruction is in place, and only when
+    the file list is not known to be complete: such a directory imports as a namespace package,
+    but the real one may have an ``__init__.py`` with re-exports the reconstruction never saw, so
+    names it lacks are logged (see the import hooks). Test directories are copied whole and the
+    top-level ``src`` directory is an import root, not a package."""
+    found = set()
+    for dp, dns, fns in os.walk(root):
+        dns[:] = sorted(x for x in dns if not x.startswith(".") and x != "__pycache__"
+                        and x not in ("tests", "test", "testing"))
+        rel = os.path.relpath(dp, root)
+        if rel == "." or not any(f.endswith(".py") for f in fns):
+            continue
+        parts = rel.split(os.sep)
+        for k in range(len(parts), 0, -1):  # the directory and every package above it
+            d = os.sep.join(parts[:k])
+            if d == "src" or os.path.exists(os.path.join(root, d, "__init__.py")):
+                continue
+            found.add(d)
+    out = sorted(found)
+    with open(os.path.join(root, UNKNOWN_INIT_MANIFEST), "w") as fh:
+        fh.write("".join(x + "\n" for x in out))
+    return out
 
 
 def positional_apply(text: str, patch_hunks: list[tuple[int, int, list[str]]]) -> str:

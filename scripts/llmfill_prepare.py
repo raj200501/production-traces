@@ -231,7 +231,8 @@ def main() -> None:
         roots = ([world + "/src"] if src_dir else []) + [world + "/" + r for r in env.import_roots
                                                           if world + "/" + r != world + "/src"]
         run_cmd = (f"cd {world} && PYTHONPATH={':'.join([world] + roots)} "
-                   f"{env.py} -m pytest -q -p no:cacheprovider {' '.join(test_files) or 'tests'}")
+                   f"{env.py} -m pytest -q -p no:cacheprovider --basetemp={pkg}/.pytest_tmp "
+                   f"{' '.join(test_files) or 'tests'}")
         p2p = [x for x in meta["PASS_TO_PASS"] if x.split("::")[0] in test_files]
         p2p_note = (f"In particular these {len(p2p)} tests should pass: " + ", ".join(f"`{x}`" for x in p2p[:40])
                     + (" ..." if len(p2p) > 40 else "")) if p2p else \

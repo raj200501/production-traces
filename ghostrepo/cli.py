@@ -29,7 +29,7 @@ import tempfile
 from typing import Optional
 
 from .footprint import disclosed_lines, function_lines, layout_lines
-from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits
+from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
 from .runner import SIGNAL_MAIN, SITE_EXTRA, missing_names, unresolved
 
 VERIFIER_DIRS = ("tests", "test", "testing")
@@ -113,6 +113,7 @@ def cmd_build(a: argparse.Namespace) -> int:
     g = GhostRepo.from_world({p: d for p, d in lines.items() if not is_verifier(p)}, lengths,
                              {p for p in exists if not is_verifier(p)})
     g.write(a.out_dir)
+    write_unknown_inits(a.out_dir)
     write_site(a.out_dir)
     print(json.dumps({"files": g.summary(), "py_witnessed": sum(f.witnessed for f in g.files.values()),
                       "py_kept": sum(f.kept for f in g.files.values() if f.path.endswith(".py"))}))
