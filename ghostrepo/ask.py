@@ -286,7 +286,7 @@ class Oracle:
     # -- requests ------------------------------------------------------------------------------
     def answer(self, requests: Iterable[tuple]) -> dict[str, set[int]]:
         """Lines to disclose per file. Requests: ("line", path, n), ("module", dotted name),
-        ("module_file", path), ("name", name, module or None), ("file", path)."""
+        ("module_file", path), ("name", name, module or None), ("file", path), ("init", dir)."""
         out: dict[str, set[int]] = {}
 
         def add(p: str, ks: Iterable[int]) -> None:
@@ -333,7 +333,16 @@ class Oracle:
                 p = req[1]
                 if p in self.files:
                     add(p, range(1, len(self.lines(p)) + 1))
+            elif kind == "init":
+                f = f"{req[1]}/__init__.py"
+                if f in self.files:
+                    module(f)
         return out
+
+    def absent_inits(self, requests: Iterable[tuple]) -> set[str]:
+        """Directories asked about (``("init", dir)``) that have no ``__init__.py`` in the real
+        repository either: the answer is that the file does not exist."""
+        return {r[1] for r in requests if r[0] == "init" and f"{r[1]}/__init__.py" not in self.files}
 
     def texts(self, answer: dict[str, set[int]]) -> dict[str, dict[int, str]]:
         """The disclosed lines with their text; lines that only separate statements (blank or
@@ -386,6 +395,8 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
         elif kind == "undef" and ".py" in what:
             path = what[: what.index(".py") + 3]
             reqs.append(("module_file", path))
+        elif kind == "nsinit" and what:
+            reqs.append(("init", what.rstrip("/")))
     for e in unresolved_names:
         parts = e.split(":")
         if parts[0] == "nomod":

@@ -29,7 +29,7 @@ import re
 import time
 import tokenize
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Optional
 
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
@@ -934,9 +934,27 @@ class _GhostNamespaceLoader:
         module.__dict__["__getattr__"] = _ghost_getattr(module.__name__, self._where, self._pkgdir)
     def is_package(self, fullname):
         return True
+_ghost_paths_seen = set()
+def _ghost_check_paths():
+    # A directory whose __init__.py the reconstruction does not know, put on sys.path itself:
+    # something (pytest's rootdir-based import, for one) took it for a plain directory, so
+    # modules below it import under other names than in the real repository, where an
+    # __init__.py would make it a package. What runs then depends on a file nobody saw.
+    for p in list(_gsys.path):
+        if p in _ghost_paths_seen:
+            continue
+        _ghost_paths_seen.add(p)
+        try:
+            rp = _gos.path.realpath(p or _gos.getcwd())
+        except Exception:
+            continue
+        if rp in _ghost_nsdirs:
+            _ghost_note("nsinit", _gos.path.relpath(rp, _ghost_root))
 class _GhostPartialFinder:
     @classmethod
     def find_spec(cls, name, path=None, target=None):
+        if _ghost_nsdirs:
+            _ghost_check_paths()
         for f in _gsys.meta_path:
             if f is cls or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
                 continue
@@ -1145,13 +1163,15 @@ class GhostRepo:
         return kinds
 
 
-def write_unknown_inits(root: str) -> list[str]:
+def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
     """List the package directories under ``root`` that hold Python files but no ``__init__.py``,
     in UNKNOWN_INIT_MANIFEST. Call it once every file of a reconstruction is in place, and only when
     the file list is not known to be complete: such a directory imports as a namespace package,
     but the real one may have an ``__init__.py`` with re-exports the reconstruction never saw, so
     names it lacks are logged (see the import hooks). Test directories are copied whole and the
-    top-level ``src`` directory is an import root, not a package."""
+    top-level ``src`` directory is an import root, not a package. ``absent``: directories known
+    to have no ``__init__.py``."""
+    absent = {a.strip("/") for a in absent}
     found = set()
     for dp, dns, fns in os.walk(root):
         dns[:] = sorted(x for x in dns if not x.startswith(".") and x != "__pycache__"
@@ -1162,7 +1182,7 @@ def write_unknown_inits(root: str) -> list[str]:
         parts = rel.split(os.sep)
         for k in range(len(parts), 0, -1):  # the directory and every package above it
             d = os.sep.join(parts[:k])
-            if d == "src" or os.path.exists(os.path.join(root, d, "__init__.py")):
+            if d == "src" or d in absent or os.path.exists(os.path.join(root, d, "__init__.py")):
                 continue
             found.add(d)
     out = sorted(found)

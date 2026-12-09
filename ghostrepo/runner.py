@@ -38,7 +38,7 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # also failed imports under a package the reconstruction has and reads of files it does not have,
 # which real repositories produce too (optional dependencies, probing for files).
 SIGNAL_CORE = ("gap", "stub")
-SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap")
+SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile")
 
 SITE_EXTRA = r'''

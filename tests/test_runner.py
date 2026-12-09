@@ -111,3 +111,27 @@ def test_reset_venv_starts_over_with_the_new_cutoff(tmp_path):
     assert env.exclude_newer == EXCLUDE_NEWER
     env.reset_venv("2021-06-29T18:54:17Z")
     assert not os.path.exists(env.venv) and env.installed == [] and env.exclude_newer == "2021-06-29T18:54:17Z"
+
+
+def test_an_unknown_init_dir_on_sys_path_is_logged(tmp_path):
+    """pytest imports a test under a directory without __init__.py by putting that directory on
+    sys.path. If the reconstruction merely does not know the __init__.py, the test then imports
+    under another name than in the real repository (a relative import can break): logged."""
+    from ghostrepo.ghost import write_unknown_inits
+
+    root = tmp_path / "ghost"
+    (root / "pkg" / "sub" / "tests").mkdir(parents=True)
+    (root / "pkg" / "util.py").write_text("X = 1\n")
+    (root / "pkg" / "sub" / "__init__.py").write_text("")
+    (root / "pkg" / "sub" / "mod.py").write_text("from ..util import X\n")
+    (root / "pkg" / "sub" / "tests" / "__init__.py").write_text("")
+    (root / "pkg" / "sub" / "tests" / "test_m.py").write_text("from ..mod import X\n\ndef test_x():\n    assert X == 1\n")
+    assert "pkg" in write_unknown_inits(str(root))
+    env = TaskEnv(str(tmp_path / "work"), "unused.git", "HEAD")
+    log = tmp_path / "hits.log"
+    envv = dict(os.environ, PYTHONPATH=os.pathsep.join([env.site, str(root)]), GHOST_ROOT=str(root),
+                GHOST_HIT_LOG=str(log), PYTHONDONTWRITEBYTECODE="1")
+    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "pkg/sub/tests/test_m.py"],
+                       cwd=root, env=envv, capture_output=True, text=True)
+    assert p.returncode != 0  # "attempted relative import beyond top-level package"
+    assert "nsinit pkg" in log.read_text().splitlines()
