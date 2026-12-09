@@ -29,6 +29,7 @@ from typing import Optional
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
 KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
+PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
 PRELUDE_NAME = "__ghost_gap__"
 
 
@@ -219,6 +220,22 @@ def _levels_ahead(base: int, target: int, ahead: list[str]) -> list[tuple[int, s
     return [(w, found[w]) for w in sorted(found)]
 
 
+def _first_shallower(ahead: list[str], target: int) -> tuple[Optional[int], Optional[str]]:
+    """Width and clause keyword of the first witnessed statement after a gap that is shallower
+    than ``target`` (the width of the gap's next statement)."""
+    text = ""
+    for ln in ahead:
+        depth, in_str, _ = _context(text) if text else (0, False, [])
+        text += ln + "\n"
+        st = ln.strip()
+        if in_str or depth > 0 or not st or st.startswith("#"):
+            continue
+        w = _width(ln)
+        if w < target:
+            return w, _clause_kw(ln)
+    return None, None
+
+
 def _openers(levels: list[tuple[int, str]], lineno: int) -> list[str]:
     return [_ind(w) + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
 
@@ -314,6 +331,20 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
         return [f"{sp}if __ghost_gap__({lineno}):"] + body(target + _unit(), True, 1, n - 1, need_stmt=False)
 
     cur = widths[-1]
+    if target is not None and target <= cur and ahead:
+        # A clause (else/elif/except/finally) further on, shallower than the gap's next statement,
+        # needs a header at its own width. It may be a witnessed one before the gap, or an
+        # unwitnessed one inside the gap: after ``if a: continue`` a gap, then ``x()`` and
+        # ``else:``, the gap may hold the ``if`` that the else belongs to. Pairing the clause with
+        # the witnessed header would silently send the other branch's cases down the wrong path,
+        # so the gap holds a header that raises when reached: every path through the gap is loud.
+        wc, ckw = _first_shallower(ahead, target)
+        if (ckw in ("else", "elif", "except", "finally") and wc is not None and wc in widths
+                and any(k == "def" and wd <= wc for wd, k in stack[1:])):
+            op = "try:" if ckw in ("except", "finally") else f"if {PRELUDE_NAME}({lineno}):"
+            head = [f"{_ind(cur)}raise {GAP_EXC}({lineno})"] if n >= 2 and cur > wc else []
+            return head + [_ind(wc) + op] + body(target, True, len(head) + 1, n - len(head) - 1,
+                                                  need_stmt=False)
     if target is None or target <= cur:
         w = target if (target is not None and target in widths) else cur
         func = in_func if w > 0 else False
@@ -519,9 +550,13 @@ class _GhostBuiltins(dict):
             return v
         _ghost_note("undef", self._where + ":" + str(key))
         raise KeyError(key)
+_GHOST_EXPORTS = ("__all__", "__version__", "__version_info__", "__author__", "__email__",
+                  "__license__", "__copyright__", "__title__", "__description__", "__url__")
 def _ghost_getattr(modname, where, pkgdir):
+    # a star-import of a module without __all__ looks it up here first: logged, since the module
+    # may define names the reconstruction does not have
     def __getattr__(name):
-        if not (name.startswith("__") and name.endswith("__")):
+        if not (name.startswith("__") and name.endswith("__")) or name in _GHOST_EXPORTS:
             sub = pkgdir and (_gos.path.exists(_gos.path.join(pkgdir, name + ".py"))
                               or _gos.path.isdir(_gos.path.join(pkgdir, name)))
             if not sub:
@@ -564,6 +599,51 @@ class _GhostPartialFinder:
         return None
 if _ghost_partial:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
+# Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
+# part ("datagap"), or a file under the repository that the ghost does not have at all ("nofile"),
+# is logged: such a read can fail or return wrong content that looks like an ordinary bug.
+_ghost_data_manifest = _gos.path.join(_ghost_root, ".ghost_partial_data") if _ghost_root else None
+if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
+    try:
+        with open(_ghost_data_manifest) as _gfh:
+            _ghost_data = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+                           for _ln in _gfh if _ln.strip()}
+    except Exception:
+        _ghost_data = set()
+    _ghost_rootp = tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep})
+    def _ghost_open_hook(ev, args):
+        if ev != "open" or not args:
+            return
+        try:
+            mode = args[1] if len(args) > 1 else "r"
+            flags = args[2] if len(args) > 2 else 0
+            if isinstance(mode, str):
+                if not mode.startswith("r"):
+                    return
+            elif not (mode is None and isinstance(flags, int) and (flags & 3) == 0
+                      and not flags & getattr(_gos, "O_CREAT", 64)):
+                return
+            p = args[0]
+            if isinstance(p, int):
+                return
+            path = _gos.path.abspath(_gos.fsdecode(_gos.fspath(p)))
+            for r in _ghost_rootp:
+                if path.startswith(r):
+                    rel = path[len(r):]
+                    break
+            else:
+                return
+            parts = rel.split(_gos.sep)
+            if (parts[-1].endswith((".py", ".pyc")) or "__pycache__" in parts
+                    or any(x in ("tests", "test", "testing") for x in parts[:-1])):
+                return
+            if _gos.path.realpath(path) in _ghost_data:
+                _ghost_note("datagap", rel)
+            elif not _gos.path.exists(path):
+                _ghost_note("nofile", rel)
+        except Exception:
+            pass
+    _gsys.addaudithook(_ghost_open_hook)
 """
 
 
@@ -638,18 +718,21 @@ class GhostRepo:
                 if src is None:
                     src = "" if path.endswith("__init__.py") else STUB_SRC
                     kind = "init_stub" if path.endswith("__init__.py") else "stub"
+                    module_gap = kind == "init_stub"
             else:
                 n = max(total or 0, max(d) if d else 0)
                 src = "\n".join(d.get(k, "") for k in range(1, n + 1)) + ("\n" if n else "")
                 kind = "nonpy"
             g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept,
-                                      module_gap=kind == "filled" and module_gap,
+                                      module_gap=kind in ("filled", "init_stub") and module_gap,
                                       kept_lines=kept_lines if kind == "filled" else None)
         for path in exists:
             if path in g.files or not path.endswith(".py"):
                 continue
             if path.endswith("__init__.py"):
-                g.files[path] = GhostFile(path, "", "init_stub")
+                # known to exist, never seen: empty, but its names are unknown (re-exports, __all__,
+                # __version__), so lookups of names it lacks are logged like a partial module's
+                g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)
             else:
                 g.files[path] = GhostFile(path, STUB_SRC, "stub")
         # every package directory that holds a ghost .py file gets an __init__.py if one was
@@ -669,6 +752,10 @@ class GhostRepo:
         partial = sorted(p for p, gf in self.files.items() if gf.module_gap)
         with open(os.path.join(root, PARTIAL_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial))
+        partial_data = sorted(p for p, gf in self.files.items()
+                              if gf.kind == "nonpy" and (gf.total is None or gf.witnessed < gf.total))
+        with open(os.path.join(root, PARTIAL_DATA_MANIFEST), "w") as fh:
+            fh.write("".join(p + "\n" for p in partial_data))
         known = {p: {"kept": gf.kept_lines, "total": gf.total}
                  for p, gf in self.files.items() if gf.kind == "filled" and gf.kept_lines is not None}
         with open(os.path.join(root, KNOWN_SIDECAR), "w") as fh:

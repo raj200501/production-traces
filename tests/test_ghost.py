@@ -184,3 +184,108 @@ def test_known_empty_module_stays_empty_and_patched_stub_stays_stub(tmp_path):
              "     def f(self):\n+        return 1\n         pass\n")
     apply_patch_edits(str(tmp_path), patch)
     assert (tmp_path / "app/x.py").read_text() == STUB_SRC
+
+
+def test_reads_of_partial_or_missing_data_are_logged(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo
+    root, site = tmp_path / "root", tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    lines = {"pkg/__init__.py": {1: "A = 1"},
+             "pkg/data.json": {1: "{", 3: "}"},                 # line 2 never witnessed
+             "pkg/full.txt": {1: "x", 2: "y"},                  # witnessed whole
+             "tests/fixture.txt": {1: "a"}}                     # verifier data: whole by assumption
+    lengths = {"pkg/__init__.py": 1, "pkg/data.json": 3, "pkg/full.txt": 2, "tests/fixture.txt": 2}
+    GhostRepo.from_world(lines, lengths, set(lines)).write(str(root))
+    assert (root / ".ghost_partial_data").read_text().split() == ["pkg/data.json", "tests/fixture.txt"]
+    (root / "t.py").write_text(
+        "import os\n"
+        "open('pkg/full.txt').read()\n"
+        "open('pkg/data.json').read()\n"
+        "try:\n    open('pkg/missing.yaml')\nexcept OSError:\n    pass\n"
+        "open('tests/fixture.txt').read()\n"
+        "try:\n    open('tests/nothere.txt')\nexcept OSError:\n    pass\n"
+        "open('pkg/new.txt', 'w').write('created')\n"
+        "os.close(os.open('pkg/full.txt', os.O_RDONLY))\n")
+    log = tmp_path / "hits.log"
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]))
+    subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
+    hits = [h for h in log.read_text().split("\n") if h]
+    assert hits == ["datagap pkg/data.json", "nofile pkg/missing.yaml"]
+
+
+def test_patch_above_unknown_header_keeps_else_branch_loud():
+    """A patch inserts ``if comment: continue`` just above an unwitnessed ``if`` header whose else
+    is witnessed. The rebuilt code must not pair that else with the patch's ``if``: cases that
+    reach the unknown header raise instead of silently taking the else branch."""
+    import builtins
+    from ghostrepo.ghost import GAP_EXC, PRELUDE_NAME, SITECUSTOMIZE, build_python_file, edit_known
+    real = ["def f(xs):",                           # 1
+            "    out = []",                         # 2
+            "    for x in xs:",                     # 3
+            "        if isinstance(x, str):",       # 4  never witnessed
+            "            out.append('s')",          # 5
+            "        else:",                        # 6
+            "            out.append('o')",          # 7
+            "    return out"]                       # 8
+    known = {k: v for k, v in enumerate(real, 1) if k != 4}
+    hunks = [(3, 1, [(" ", "    for x in xs:"), ("+", "        if x is None:"), ("+", "            continue")])]
+    new_known, new_total = edit_known(known, len(real), hunks)
+    src, kind = build_python_file(new_known, new_total)
+    ns: dict = {}
+    g = {}
+    exec(SITECUSTOMIZE.split("def _ghost_partial_set")[0], g)  # the gap exception and prelude only
+    ns.update({GAP_EXC: g[GAP_EXC], PRELUDE_NAME: g[PRELUDE_NAME]})
+    exec(compile(src, "f.py", "exec"), ns)
+    assert ns["f"]([None, None]) == []  # the patch's own branch runs
+    try:
+        r = ns["f"]([1])
+    except BaseException as ex:
+        assert type(ex).__name__ == GAP_EXC
+    else:
+        raise AssertionError(f"silently returned {r!r}:\n{src}")
+
+
+def test_unseen_init_is_partial_and_star_imports_from_partial_modules_are_logged(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo
+    root, site = tmp_path / "root", tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    lines = {"pkg/mod.py": {1: "class BoolVariable:", 2: "    pass"}}
+    g = GhostRepo.from_world(lines, {"pkg/mod.py": 2}, {"pkg/mod.py", "pkg/__init__.py"})
+    g.write(str(root))
+    assert (root / "pkg" / "__init__.py").read_text() == ""
+    assert (root / ".ghost_partial").read_text().split() == ["pkg/__init__.py"]
+    (root / "t.py").write_text(
+        "import pkg.mod\n"                                   # a submodule: fine
+        "from pkg import mod\n"
+        "from pkg import *\n"                                # star-import of an unseen __init__
+        "try:\n    from pkg import BoolVariable\nexcept ImportError:\n    pass\n"
+        "getattr(pkg, '__version__', None)\n")
+    log = tmp_path / "hits.log"
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]))
+    subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
+    hits = [h for h in log.read_text().split("\n") if h]
+    assert set(hits) == {"undef pkg/__init__.py.__all__", "undef pkg/__init__.py.BoolVariable",
+                         "undef pkg/__init__.py.__version__", "nomodule pkg.BoolVariable"}, hits
+
+
+def test_missing_local_module_in_output_is_unresolved(tmp_path):
+    from ghostrepo.runner import missing_names, unresolved
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "here.py").write_text("")
+    out = ("E   ModuleNotFoundError: No module named 'pkg.gone'\n"
+           "E   ModuleNotFoundError: No module named 'pkg.here'\n"
+           "E   ModuleNotFoundError: No module named 'numpy'\n")
+    names = missing_names(out)
+    assert names == ["nomod:numpy", "nomod:pkg.gone", "nomod:pkg.here"]
+    assert unresolved(str(tmp_path), names, {"pkg"}) == ["nomod:pkg.gone"]

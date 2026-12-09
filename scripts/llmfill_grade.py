@@ -100,6 +100,7 @@ def main() -> None:
         patches = {tr["patch_hash"]: tr["patch"] for tr in t["trajs"] if tr["patch_hash"]}
         env = TaskEnv(pkg, os.path.join(REPOS, meta["repo"].replace("/", "__") + ".git"), meta["base_commit"])
         tree = env.tree
+        env.scrub_editable()  # idempotent; packages built before the scrub existed get it here
         manifest = env.checkout()
         wit = json.load(open(os.path.join(pkg, ".ghost", "witnessed.json")))
         work = os.path.join(pkg, "grade")
@@ -143,6 +144,8 @@ def main() -> None:
                                   "verdict": all(r["status"].get(x) == "PASSED" for x in REQ),
                                   "applied": ok, "secs": r["secs"], "rc": r["rc"], "tags": classify(r["tail"]),
                                   "hits": r["hits"], "hit_examples": r["hit_examples"][:3]}
+            if r["hits"].get("leak"):
+                raise SystemExit(f"{iid}/{label}: the run touched the real checkout: {r['hit_examples']}")
             if label == "gold" and not reg["runs"][label]["verdict"]:
                 reg["gold_tail"] = r["tail"][-1500:]
         out = {k: res_main[k] for k in ("instance_id", "repo", "REQ_F2P", "REQ_P2P", "discriminative",
@@ -157,6 +160,7 @@ def main() -> None:
         print(f"{iid}: gold={reg['runs']['gold']['verdict']} base={reg['runs']['base']['verdict']} FA={fa} FR={fr} n={n} "
               f"verbatim={mem['verbatim_frac']:.2f} {fstats}", flush=True)
         shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(tree, ignore_errors=True)  # never leave the answer key inside a package
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ from typing import Optional
 
 from .footprint import disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits
-from .runner import SITE_EXTRA, missing_names, unresolved
+from .runner import SIGNAL_MAIN, SITE_EXTRA, missing_names, unresolved
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -226,8 +226,10 @@ def cmd_grade(a: argparse.Namespace) -> int:
     res = summarize(out)
     shutil.rmtree(tmp, ignore_errors=True)
     failed = bool(res["failed"] or res["errors"]) or rc not in (0, 5)
-    signal = any(hits.get(k) for k in ("gap", "stub", "undef", "undef_out"))
-    verdict = "pass" if not failed else ("abstain" if signal else "fail")
+    # abstain whenever the run reached what the reconstruction does not know, whatever the
+    # outcome: a run that swallowed a stub's ImportError can pass where the real one fails
+    signal = any(hits.get(k) for k in SIGNAL_MAIN)
+    verdict = "abstain" if signal else ("pass" if not failed else "fail")
     print(json.dumps({"verdict": verdict, "passed": len(res["passed"]), "failed": res["failed"][:20],
                       "errors": res["errors"][:20], "hits": hits, "hit_examples": examples}, indent=1))
     return {"pass": 0, "fail": 1, "abstain": 3}[verdict]

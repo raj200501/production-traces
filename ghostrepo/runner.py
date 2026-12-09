@@ -1,14 +1,16 @@
 """Real and reconstructed Python environments for grading candidate patches.
 
-One virtualenv per task holds the task's third-party dependencies; the project itself is
-uninstalled after its dependencies resolve, so every test run imports the repository code from
-the tree it runs in. The same interpreter then grades a patch in the real checkout and in any
-reconstruction of it, and the only thing that differs between the two runs is the repository
-content.
+One virtualenv per task holds the task's third-party dependencies. The project is installed
+editable so that its dependencies resolve, then the import hooks of that install are scrubbed
+(its metadata stays), so every test run imports the repository code from the tree it runs in and
+can never fall back to the real checkout. The same interpreter then grades a patch in the real
+checkout and in any reconstruction of it, and the only thing that differs between the two runs is
+the repository content. Runs outside the real checkout log any access to it as a ``leak`` hit.
 """
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -26,9 +28,43 @@ EXCLUDE_NEWER = os.environ.get("GHOST_EXCLUDE_NEWER", "2024-09-01T00:00:00Z")
 
 STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 
+# What a run in a reconstruction logs about reaching what the reconstruction does not know, in
+# tiers. Core: it executed a filled gap or imported a stub module. Main, the abstaining grader's
+# signal: core, or it looked up a name a partial module lacks, or a failing run looked up a name the
+# reconstruction defines nowhere, or it read a data file the reconstruction has only in part. Any:
+# also failed imports under a package the reconstruction has and reads of files it does not have,
+# which real repositories produce too (optional dependencies, probing for files).
+SIGNAL_CORE = ("gap", "stub")
+SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap")
+SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile")
+
 SITE_EXTRA = r'''
 import os as _os, sys as _sys
 _root = _os.environ.get("GHOST_ROOT")
+_forbid = _os.environ.get("GHOST_FORBID")
+if _forbid:
+    # a run in a reconstruction must never touch the real checkout: log every module loaded from it
+    # and every file opened under it
+    import atexit as _atexit0
+    _forbid_roots = tuple({_os.path.abspath(_forbid) + _os.sep, _os.path.realpath(_forbid) + _os.sep})
+    def _leak_open(ev, args):
+        if ev == "open" and args and isinstance(args[0], (str, bytes, _os.PathLike)):
+            try:
+                p = _os.path.abspath(_os.fsdecode(_os.fspath(args[0])))
+            except Exception:
+                return
+            if p.startswith(_forbid_roots):
+                _ghost_note("leak", "open:" + p)
+    _sys.addaudithook(_leak_open)
+    def _leak_modules():
+        for _n, _m in list(_sys.modules.items()):
+            _f = getattr(_m, "__file__", None)
+            try:
+                if _f and _os.path.realpath(_f).startswith(_forbid_roots):
+                    _ghost_note("leak", "module:" + _n)
+            except Exception:
+                pass
+    _atexit0.register(_leak_modules)
 _log = _os.environ.get("GHOST_OPEN_LOG")
 _trace = _os.environ.get("GHOST_TRACE_OUT")
 if _root:
@@ -139,6 +175,7 @@ _MISSING_RES = [
     ("mod", re.compile(r"AttributeError: module '([\w.]+)' has no attribute '(\w+)'")),
     ("type", re.compile(r"AttributeError: type object '(\w+)' has no attribute '(\w+)'")),
     ("obj", re.compile(r"AttributeError: '(\w+)' object has no attribute '(\w+)'")),
+    ("nomod", re.compile(r"No module named '([\w.]+)'")),
 ]
 _BUILTIN_TYPES = {"NoneType", "str", "int", "float", "bool", "bytes", "dict", "list", "tuple", "set",
                   "frozenset", "object", "type", "function", "method", "module", "generator"}
@@ -146,12 +183,15 @@ _BUILTIN_TYPES = {"NoneType", "str", "int", "float", "bool", "bytes", "dict", "l
 
 def missing_names(out: str, cap: int = 50) -> list[str]:
     """Names a failing run looked up and did not find, from the error messages in its output:
-    ``name:N``, ``mod:M:N`` (module M lacks N), ``type:T:N`` / ``obj:T:N`` (class T lacks N)."""
+    ``name:N``, ``mod:M:N`` (module M lacks N), ``type:T:N`` / ``obj:T:N`` (class T lacks N),
+    ``nomod:M`` (module M could not be imported)."""
     found: set[str] = set()
     for kind, rx in _MISSING_RES:
         for m in rx.findall(out):
             if kind == "name":
                 found.add(f"name:{m}")
+            elif kind == "nomod":
+                found.add(f"nomod:{m}")
             elif kind == "mod":
                 name, mod = (m[0], m[1]) if rx.pattern.startswith("ImportError") else (m[1], m[0])
                 found.add(f"mod:{mod}:{name}")
@@ -169,13 +209,20 @@ def unresolved(tree: str, names: list[str], local_tops: set[str]) -> list[str]:
     at the reconstruction (an unwitnessed definition, a star-import from a partial module), not
     necessarily at the patch. Module attributes count only for modules of the repository."""
     wanted: dict[str, str] = {}
+    out_mods = []
     for e in names:
         parts = e.split(":")
-        if parts[0] == "mod" and parts[1].split(".")[0] not in local_tops:
+        if parts[0] in ("mod", "nomod") and parts[1].split(".")[0] not in local_tops:
+            continue
+        if parts[0] == "nomod":  # a module of the repository that the reconstruction lacks
+            rel = parts[1].replace(".", os.sep)
+            if not any(os.path.exists(os.path.join(tree, base, rel + ext))
+                       for base in ("", "src") for ext in (".py", os.sep + "__init__.py", "")):
+                out_mods.append(e)
             continue
         wanted[e] = parts[-1]
     if not wanted:
-        return []
+        return out_mods
     texts = []
     for dp, dns, fns in os.walk(tree):
         dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
@@ -196,7 +243,7 @@ def unresolved(tree: str, names: list[str], local_tops: set[str]) -> list[str]:
                         rf"|\.{n}\s*=(?!=)")
         if not rx.search(blob):
             out.append(e)
-    return out
+    return out_mods + out
 
 
 class TaskEnv:
@@ -238,8 +285,10 @@ class TaskEnv:
     # -- dependencies -----------------------------------------------------------------------
     def _uv_install(self, args: list[str], timeout=900) -> tuple:
         cmd = [UV, "pip", "install", "-q", "--python", self.py, "--exclude-newer", EXCLUDE_NEWER, *args]
-        rc, out = sh(cmd, cwd=self.tree, timeout=timeout,
-                     env=dict(os.environ, UV_HTTP_TIMEOUT="120"))
+        # a checkout has no .git: give setuptools-scm style builds a version instead of failing
+        env = dict(os.environ, UV_HTTP_TIMEOUT="120")
+        env.setdefault("SETUPTOOLS_SCM_PRETEND_VERSION", "0.0.0")
+        rc, out = sh(cmd, cwd=self.tree, timeout=timeout, env=env)
         self.log.append(f"$ uv pip install {' '.join(args)}\n-> {rc}\n{out[-1500:]}")
         return rc, out
 
@@ -279,16 +328,83 @@ class TaskEnv:
                 break
         if not ok:
             return False
-        # uninstall the project itself: tests must import the code in the tree they run in
-        rc, out = sh([UV, "pip", "list", "--python", self.py, "--editable", "--format", "json"])
-        try:
-            names = [d["name"] for d in json.loads(out.strip().splitlines()[-1])] if rc == 0 else []
-        except (ValueError, IndexError):
-            names = []
-        if names:
-            sh([UV, "pip", "uninstall", "-q", "--python", self.py, *names])
-            self.log.append("uninstalled " + " ".join(names))
+        removed = self.scrub_editable()
+        if removed:
+            self.log.append("scrubbed editable hooks: " + " ".join(removed))
         return True
+
+    def scrub_editable(self) -> list[str]:
+        """Remove the import hooks of the project's editable install, keeping its metadata.
+
+        An editable install leaves a finder (or a path line in a .pth file) that resolves the
+        project's modules to the real checkout. In a reconstruction that lacks a module, Python
+        would fall back to it and silently load the real code. The directories those hooks pointed
+        at (relative to the checkout) are kept in ``import_roots`` and put on the path of every
+        run, in whatever tree it runs. Returns the hook files and lines removed."""
+        tree = os.path.realpath(self.tree)
+        roots: set[str] = set()
+        removed: list[str] = []
+
+        def under(path: str):
+            rp = os.path.realpath(path)
+            if rp == tree or rp.startswith(tree + os.sep):
+                return os.path.relpath(rp, tree)
+            return None
+
+        for sp in glob.glob(os.path.join(self.venv, "lib", "python*", "site-packages")):
+            for fn in sorted(os.listdir(sp)):
+                fp = os.path.join(sp, fn)
+                if fn.startswith("__editable__") and fn.endswith("_finder.py"):
+                    src = open(fp, encoding="utf-8", errors="replace").read()
+                    for m in re.finditer(r"""['"](/[^'"]+)['"]""", src):
+                        rel = under(m.group(1))
+                        if rel is not None:  # a mapped package or module: its parent goes on the path
+                            roots.add(os.path.dirname(rel) if rel != "." else ".")
+                    os.remove(fp)
+                    removed.append(fn)
+                elif fn.endswith(".pth"):
+                    lines = open(fp, encoding="utf-8", errors="replace").read().splitlines()
+                    keep = []
+                    for ln in lines:
+                        t = ln.strip()
+                        if t.startswith(("import ", "import\t")):
+                            mods = re.findall(r"import\s+([\w.]+)", t)
+                            bad = False
+                            for mname in mods:
+                                mp = os.path.join(sp, mname.split(".")[0] + ".py")
+                                if os.path.exists(mp) and tree in open(mp, errors="replace").read():
+                                    bad = True  # a hook module that points into the checkout
+                            if bad or "__editable__" in t:
+                                removed.append(fn + ":" + t[:80])
+                                continue
+                        elif t and not t.startswith("#"):
+                            rel = under(t if os.path.isabs(t) else os.path.join(sp, t))
+                            if rel is not None:
+                                roots.add(rel)
+                                removed.append(fn + ":" + t[:80])
+                                continue
+                        keep.append(ln)
+                    if len(keep) != len(lines):
+                        if any(x.strip() for x in keep):
+                            with open(fp, "w") as fh:
+                                fh.write("\n".join(keep) + "\n")
+                        else:
+                            os.remove(fp)
+        roots.discard(".")
+        roots.discard("")
+        roots |= set(self.import_roots)  # idempotent: a second scrub finds no hooks but keeps the roots
+        if os.path.isdir(self.venv):
+            with open(os.path.join(self.venv, "ghost_import_roots.json"), "w") as fh:
+                json.dump(sorted(roots), fh)
+        self._import_roots = sorted(roots)
+        return removed
+
+    @property
+    def import_roots(self) -> list[str]:
+        if getattr(self, "_import_roots", None) is None:
+            fp = os.path.join(self.venv, "ghost_import_roots.json")
+            self._import_roots = json.load(open(fp)) if os.path.exists(fp) else []
+        return self._import_roots
 
     def add_packages(self, dists: list[str]) -> bool:
         dists = [d for d in dists if d and d not in self.installed]
@@ -328,9 +444,14 @@ class TaskEnv:
                   trace_out: Optional[str] = None, open_log: Optional[str] = None) -> dict:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV", "COV_"))}
         paths = [self.site, tree] + ([os.path.join(tree, "src")] if os.path.isdir(os.path.join(tree, "src")) else [])
+        for r in self.import_roots:
+            if os.path.join(tree, r) not in paths:
+                paths.append(os.path.join(tree, r))
         env.update(PYTHONPATH=os.pathsep.join(paths), PYTHONDONTWRITEBYTECODE="1",
                    PYTHONHASHSEED="0", VIRTUAL_ENV=self.venv, GHOST_ROOT=tree,
                    PATH=os.path.join(self.venv, "bin") + os.pathsep + os.environ.get("PATH", ""))
+        if os.path.realpath(tree) != os.path.realpath(self.tree):
+            env["GHOST_FORBID"] = self.tree  # any use of the real checkout is logged as a leak
         if open_log:
             env["GHOST_OPEN_LOG"] = open_log
         if trace_out:

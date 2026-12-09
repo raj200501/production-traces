@@ -14,6 +14,10 @@ write a work package for an agent:
   pkg/<iid>/venv            the task's dependencies (project itself not installed)
 
 Usage: python scripts/llmfill_prepare.py TASKS_DIR DYN_OUT_DIR PKG_DIR [N_TASKS] [--only IID ...]
+       python scripts/llmfill_prepare.py TASKS_DIR - PKG_DIR [N_TASKS] --from-tasks [--exclude-manifest M ...]
+
+With --from-tasks the f0 trace of every task is drawn straight from its pickle with the same seeded
+draw the audit uses (dyn_run.pick_sources), so packages can be built before the audit finishes.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ import sys
 
 from common import META, REPOS
 
-from dyn_run import is_text_file, is_verifier, read_lines
+from dyn_run import is_text_file, is_verifier, pick_sources, read_lines
 from ghostrepo.runner import TaskEnv
 
 GAP = "#@GAP"
@@ -127,19 +131,32 @@ def main() -> None:
     ap.add_argument("n", nargs="?", type=int, default=20)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--max-gap-lines", type=int, default=2500)
+    ap.add_argument("--from-tasks", action="store_true")
+    ap.add_argument("--exclude-manifest", nargs="*", default=[])
     a = ap.parse_args()
     os.makedirs(a.pkg_dir, exist_ok=True)
     issues = dict(duckdb.connect().execute(
         f"select instance_id, problem_statement from read_parquet('{META}')").fetchall())
     # candidates: audited tasks whose real environment validated
     rows = []
-    for fn in sorted(os.listdir(a.dyn_out)):
+    excluded = set()
+    for m in a.exclude_manifest:
+        excluded |= {e["instance_id"] for e in json.load(open(m))}
+    for fn in (sorted(os.listdir(a.tasks_dir)) if a.from_tasks else []):
+        iid = fn[:-4]
+        if not fn.endswith(".pkl") or iid in excluded or (a.only and iid not in a.only):
+            continue
+        with open(os.path.join(a.tasks_dir, fn), "rb") as fh:
+            _, src = pick_sources(iid, pickle.load(fh)["trajs"])
+        if "f0" in src:
+            rows.append({"instance_id": iid, "sources": {"f0": {"traj": src["f0"]}}})
+    for fn in ([] if a.from_tasks else sorted(os.listdir(a.dyn_out))):
         if not fn.endswith(".json"):
             continue
         d = json.load(open(os.path.join(a.dyn_out, fn)))
         if d.get("stage") != "done" or "f0" not in d.get("sources", {}):
             continue
-        if a.only and d["instance_id"] not in a.only:
+        if (a.only and d["instance_id"] not in a.only) or d["instance_id"] in excluded:
             continue
         rows.append(d)
     plan = []
@@ -148,6 +165,7 @@ def main() -> None:
         with open(os.path.join(a.tasks_dir, iid + ".pkl"), "rb") as fh:
             t = pickle.load(fh)
         tr = t["trajs"][d["sources"]["f0"]["traj"]]
+        t = {"meta": t["meta"]}
         gap_lines = 0
         for p, lines in tr["lines"].items():
             if p.endswith(".py") and not is_verifier(p):
@@ -210,7 +228,9 @@ def main() -> None:
         test_files = sorted({x.split("::")[0] for x in meta["FAIL_TO_PASS"] + meta["PASS_TO_PASS"]
                              if os.path.exists(os.path.join(world, x.split("::")[0]))})
         src_dir = " world/src" if os.path.isdir(os.path.join(tree, "src")) else ""
-        run_cmd = (f"cd {world} && PYTHONPATH={world}{':' + world + '/src' if src_dir else ''} "
+        roots = ([world + "/src"] if src_dir else []) + [world + "/" + r for r in env.import_roots
+                                                          if world + "/" + r != world + "/src"]
+        run_cmd = (f"cd {world} && PYTHONPATH={':'.join([world] + roots)} "
                    f"{env.py} -m pytest -q -p no:cacheprovider {' '.join(test_files) or 'tests'}")
         p2p = [x for x in meta["PASS_TO_PASS"] if x.split("::")[0] in test_files]
         p2p_note = (f"In particular these {len(p2p)} tests should pass: " + ", ".join(f"`{x}`" for x in p2p[:40])

@@ -1,0 +1,84 @@
+"""Compare two audit runs of the same tasks regime by regime (e.g. before and after a harness fix).
+
+For every task finished in both runs and every regime in both, counts candidates whose verdict
+changed and the false rejects / false accepts under each run, plus gold/base verdict changes.
+
+Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from collections import defaultdict
+
+
+def load(d: str) -> dict[str, dict]:
+    out = {}
+    for fn in sorted(os.listdir(d)):
+        if fn.endswith(".json"):
+            t = json.load(open(os.path.join(d, fn)))
+            if t.get("stage") == "done":
+                out[t["instance_id"]] = t
+    return out
+
+
+def verdict(run: dict, req: list[str]) -> bool:
+    return all(run["status"].get(t) == "PASSED" for t in req)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("a")
+    ap.add_argument("b")
+    ap.add_argument("--json")
+    a = ap.parse_args()
+    A, B = load(a.a), load(a.b)
+    common = sorted(set(A) & set(B))
+    rows: dict[str, dict] = defaultdict(lambda: defaultdict(int))
+    for iid in common:
+        ta, tb = A[iid], B[iid]
+        if {c["hash"] for c in ta["candidates"]} != {c["hash"] for c in tb["candidates"]}:
+            rows["_"]["candidate_sets_differ"] += 1
+            continue
+        req_a = ta["REQ_F2P"] + ta["REQ_P2P"]
+        req_b = tb["REQ_F2P"] + tb["REQ_P2P"]
+        real = {c["hash"]: c["real"] for c in tb["candidates"]}
+        real_a = {c["hash"]: c["real"] for c in ta["candidates"]}
+        rows["_"]["tasks"] += 1
+        rows["_"]["real_verdict_changed"] += sum(real[h] != real_a[h] for h in real)
+        for name in sorted(set(ta["regimes"]) & set(tb["regimes"])):
+            ra, rb = ta["regimes"][name]["runs"], tb["regimes"][name]["runs"]
+            r = rows[name]
+            r["tasks"] += 1
+            for lab in ("gold", "base"):
+                if lab in ra and lab in rb:
+                    r[f"{lab}_changed"] += verdict(ra[lab], req_a) != verdict(rb[lab], req_b)
+            for h, is_real in real.items():
+                if h not in ra or h not in rb:
+                    continue
+                va, vb = verdict(ra[h], req_a), verdict(rb[h], req_b)
+                r["n"] += 1
+                r["changed"] += va != vb
+                r["P"] += is_real
+                r["FR_a"] += is_real and not va
+                r["FR_b"] += is_real and not vb
+                r["FA_a"] += (not is_real) and va
+                r["FA_b"] += (not is_real) and vb
+                r["leak_b"] += bool((rb[h].get("hits") or {}).get("leak"))
+    print(f"tasks compared: {rows['_']['tasks']}  (real verdicts changed: {rows['_']['real_verdict_changed']},"
+          f" candidate sets differ: {rows['_']['candidate_sets_differ']})")
+    print(f"{'regime':18s} {'tasks':>5s} {'cands':>5s} {'flip':>5s} {'FR a→b':>10s} {'FA a→b':>8s} {'gold±':>6s} {'base±':>6s} {'leak_b':>6s}")
+    for name, r in sorted(rows.items()):
+        if name == "_":
+            continue
+        print(f"{name:18s} {r['tasks']:5d} {r['n']:5d} {r['changed']:5d} {r['FR_a']:4d}→{r['FR_b']:<4d} "
+              f"{r['FA_a']:3d}→{r['FA_b']:<3d} {r['gold_changed']:6d} {r['base_changed']:6d} {r['leak_b']:6d}")
+    if a.json:
+        with open(a.json, "w") as fh:
+            json.dump({k: dict(v) for k, v in rows.items()}, fh, indent=1)
+
+
+if __name__ == "__main__":
+    main()

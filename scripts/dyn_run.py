@@ -129,6 +129,21 @@ def world_part(w: dict, keep) -> dict:
     }
 
 
+def pick_sources(iid: str, trajs: list[dict]) -> tuple[random.Random, dict]:
+    """The trajectories whose traces seed the trace regimes: up to two that failed (f0, f1) and one
+    that resolved the task (s0), drawn by a generator seeded with the instance id. Returns the
+    generator too, in the state the candidate draw continues from."""
+    rng = random.Random(iid)
+    failed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and not tr["target"]]
+    passed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and tr["target"]]
+    sources = {}
+    for k, i in enumerate(rng.sample(failed_tr, min(2, len(failed_tr)))):
+        sources[f"f{k}"] = i
+    for k, i in enumerate(rng.sample(passed_tr, min(1, len(passed_tr)))):
+        sources[f"s{k}"] = i
+    return rng, sources
+
+
 def run_task(args) -> str:
     task_file, out_dir, timeout_scale = args
     with open(task_file, "rb") as fh:
@@ -158,7 +173,7 @@ def run_task(args) -> str:
 def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0,
          out_dir: str = ".") -> None:
     iid = meta["instance_id"]
-    rng = random.Random(iid)
+    rng, sources = pick_sources(iid, trajs)
     repo_git = os.path.join(REPOS, meta["repo"].replace("/", "__") + ".git")
     env = TaskEnv(work, repo_git, meta["base_commit"])
     manifest = env.checkout()
@@ -268,13 +283,6 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         u["trajs"].append(i)
     for u in uniq.values():
         u["nebius"] = sum(u["targets"]) * 2 > len(u["targets"])
-    failed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and not tr["target"]]
-    passed_tr = [i for i, tr in enumerate(trajs) if tr["patch_hash"] and tr["target"]]
-    sources = {}
-    for k, i in enumerate(rng.sample(failed_tr, min(2, len(failed_tr)))):
-        sources[f"f{k}"] = i
-    for k, i in enumerate(rng.sample(passed_tr, min(1, len(passed_tr)))):
-        sources[f"s{k}"] = i
     chosen = {trajs[i]["patch_hash"] for i in sources.values()}
     pool_pass = [h for h, u in sorted(uniq.items()) if u["nebius"] and h not in chosen]
     pool_fail = [h for h, u in sorted(uniq.items()) if not u["nebius"] and h not in chosen]

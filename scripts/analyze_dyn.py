@@ -25,6 +25,9 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ghostrepo.runner import SIGNAL_ANY, SIGNAL_CORE, SIGNAL_MAIN  # noqa: E402
+
 REGIME_ORDER = [
     "control_full", "trace_f0", "trace_f1", "trace_s0", "trace_f0_files", "stitch_all", "stitch_files",
     "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_funcs", "fp_both_funcs",
@@ -70,6 +73,9 @@ def grade(task: dict, reg: dict) -> dict:
     c["req_tests"] = len(req)
     c["kept_disc"] = len([t for t in disc if t in ok_tests])
     c["n_disc"] = len(disc)
+    # runs that touched the real checkout (must be zero: the harness forbids it and logs it)
+    c["leak_runs"] = sum(1 for x in runs.values() if (x.get("hits") or {}).get("leak"))
+    c["n_runs"] = len(runs)
     own = {s["hash"]: k for k, s in task.get("sources", {}).items()}
     for cand in task["candidates"]:
         h = cand["hash"]
@@ -99,11 +105,12 @@ def grade(task: dict, reg: dict) -> dict:
         # absent from the reconstruction ("nomodule") is also logged, but real repositories
         # fail such imports too (optional dependencies), so it is reported separately.
         hits = runs[h].get("hits") or {}
-        sig_core = (hits.get("gap", 0) + hits.get("stub", 0)) > 0
-        # + names missing from partial modules (import hooks) or defined nowhere in the
-        # reconstruction although a failing run looked them up (from the run's error output)
-        sig = sig_core or hits.get("undef", 0) > 0 or hits.get("undef_out", 0) > 0
-        sig_any = sig or hits.get("nomodule", 0) > 0
+        # tiers defined in ghostrepo.runner: core (gap, stub); main, the grader's signal (+ names
+        # a partial module lacks, names defined nowhere that a failing run looked up, reads of
+        # data known only in part); any (+ failed imports under known packages, missing files)
+        sig_core = any(hits.get(k) for k in SIGNAL_CORE)
+        sig = any(hits.get(k) for k in SIGNAL_MAIN)
+        sig_any = any(hits.get(k) for k in SIGNAL_ANY)
         if not v_strict:
             kind = "FR" if real else "TR"
             c[f"rej_sigany_{kind}"] += int(sig_any)
@@ -187,6 +194,8 @@ def main() -> None:
         for key in ("gold_pass_strict", "base_fail_strict", "valid_strict", "valid_validated"):
             r[key] = sum(c[key] for _, _, c in per) / len(per)
         r["kept_test_frac"] = sum(c["kept_tests"] for _, _, c in per) / max(1, sum(c["req_tests"] for _, _, c in per))
+        r["leak_runs"] = sum(c["leak_runs"] for _, _, c in per)
+        r["n_runs"] = sum(c["n_runs"] for _, _, c in per)
         # strict policy, all tasks
         r["strict_FR"] = boot_ci([(c["strict_FN"], c["strict_P"]) for _, _, c in per])
         r["strict_FA"] = boot_ci([(c["strict_FP"], c["strict_N"]) for _, _, c in per])
