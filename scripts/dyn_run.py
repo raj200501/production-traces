@@ -35,7 +35,7 @@ from common import REPOS
 from ghostrepo.footprint import disclosed_lines, function_lines, layout_lines
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, line_origins, split_patch_ops, write_unknown_inits
 from ghostrepo.gitrepo import is_text_path, split_lines
-from ghostrepo.runner import TaskEnv, copytree, sh, unresolved
+from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
 
 WORK = os.environ.get("GHOST_WORK", "/tmp/claude-0/s/682167816027/scratchpad/dyn/work")
 TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
@@ -485,10 +485,11 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     for name, (world, whole_files) in regimes.items():
         dst, bstats = build(name, world, whole_files)
         reg = {"disclosure": disclosure(world["lines"], whole_files), "build": bstats, "runs": {}}
+        before = python_text(dst)
         for label, patch in [("base", ""), ("gold", meta["patch"])] + [(h, uniq[h]["patch"]) for h in cands]:
             r = run(dst, patch, "edits", timeout)
             hits = dict(r["hits"])
-            un = unresolved(run_dir, r["missing_names"], local_tops) if (
+            un = unresolved(run_dir, r["missing_names"], local_tops, before) if (
                 name != "control_full" and r["missing_names"]) else []
             if un:
                 hits["undef_out"] = len(un)

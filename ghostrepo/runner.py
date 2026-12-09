@@ -38,7 +38,7 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # also failed imports under a package the reconstruction has and reads of files it does not have,
 # which real repositories produce too (optional dependencies, probing for files).
 SIGNAL_CORE = ("gap", "stub")
-SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit")
+SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile")
 
 SITE_EXTRA = r'''
@@ -237,12 +237,31 @@ def missing_names(out: str, cap: int = 50) -> list[str]:
     return sorted(found)[:cap]
 
 
-def unresolved(tree: str, names: list[str], local_tops: set[str]) -> list[str]:
+def python_text(tree: str) -> str:
+    """All Python source under ``tree``, concatenated (for ``unresolved``'s ``before``)."""
+    texts = []
+    for dp, dns, fns in os.walk(tree):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
+        for fn in fns:
+            if fn.endswith(".py"):
+                try:
+                    with open(os.path.join(dp, fn), encoding="utf-8", errors="replace") as fh:
+                        texts.append(fh.read())
+                except OSError:
+                    pass
+    return "\n".join(texts)
+
+
+def unresolved(tree: str, names: list[str], local_tops: set[str], before: str = "") -> list[str]:
     """The missing names (see runner.missing_names) that no Python file in ``tree`` defines.
 
     In a reconstruction, a lookup that fails for a name the reconstruction defines nowhere points
     at the reconstruction (an unwitnessed definition, a star-import from a partial module), not
-    necessarily at the patch. Module attributes count only for modules of the repository."""
+    necessarily at the patch. Module attributes count only for modules of the repository.
+
+    ``before``: the Python source of the reconstruction before the patch was applied
+    (``python_text``). A name it defines was witnessed with its definition; if the patched tree
+    lacks it, the patch deleted it, and the real repository fails the same way."""
     wanted: dict[str, str] = {}
     out_mods = []
     for e in names:
@@ -258,17 +277,7 @@ def unresolved(tree: str, names: list[str], local_tops: set[str]) -> list[str]:
         wanted[e] = parts[-1]
     if not wanted:
         return out_mods
-    texts = []
-    for dp, dns, fns in os.walk(tree):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
-        for fn in fns:
-            if fn.endswith(".py"):
-                try:
-                    with open(os.path.join(dp, fn), encoding="utf-8", errors="replace") as fh:
-                        texts.append(fh.read())
-                except OSError:
-                    pass
-    blob = "\n".join(texts)
+    blob = python_text(tree) + "\n" + before
     out = []
     for e, n in wanted.items():
         n = re.escape(n)
@@ -526,6 +535,7 @@ class TaskEnv:
         st = parse_statuses(out, known)
         hits: dict[str, int] = {}
         examples: list[str] = []
+        distinct: dict[str, None] = {}  # every distinct record, in order (what a run would ask for)
         if os.path.exists(hit_log):
             with open(hit_log, errors="replace") as fh:
                 for ln in fh:
@@ -533,9 +543,12 @@ class TaskEnv:
                     hits[kind] = hits.get(kind, 0) + 1
                     if len(examples) < 5 and ln.strip() not in examples:
                         examples.append(ln.strip()[:200])
+                    if len(distinct) < 5000:
+                        distinct.setdefault(ln.strip(), None)
             os.remove(hit_log)
         return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:],
-                "hits": hits, "hit_examples": examples, "missing_names": missing_names(out)}
+                "hits": hits, "hit_examples": examples, "hit_lines": list(distinct),
+                "missing_names": missing_names(out)}
 
     @staticmethod
     def trace_lines(trace_out: str) -> dict[str, list[int]]:

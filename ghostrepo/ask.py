@@ -264,6 +264,9 @@ class Oracle:
                     hit = node.body[0].lineno  # the function itself
                 elif isinstance(node, ast.ClassDef) and node.name == name:
                     hit = node.lineno
+                elif isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                        (a.asname or a.name.split(".")[0]) == name for a in node.names):
+                    hit = node.lineno  # a re-export binds the name too
                 elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     for t in targets:
@@ -337,6 +340,18 @@ class Oracle:
                 f = f"{req[1]}/__init__.py"
                 if f in self.files:
                     module(f)
+        return out
+
+    def absent_names(self, requests: Iterable[tuple]) -> set[str]:
+        """Names asked about that the repository defines nowhere (a candidate patch that uses a
+        name that does not exist fails the same way in the real repository), and modules asked
+        about that the repository does not have, as ``mod:NAME``."""
+        out = set()
+        for r in requests:
+            if r[0] == "name" and not self.definitions(r[1], r[2]):
+                out.add(r[1])
+            elif r[0] == "module" and self.module_file(r[1]) is None:
+                out.add("mod:" + r[1])
         return out
 
     def absent_inits(self, requests: Iterable[tuple]) -> set[str]:

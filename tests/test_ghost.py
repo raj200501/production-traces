@@ -40,13 +40,20 @@ def test_closers():
     assert _closers("x = foo(1,\n  [2,\n") == "])"
 
 
-def test_gap_before_clause_header_stays_in_branch():
+def test_gap_before_clause_header_traps_both_branches():
+    """Two unwitnessed lines before a witnessed ``else`` may end the if-branch and hold a new
+    ``if y: ...`` that the else belongs to. Pairing the else with the witnessed ``if`` would send
+    ``f(False)`` down the else branch silently; a trap the else hangs on makes both paths loud."""
+    import pytest
     lines = {1: "def f(x):", 2: "    if x:", 3: "        a = 1", 6: "    else:", 7: "        a = 2", 8: "    return a"}
     src, kind = build_python_file(lines, 8)
     assert kind == "filled" and build_python_file.last_kept == len(lines)
-    out = src.split("\n")
-    assert out[3].startswith("        raise __GhostGap__")  # inside the if-branch, not at its level
-    ast.parse(src)
+    assert src.split("\n")[3] == "    if __ghost_gap__(4): pass"
+    ns = _exec_ghost(src)
+    for x in (True, False):
+        with pytest.raises(BaseException) as ei:
+            ns["f"](x)
+        assert type(ei.value).__name__ == "__GhostGap__"
 
 
 def test_unwitnessed_function_tail_raises():
@@ -103,7 +110,12 @@ def test_gap_before_deeper_line_recovers_missing_header():
     known, total = _known(src, [4])
     out, kind = build_python_file(known, total)
     assert kind == "filled" and build_python_file.last_kept == len(known)
-    assert "        if __ghost_gap__(4):" in out.split("\n")
+    # one hidden line under the loop, with witnessed lines below it and an ``else`` at its own
+    # level: it can only be a header there, so the trap sits in the loop body and the loop's
+    # other paths (an empty ``xs``) still reach the witnessed ``return``
+    assert "        while __ghost_gap__(4):" in out.split("\n")
+    ns = _exec_ghost(out)
+    assert ns["f"]([]) == 0
 
 
 def test_blank_line_after_gap_is_not_end_of_file():
@@ -345,7 +357,10 @@ def test_gap_inside_a_call_in_a_function_raises_instead_of_dropping_arguments():
     lines = {1: "def f():", 2: "    return g(", 3: "        1,", 6: "        3,", 7: "    )",
              8: "def g(*a):", 9: "    return a"}
     src, kind = build_python_file(lines, 9)
-    assert kind == "filled" and build_python_file.last_kept == len(lines)
+    # two unwitnessed lines may close the call and start a statement elsewhere (``2)`` then a
+    # dedented ``z = h(``): the call is closed in the gap and the rest of f is guarded, so the
+    # witnessed lines that continue the call are given up
+    assert kind == "filled" and build_python_file.last_kept == len(lines) - 2
     ns = _exec_ghost(src)
     assert ns["g"](1, 3) == (1, 3)
     with pytest.raises(BaseException) as ei:
@@ -363,21 +378,32 @@ def test_gaps_in_dicts_strings_and_mid_expression_stay_loud_and_parse():
         {1: "def f():", 2: '    q = """select', 4: '    from t"""', 5: "    return q"},
         {1: "def f():", 2: '    q = f"""select {1}', 4: '    from t"""', 5: "    return q"},
     ]
-    for lines in cases:
+    for i, lines in enumerate(cases):
         total = max(lines)
         src, kind = build_python_file(lines, total)
-        assert kind == "filled" and build_python_file.last_kept == len(lines), src
+        # one-line gaps that the next lines continue keep a stand-in in place; in the
+        # comprehension the only stand-in that parses sits in the element, evaluated once per
+        # item (never, for an empty iterable), while the hidden text may run regardless
+        # (``1] + [``): that statement joins the gap
+        kept = len(lines) - 2 if i == 3 else len(lines)
+        assert kind == "filled" and build_python_file.last_kept == kept, src
         ns = _exec_ghost(src)
         with pytest.raises(BaseException) as ei:
             ns["f"]()
         assert type(ei.value).__name__ == "__GhostGap__", src
 
 
-def test_docstring_gap_stays_blank_and_function_still_runs():
+def test_docstring_gap_guards_the_rest_of_the_function():
+    """Unwitnessed lines inside a docstring may end it and run code (``end.\"\"\"; x = setup()``,
+    then a new string the witnessed lines finish). A blank fill would make that code vanish
+    silently, so the string is closed in the gap and the rest of the function is guarded."""
+    import pytest
     lines = {1: "def f():", 2: '    """Doc', 4: '    """', 5: "    return 1"}
     src, kind = build_python_file(lines, 5)
-    assert kind == "filled" and "__ghost" not in src
-    assert _exec_ghost(src)["f"]() == 1
+    assert kind == "filled"
+    with pytest.raises(BaseException) as ei:
+        _exec_ghost(src)["f"]()
+    assert type(ei.value).__name__ == "__GhostGap__"
 
 
 def test_module_level_literal_gap_is_logged_at_import_not_silently_shortened(tmp_path):

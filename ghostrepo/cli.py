@@ -30,7 +30,7 @@ from typing import Optional
 
 from .footprint import disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
-from .runner import SIGNAL_MAIN, SITE_EXTRA, missing_names, unresolved
+from .runner import SIGNAL_MAIN, SITE_EXTRA, missing_names, python_text, unresolved
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -206,6 +206,7 @@ def cmd_grade(a: argparse.Namespace) -> int:
     tmp = tempfile.mkdtemp(prefix="ghost_grade_")
     tree = os.path.join(tmp, "tree")
     shutil.copytree(a.ghost_dir, tree, symlinks=True, ignore=shutil.ignore_patterns(".ghost_site"))
+    before = python_text(tree)
     if a.patch:
         with open(a.patch) as fh:
             apply_patch_edits(tree, fh.read())
@@ -220,7 +221,7 @@ def cmd_grade(a: argparse.Namespace) -> int:
             if len(examples) < 5:
                 examples.append(ln.strip()[:200])
     tops = {p.split(os.sep)[0].removesuffix(".py") for p in os.listdir(tree)}
-    un = unresolved(tree, missing_names(out), tops)
+    un = unresolved(tree, missing_names(out), tops, before)
     if un:
         hits["undef_out"] = len(un)
         examples += [f"undef_out {x}" for x in un[:3]]

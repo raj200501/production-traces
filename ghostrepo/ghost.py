@@ -72,59 +72,95 @@ def _memo(key, fn):
 def _context_ex(prefix: str) -> tuple[int, bool, list[tuple[int, str]], int]:
     """``_context`` plus the line where the logical line still open at the end of ``prefix``
     starts (the line after the last complete statement when none is open)."""
-    d, s, st, sl = _memo(("ctx", len(prefix), hash(prefix)), lambda: _context_scan(prefix))
+    d, s, st, sl, _ = _memo(("ctx", len(prefix), hash(prefix)), lambda: _context_scan(prefix))
     return d, s, list(st), sl
 
 
-def _context_scan(prefix: str) -> tuple[int, bool, list[tuple[int, str]], int]:
+_OPENER_KW = {"if", "for", "while", "try", "with", "def", "class", "async", "match"}
+
+
+def _context_scan(prefix: str) -> tuple:
+    """Block structure at the end of ``prefix``. Kinds: module, def, class, loop (a for/while
+    body), try (a try body), except, tryelse (the else body of a try), finally, other. Also,
+    after the four usual values, facts about the last complete logical line: its first two
+    tokens, whether it ends with a colon (a header waiting for its body), its width, and the
+    kind a body opened after it would have."""
     depth = 0
     stack: list[tuple[int, str]] = [(0, "module")]
+    stmt_at: dict[int, Optional[str]] = {}  # width -> the compound statement last started there
     pending_kind = "other"
-    line_start = True
     n_lines = prefix.count("\n")
     after_nl, stmt_line = 1, None
+    first = second = lastsig = None
+    cur_w = 0
+    info = {"last_first": None, "last_second": None, "last_colon": False, "last_width": None,
+            "pending": "other"}
+
+    def kind_of(f, sec, w):
+        if f == "def" or (f == "async" and sec == "def"):
+            return "def"
+        if f == "class":
+            return "class"
+        if f in ("for", "while") or (f == "async" and sec == "for"):
+            return "loop"
+        if f in ("try", "except", "finally"):
+            return f
+        if f == "else":
+            return "tryelse" if stmt_at.get(w) == "try" else "other"
+        return "other"
+
+    def close_line():
+        nonlocal first, second, lastsig
+        if first is None:
+            return
+        if first in _OPENER_KW:
+            stmt_at[cur_w] = "for" if (first == "async" and second == "for") else first
+        elif first not in ("elif", "else", "except", "finally", "case", "@"):
+            stmt_at[cur_w] = None
+        info.update(last_first=first, last_second=second, last_colon=lastsig == ":", last_width=cur_w,
+                    pending=kind_of(first, second, cur_w))
+        first = second = lastsig = None
+
     try:
         for tok in tokenize.generate_tokens(io.StringIO(prefix).readline):
-            if tok.type == tokenize.OP:
+            tt = tok.type
+            if tt == tokenize.OP:
                 if tok.string in "([{":
                     depth += 1
                 elif tok.string in ")]}":
                     depth = max(0, depth - 1)
-            if tok.type in (tokenize.NEWLINE,):
-                line_start = True
+            if tt == tokenize.NEWLINE:
+                close_line()
                 after_nl, stmt_line = tok.start[0] + 1, None
                 continue
-            if stmt_line is None and tok.type not in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT,
-                                                      tokenize.DEDENT, tokenize.ENDMARKER):
-                stmt_line = tok.start[0]
-            if tok.type == tokenize.INDENT:
-                stack.append((len(tok.string.expandtabs(8)), pending_kind))
+            if tt == tokenize.INDENT:
+                stack.append((len(tok.string.expandtabs(8)), info["pending"]))
                 continue
-            if tok.type == tokenize.DEDENT:
+            if tt == tokenize.DEDENT:
                 if tok.start[0] > n_lines:  # end-of-input dedents: the block is still open
                     continue
                 if len(stack) > 1:
                     stack.pop()
                 continue
-            if line_start and tok.type == tokenize.NAME:
-                if tok.string in ("def", "async"):
-                    pending_kind = "def"
-                elif tok.string == "class":
-                    pending_kind = "class"
-                elif tok.string == "try":
-                    pending_kind = "try"
-                else:
-                    pending_kind = "other"
-                line_start = False
-            elif tok.type not in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT):
-                if line_start and tok.type == tokenize.OP and tok.string == "@":
-                    pending_kind = "other"
-                line_start = False
+            if tt in (tokenize.NL, tokenize.COMMENT, tokenize.ENDMARKER):
+                continue
+            if stmt_line is None:
+                stmt_line = tok.start[0]
+            if first is None:
+                first = tok.string
+                cur_w = len(tok.line[:tok.start[1]].expandtabs(8))
+            elif second is None:
+                second = tok.string
+            lastsig = tok.string
     except tokenize.TokenError as ex:
-        return depth, _unterminated_string(ex), stack, stmt_line or after_nl
+        return depth, _unterminated_string(ex), stack, stmt_line or after_nl, info
     except (IndentationError, SyntaxError):
-        return depth, False, stack, stmt_line or after_nl
-    return depth, False, stack, stmt_line or after_nl
+        return depth, False, stack, stmt_line or after_nl, info
+    return depth, False, stack, stmt_line or after_nl, info
+
+
+def _context_info(prefix: str) -> dict:
+    return dict(_memo(("ctx", len(prefix), hash(prefix)), lambda: _context_scan(prefix))[4])
 
 
 _COMPOUND = {"def", "class", "if", "elif", "while", "for", "with", "async", "except"}
@@ -230,112 +266,280 @@ def _clause_kw(line: Optional[str]) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def _logical_last(lines: list[str]) -> Optional[str]:
-    for ln in reversed(lines):
-        st = ln.strip()
-        if st and not st.startswith("#"):
-            return ln
+def _context_full(prefix: str) -> tuple:
+    """(depth, in_str, stack, statement line, facts about the last logical line) at the end of
+    ``prefix``; see ``_context_scan``."""
+    d, s, st, sl, info = _memo(("ctx", len(prefix), hash(prefix)), lambda: _context_scan(prefix))
+    return d, s, list(st), sl, dict(info)
+
+
+def _run_lines(run: list[str], stop: int) -> Optional[list[tuple[int, int, Optional[str], bool]]]:
+    """The logical lines of a run of witnessed lines: [(index in the run, width, clause keyword,
+    whether it ends with a colon, opening a block)], up to and including the first one at width
+    <= ``stop``. None when the run does not begin at a statement boundary (it closes a bracket
+    that it never opened)."""
+    out: list = []
+    depth, quote, cont, stopping = 0, None, False, False
+    last_sig = None
+    for i, line in enumerate(run):
+        if quote is None and depth == 0 and not cont:
+            st = line.strip()
+            if st and not st.startswith("#"):
+                if out:
+                    out[-1] = out[-1][:3] + (last_sig == ":",)
+                if stopping:
+                    return out
+                w = _width(line)
+                out.append((i, w, _clause_kw(line), False))
+                stopping = w <= stop
+        cont = False
+        j, n = 0, len(line)
+        while j < n:
+            ch = line[j]
+            if quote is not None:
+                if ch == "\\":
+                    j += 2
+                    continue
+                if line.startswith(quote, j):
+                    j += len(quote)
+                    quote = None
+                    continue
+                j += 1
+                continue
+            if ch == "#":
+                break
+            if ch in "'\"":
+                quote = line[j:j + 3] if line[j:j + 3] in ('"""', "\'\'\'") else ch
+                j += len(quote)
+                last_sig = "str"
+                continue
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if depth < 0:
+                    return None
+            elif ch == "\\" and not line[j + 1:].strip():
+                cont = True
+            if not ch.isspace() and not (ch == "\\" and cont):
+                last_sig = ch
+            j += 1
+        if quote is not None and len(quote) == 1 and not line.rstrip().endswith("\\"):
+            quote = None  # a one-quote string cannot span lines
+    if out:
+        out[-1] = out[-1][:3] + (last_sig == ":" and quote is None and depth == 0,)
+    return out
+
+
+def _indent_ok(stack: list[int], header: bool, region: list) -> bool:
+    """Whether the witnessed logical lines ``region`` can follow, indentation-wise, a line that
+    leaves the open block widths ``stack`` (and opens a block, if ``header``)."""
+    st = list(stack)
+    opens = header
+    for x in region:
+        w = x[1]
+        if opens:
+            if w <= st[-1]:
+                return False
+            st.append(w)
+        else:
+            while st and st[-1] > w:
+                st.pop()
+            if not st or st[-1] != w:
+                return False
+        opens = x[3]
+    return True
+
+
+def _one_line_floor(levels: list[list], region: list, hw: int, need: bool) -> Optional[int]:
+    """For a gap of exactly one line: the shallowest width it can sit at, given that the witnessed
+    lines on both sides are valid Python. Below that width the gap holds nothing, so blocks there
+    keep their witnessed shape. None when no width fits."""
+    opened = [lv[0] for lv in levels if not lv[2]]
+    if need:
+        # the line is the first statement of a body: deeper than its header
+        cands = sorted({x[1] for x in region if x[1] > hw} | {hw + _unit()})
+        stacks = [(w, opened + [w]) for w in cands]
+    else:
+        stacks = [(w, [o for o in opened if o <= w]) for w in opened]
+    for w, st in stacks:
+        if _indent_ok(st, False, region) or _indent_ok(st, True, region):
+            return w
     return None
 
 
-def _levels_ahead(base: int, target: int, ahead: list[str]) -> list[tuple[int, str]]:
-    """Block levels strictly between ``base`` and ``target`` that the witnessed lines after a gap
-    use before returning to ``base`` or shallower: [(width, opener)], shallowest first.
+def _trap(w: int, clause: Optional[str], k: int, module: bool = False) -> str:
+    """A statement at width ``w`` that raises when reached (logs, outside functions) and that the
+    witnessed clause ``clause`` can continue."""
+    if clause in ("else", "elif"):
+        g = DATAGAP_NAME if module else PRELUDE_NAME
+        return f"{_ind(w)}if {g}({k}): pass"
+    if clause in ("except", "finally"):
+        return f"{_ind(w)}try: pass" if module else f"{_ind(w)}try: raise {GAP_EXC}({k})"
+    return f"{_ind(w)}raise {GAP_EXC}({k})"
 
-    After ``for el in xs:`` a gap followed by a line 8 columns deeper and then by an ``else:``
-    4 columns deeper means the gap held an ``if`` header at that middle level. Without it the
-    witnessed lines cannot be placed and repair would throw them away."""
-    found: dict[int, str] = {}
-    text = ""
-    for ln in ahead:
-        depth, in_str, _ = _context(text) if text else (0, False, [])
-        text += ln + "\n"
-        st = ln.strip()
-        if in_str or depth > 0 or not st or st.startswith("#"):
-            continue
-        w = _width(ln)
-        if w <= base:
+
+def _chain(region: list, base: int, k: int,
+           module: bool = False) -> list[str]:
+    """Headers at width ``base`` and below that the witnessed logical lines ``region`` (the first
+    one deeper than ``base``) can sit in. Inside a function the first header raises when reached,
+    so nothing in the region runs unless a raise ran first. Outside functions nothing may raise
+    at import: the witnessed lines go into a function that is never called, unless a clause that
+    follows them shows which header the gap held (``try`` before except/finally)."""
+    r, clause = region[0][1], region[0][2]
+    later: list = []
+    for x in region[1:]:
+        later.append(x)
+        if x[1] <= base:
             break
-        if w < target and w not in found:
-            kw = _clause_kw(ln)
-            found[w] = "try:" if kw in ("except", "finally") else None
-    return [(w, found[w]) for w in sorted(found)]
-
-
-def _first_shallower(ahead: list[str], target: int) -> tuple[Optional[int], Optional[str]]:
-    """Width and clause keyword of the first witnessed statement after a gap that is shallower
-    than ``target`` (the width of the gap's next statement)."""
-    text = ""
-    for ln in ahead:
-        depth, in_str, _ = _context(text) if text else (0, False, [])
-        text += ln + "\n"
-        st = ln.strip()
-        if in_str or depth > 0 or not st or st.startswith("#"):
-            continue
-        w = _width(ln)
-        if w < target:
-            return w, _clause_kw(ln)
-    return None, None
-
-
-def _openers(levels: list[tuple[int, str]], lineno: int) -> list[str]:
-    return [_ind(w) + (op or f"if {PRELUDE_NAME}({lineno}):") for w, op in levels]
-
-
-_TERMINAL_RE = re.compile(r"(return|raise|continue|break)\b")
-
-
-def _exit_lines(stack: list[tuple[int, str]], w: int, last: Optional[str], lineno: int,
-                n: int) -> Optional[list[str]]:
-    """Lines for a gap that leaves every open block deeper than width ``w``: a raise at the levels
-    of a function the gap may continue, and the clauses that close open ``try`` blocks. None if
-    the closing clauses alone do not fit in ``n`` lines.
-
-    The unwitnessed lines after a nested block may continue that block or any block around it. A
-    raise at the deepest level alone is skipped by every path that bypasses the nested block (an
-    ``if`` not taken, an empty loop) or leaves it (``return``), and the function then falls off
-    its end and returns None without a trace. The shallowest function level catches all of those
-    paths, so it always gets a raise; deeper levels get one too while lines remain, deepest
-    first. A level whose last statement is a return/raise/continue/break runs nothing after it."""
-    blocks = [(i, wi, ki) for i, (wi, ki) in enumerate(stack) if i > 0 and wi > w]
-    if not blocks:
-        return []
-    cur = stack[-1][0]
-    dead = last is not None and _width(last) == cur and _TERMINAL_RE.match(last.strip()) is not None
-    live = [wi for i, wi, _ in blocks
-            if any(k == "def" and wd <= wi for wd, k in stack[1:i + 1]) and not (wi == cur and dead)]
-    budget = n - 2 * sum(1 for _, _, ki in blocks if ki == "try")
-    if budget < 0:
-        return None
-    chosen: set[int] = set()
-    if live and budget > 0:
-        chosen.add(min(live))
-        for wi in sorted(live, reverse=True):
-            if len(chosen) >= budget:
-                break
-            chosen.add(wi)
+    chain = [base] + sorted({x[1] for x in later if base < x[1] < r})
     out: list[str] = []
-    for i, wi, ki in reversed(blocks):  # deepest first
-        if wi in chosen:
-            out.append(f"{_ind(wi)}raise {GAP_EXC}({lineno + len(out)})")
-        if ki == "try":
-            out.append(f"{_ind(stack[i - 1][0])}finally:")
-            out.append(f"{_ind(wi)}pass")
+    for c in chain:
+        sib = next((x for x in later if x[1] <= c), None)
+        kw = sib[2] if (sib is not None and sib[1] == c) else None
+        if kw in ("except", "finally"):
+            out.append(f"{_ind(c)}try:")
+        elif kw in ("else", "elif") or not module:
+            g = DATAGAP_NAME if module else PRELUDE_NAME
+            op = "if" if (kw == "elif" or module) else "while"
+            out.append(f"{_ind(c)}{op} {g}({k + len(out)}):")
+        else:
+            out.append(f"{_ind(c)}def __ghost_fn_{k + len(out)}__():")
+    if clause:
+        out.append(_trap(r, clause, k + len(out), module))
+    elif out[-1].endswith("try:"):
+        out.append(f"{_ind(r)}pass" if module else f"{_ind(r)}raise {GAP_EXC}({k + len(out)})")
     return out
 
 
-def _try_closers(stack: list[tuple[int, str]], w: int) -> list[str]:
-    """``finally`` clauses for every open ``try`` block deeper than width ``w`` (innermost first):
-    a gap that leaves such a block must have held its except/finally clause."""
-    out = []
-    for i in range(len(stack) - 1, 0, -1):
-        wi, ki = stack[i]
-        if wi <= w:
-            break
-        if ki == "try":
-            out.append(f"{_ind(stack[i - 1][0])}finally:")
-            out.append(f"{_ind(wi)}pass")
+def _module_close(levels: list[list], run: list[str], first: Optional[tuple], k: int) -> list[str]:
+    """Close the module- and class-level blocks that the next witnessed statement ``first``
+    leaves (all of them at the end of the file). Nothing here may raise at import; a ``try`` that
+    the gap ends gets a handler that logs whatever it would have caught (the unwitnessed lines
+    may hold the real handler) and lets it propagate."""
+    out: list[str] = []
+    r = first[1] if first is not None else -1
+    clause = first[2] if first is not None else None
+    i = len(levels) - 1
+    while i > 0 and levels[i][0] > r:
+        w, kd, need = levels[i]
+        pw = levels[i - 1][0]
+        if need:
+            out.append(f"{_ind(w)}pass")
+        if kd == "try" and not (pw == r and clause in ("except", "finally")):
+            out.append(f"{_ind(pw)}except BaseException: __ghost_reraise__({k + len(out)})")
+        i -= 1
+    if first is not None and r > levels[i][0]:
+        # deeper than every open block: the gap held their header
+        sub = _run_lines(run[first[0]:], levels[i][0]) or [first]
+        sub = [(x[0] + first[0],) + tuple(x[1:]) for x in sub]
+        out += _chain(sub, levels[i][0], k + len(out), module=True)
     return out
+
+
+def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
+               unlimited: bool = False) -> Optional[list[str]]:
+    """Fill ``n`` unwitnessed lines that begin at a statement boundary, before the witnessed lines
+    ``run`` (up to the next gap; empty at the end of the file). None when the lines needed do not
+    fit in ``n`` (unless ``unlimited``): the caller then widens the gap over the next witnessed line.
+
+    Inside a function the fill is sound by construction. The unwitnessed lines may close any of
+    the open blocks and open new ones, down to the body of the outermost function, so every
+    witnessed line after the gap in that function may sit in a block it does not seem to sit in.
+    Hence every path out of the code before the gap passes a raise, and every way into the code
+    after it does too: inside the outermost function every open block is closed with a raise
+    where falling through it would skip unwitnessed code (loop, function and finally bodies, and
+    bodies not begun), every open ``try`` gets a ``finally`` that logs each exit (the gap may hold
+    its handlers), and the witnessed lines after the gap sit behind a trap at the function's body
+    level.
+
+    Outside functions nothing may raise at import. The fill there rests on an assumption (A1):
+    the unwitnessed lines at module and class level hold whole statements that bind names the
+    witnessed code does not bind, and do nothing else. Lookups of names that are not there are
+    logged by the partial-module hooks."""
+    prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
+    _, _, stack, _, info = _context_full(prefix)
+    fill: list[str] = []
+    if info["last_first"] == "@" and not info["last_colon"]:
+        # a decorator waiting for its def or class: give it a function that raises when called
+        fill.append(f"{_ind(info['last_width'])}def __ghost_fn_{lineno}__(*a, **k): raise {GAP_EXC}({lineno})")
+    levels = [[w, kd, False] for w, kd in stack]
+    hw = info["last_width"] or 0
+    if info["last_colon"]:
+        levels.append([None, info["pending"], True])  # a header whose body is in the gap
+    i_def = next((i for i, lv in enumerate(levels) if lv[1] == "def"), None)
+    if i_def is not None:
+        h = levels[i_def - 1][0]
+        rl = _run_lines(run, h)
+        if rl is None:
+            return None
+        region = [x for x in rl if x[1] > h]
+        need = bool(info["last_colon"])
+        floor = None
+        if n == 1 and not unlimited and not (_quote_odd(run, '"""') or _quote_odd(run, "\'\'\'")):
+            floor = _one_line_floor(levels, region, hw, need)
+        if levels[i_def][0] is None:  # the outermost function's header ends the prefix
+            levels[i_def][0] = floor if floor is not None else (
+                min(x[1] for x in region) if region else hw + _unit())
+        if levels[-1][0] is None:
+            levels[-1][0] = floor if floor is not None else hw + _unit()
+        b0 = levels[i_def][0]
+        if region and region[0][1] < b0:
+            return None  # shallower than the body it would belong to: not this function's
+        # the guard's level: the function's body, or deeper when the gap is one line that cannot
+        # reach further out (nothing hidden can then sit between that level and the body)
+        g_i = i_def
+        if floor is not None and floor > b0:
+            g_i = max(i for i, lv in enumerate(levels) if lv[0] <= floor)
+        g = levels[g_i][0]
+        for idx in range(len(levels) - 1, g_i, -1):
+            w, kd, nd = levels[idx]
+            if nd or kd in ("loop", "def", "finally"):
+                fill.append(f"{_ind(w)}raise {GAP_EXC}({lineno + len(fill)})")
+            if kd in ("try", "except", "tryelse"):
+                fill.append(f"{_ind(levels[idx - 1][0])}finally: __ghost_tryexit__({lineno + len(fill)})")
+        if g_i > i_def:
+            first = region[0] if region else None
+            if first is not None and first[1] > g:
+                fill += _chain(region, g, lineno + len(fill))
+            elif first is not None and first[1] == g:
+                fill.append(_trap(g, first[2], lineno + len(fill)))
+            else:
+                fill.append(f"{_ind(g)}raise {GAP_EXC}({lineno + len(fill)})")
+            if len(fill) > n:
+                return None
+            return fill + [""] * (n - len(fill))
+        if region and region[0][1] > b0:
+            fill += _chain(region, b0, lineno + len(fill))
+        elif region:
+            fill.append(_trap(b0, region[0][2], lineno + len(fill)))
+        else:
+            fill.append(f"{_ind(b0)}raise {GAP_EXC}({lineno + len(fill)})")
+            fill += _module_close(levels[:i_def], run, rl[0] if rl else None, lineno + len(fill))
+    else:
+        rl = _run_lines(run, 10 ** 9)
+        if rl is None:
+            return None
+        if levels[-1][0] is None:
+            r0 = rl[0][1] if rl else None
+            levels[-1][0] = r0 if (r0 is not None and r0 > hw) else hw + _unit()
+        fill += _module_close(levels, run, rl[0] if rl else None, lineno + len(fill))
+    if len(fill) > n and not unlimited:
+        return None
+    return fill + [""] * max(0, n - len(fill))
+
+
+def _quote_odd(run: list[str], q: str) -> bool:
+    return "\n".join(run).count(q) % 2 == 1
+
+
+class _Rewind(Exception):
+    """A gap inside a statement that no stand-in can fill soundly: the statement joins the gap,
+    from the line where it starts."""
+
+    def __init__(self, line: int):
+        super().__init__(line)
+        self.line = line
 
 
 _FSTRING_END = getattr(tokenize, "FSTRING_END", None)
@@ -473,8 +677,59 @@ def _compressed_head(prefix: str, st: dict) -> Optional[str]:
 
 
 def _stmt_parses(head: str, fill: str, ahead: list[str], kw: Optional[str]) -> bool:
-    """Whether the statement ``head`` + ``fill`` + the witnessed lines that follow parses, up to
-    where it ends (closed past the last witnessed line when it does not end there)."""
+    return _stmt_tree(head, fill, ahead, kw) is not None
+
+
+_LAZY_FIELDS = ((ast.IfExp, ("body", "orelse")), (ast.Lambda, ("body",)), (ast.Assert, ("msg",)),
+                (ast.AnnAssign, ("annotation",)), (ast.arg, ("annotation",)),
+                (ast.FunctionDef, ("body", "returns")), (ast.AsyncFunctionDef, ("body", "returns")))
+
+
+def _eager(tree: ast.AST, lineno: int) -> bool:
+    """Whether the stand-in for the gap at ``lineno`` is evaluated whenever the statement that
+    holds it is: not a later operand of ``and``/``or`` or of a chained comparison, not a branch of
+    a conditional expression, not inside a lambda, a comprehension (past its first iterable), an
+    assert message, an annotation or a function body. Elsewhere the unwitnessed text could run
+    while the stand-in does not."""
+    parents: dict = {}
+    target = None
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in (PRELUDE_NAME, DATAGAP_NAME) and len(node.args) == 1
+                and isinstance(node.args[0], ast.Constant) and node.args[0].value == lineno):
+            target = node
+    if target is None:
+        return False
+    child = target
+    while child in parents:
+        par = parents[child]
+        if isinstance(par, ast.BoolOp) and child is not par.values[0]:
+            return False
+        if isinstance(par, ast.Compare) and any(c is child for c in par.comparators[1:]):
+            return False
+        if isinstance(par, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            if child is not par.generators[0]:
+                return False
+        if isinstance(par, ast.comprehension) and child is not par.iter:
+            return False
+        for typ, fields in _LAZY_FIELDS:
+            if isinstance(par, typ):
+                for f in fields:
+                    v = getattr(par, f, None)
+                    if v is child or (isinstance(v, list) and any(x is child for x in v)):
+                        return False
+        if type(par).__name__ == "match_case" and child is getattr(par, "guard", None):
+            return False
+        child = par
+    return True
+
+
+def _stmt_tree(head: str, fill: str, ahead: list[str], kw: Optional[str]) -> Optional[ast.Module]:
+    """The statement ``head`` + ``fill`` + the witnessed lines that follow, parsed up to where it
+    ends (closed past the last witnessed line when it does not end there); None if it does not
+    parse."""
     text = head + fill + "\n" + "".join(a + "\n" for a in ahead)
     end_line, colon, last = None, False, None
     try:
@@ -487,7 +742,7 @@ def _stmt_parses(head: str, fill: str, ahead: list[str], kw: Optional[str]) -> b
     except tokenize.TokenError:
         pass
     except (IndentationError, SyntaxError):
-        return False
+        return None
     if end_line is None:
         stmt = text + _closers(text)
     else:
@@ -499,10 +754,9 @@ def _stmt_parses(head: str, fill: str, ahead: list[str], kw: Optional[str]) -> b
     elif kw in ("except", "finally"):
         stmt = "try:\n    pass\n" + stmt
     try:
-        ast.parse(stmt)
-        return True
+        return ast.parse(stmt)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return False
+        return None
 
 
 def _loud_candidates(st: dict, g: str, lineno: int) -> list[str]:
@@ -520,7 +774,9 @@ def _loud_candidates(st: dict, g: str, lineno: int) -> list[str]:
     o = st["opens"][-1]
     last = st["last"]
     if o["kind"] == "import" or (last is not None and last[1] == "."):
-        return []  # a name it hid is undefined where used, and undefined names are logged
+        # a name it hid is undefined where used: logged, because the module is marked partial
+        _FILL_FLAGS["module_gap"] = True
+        return []
     if o["kind"] == "def":
         p = f"__ghost_p{lineno}__={g}"
         return [f"{p},", f", {p},", p]
@@ -562,159 +818,74 @@ def _loud_choice(prefix: str, n: int, lineno: int, func: bool, ahead: Optional[l
             if st["str"] is not None:
                 c = f"{st['str']['quote']} + {g}"
             c = c + _closers(head + c + "\n")
-            if _stmt_parses(head, c, [], st["kw"]):
+            tree = _stmt_tree(head, c, [], st["kw"])
+            if tree is not None and _eager(tree, lineno):
                 return [c], not func
-        elif _stmt_parses(head, c, ahead or [], st["kw"]):
-            return [c] + [""] * (n - 1), not func
+        else:
+            tree = _stmt_tree(head, c, ahead or [], st["kw"])
+            if tree is not None and _eager(tree, lineno):
+                return [c] + [""] * (n - 1), not func
     return None, not func
 
 
 def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int,
-              ahead: Optional[list[str]] = None, eof: bool = False) -> list[str]:
+              ahead: Optional[list[str]] = None, eof: bool = False, run: Optional[list[str]] = None,
+              unlimited: bool = False) -> Optional[list[str]]:
     """Fill ``n`` unwitnessed lines after ``prev_lines`` and before ``next_line`` (``ahead``: the
-    witnessed lines that follow the gap, ``next_line`` first; ``eof``: nothing but blank lines and
-    comments follows them)."""
-    if n <= 0:
+    first witnessed lines after the gap, ``next_line`` first; ``run``: all of them, up to the next
+    gap). None when the gap must widen over the next witnessed line (see ``_stmt_fill``); raises
+    ``_Rewind`` when it must widen back to the start of the statement it begins in."""
+    if n <= 0 and not unlimited:
         return []
+    run = run if run is not None else list(ahead or ([next_line] if next_line is not None else []))
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
-    depth, in_str, stack, sline = _context_ex(prefix)
-    if in_str or depth > 0:
-        func = any(k == "def" for _, k in stack)
-        if next_line is None or (in_str and depth == 0 and _CODE_RE.match(next_line)):
-            # a gap that starts inside a string or brackets and is followed by the end of the file
-            # or by what is plainly a statement: close them first (after a loud stand-in for the
-            # rest of the literal), then fill the rest
-            loud = _loud_inside(prefix, 1, lineno, func, None, close=True, start_line=sline)
-            first = loud[0] if loud else _closers(prefix)
-            if first:
-                rest = prev_lines + [first]
-                d2, s2, _ = _context("\n".join(rest) + "\n")
-                if not s2 and d2 == 0:
-                    return [first] + _gap_fill(rest, next_line, n - 1, lineno + 1, ahead, eof)
-        # inside a literal or a call, blank lines would silently drop elements or arguments: the
-        # first line becomes an element that raises (in a function) or logs (at import) instead
-        return _loud_inside(prefix, n, lineno, func, ahead, start_line=sline) or [""] * n
-    last = _logical_last(prev_lines)
-    # the next witnessed *statement* decides the structure; blank lines and comments do not
-    cand = ahead if ahead is not None else ([next_line] if next_line is not None else [])
-    sig = next((ln for ln in cand if ln.strip() and not ln.lstrip().startswith("#")), None)
-    target = _width(sig) if sig is not None else None
-    at_eof = next_line is None or (sig is None and eof)
-    if at_eof:
-        _FILL_FLAGS["module_gap"] = True  # an unknown tail may hold top-level definitions
-    widths = [w for w, _ in stack]
-    in_func = any(k == "def" for _, k in stack)
-
-    def body(width: int, kind_in_func: bool, k0: int, count: int, need_stmt: bool) -> list[str]:
-        sp = _ind(width)
-        if not kind_in_func and count and not any(k in ("def", "class") for wd, k in stack[1:] if wd <= width):
-            _FILL_FLAGS["module_gap"] = True  # unknown module-scope statements: names may be missing
-        if kind_in_func:
-            return [f"{sp}raise {GAP_EXC}({lineno + k0 + k})" for k in range(count)]
-        out = [""] * count
-        if need_stmt and count:
-            out[0] = f"{sp}pass"
-        return out
-
-    # a decorator waiting for its def/class
-    if last is not None and last.lstrip().startswith("@") and not _opens_block(last):
-        sp = _indent(last)
-        first = f"{sp}def __ghost_fn_{lineno}__(*a, **k): raise {GAP_EXC}({lineno})"
-        return [first] + _gap_fill(prev_lines + [first], next_line, n - 1, lineno + 1, ahead, eof)
-
-    if last is not None and _opens_block(last):
-        opener = last.lstrip()
-        okind = "def" if opener.startswith(("def ", "async def ")) else ("class" if opener.startswith("class ") else "other")
-        bw = target if (target is not None and target > _width(last)) else _width(last) + _unit()
-        func = okind == "def" or (okind != "class" and in_func)
-        if target is not None and target > _width(last) and ahead:
-            levels = _levels_ahead(_width(last), target, ahead)
-            if levels and len(levels) <= n:
-                # the body of ``last`` sits at the shallowest level and the gap held the headers
-                # of the blocks the witnessed lines are nested in
-                return _openers(levels, lineno) + body(target, func, len(levels), n - len(levels), need_stmt=False)
-        return body(bw, func, 0, n, need_stmt=True)
-
-    # the next witnessed line continues a compound statement (elif/else/except/finally): the gap
-    # belongs to the body of the preceding branch, never to the clause's own level
-    clause = _clause_kw(sig)
-    if clause and target is not None:
-        deeper = [w for w in widths if w > target]
-        if deeper:
-            w = min(deeper)
-            func = any(k == "def" and wd <= w for wd, k in stack[1:])
-            return body(w, func, 0, n, need_stmt=False)
-        sp = _ind(target)
-        if clause in ("except", "finally"):
-            if n == 1:
-                return [f"{sp}try: raise {GAP_EXC}({lineno})"]
-            return [f"{sp}try:"] + body(target + _unit(), True, 1, n - 1, need_stmt=False)
-        if n == 1:
-            return [f"{sp}if __ghost_gap__({lineno}): pass"]
-        return [f"{sp}if __ghost_gap__({lineno}):"] + body(target + _unit(), True, 1, n - 1, need_stmt=False)
-
-    cur = widths[-1]
-    if target is not None and target <= cur and ahead:
-        # A clause (else/elif/except/finally) further on, shallower than the gap's next statement,
-        # needs a header at its own width. It may be a witnessed one before the gap, or an
-        # unwitnessed one inside the gap: after ``if a: continue`` a gap, then ``x()`` and
-        # ``else:``, the gap may hold the ``if`` that the else belongs to. Pairing the clause with
-        # the witnessed header would silently send the other branch's cases down the wrong path,
-        # so the gap holds a header that raises when reached: every path through the gap is loud.
-        wc, ckw = _first_shallower(ahead, target)
-        if (ckw in ("else", "elif", "except", "finally") and wc is not None and wc in widths
-                and any(k == "def" and wd <= wc for wd, k in stack[1:])):
-            op = "try:" if ckw in ("except", "finally") else f"if {PRELUDE_NAME}({lineno}):"
-            head = [f"{_ind(cur)}raise {GAP_EXC}({lineno})"] if n >= 2 and cur > wc else []
-            return head + [_ind(wc) + op] + body(target, True, len(head) + 1, n - len(head) - 1,
-                                                  need_stmt=False)
-    if target is None or target <= cur:
-        w = target if (target is not None and target in widths) else cur
-        func = in_func if w > 0 else False
-        if target is None or w < cur:
-            # the gap leaves blocks (at the end of the file, all of them): no path out of them may
-            # fall through the unwitnessed lines silently
-            exits = _exit_lines(stack, w if target is not None else 0, last, lineno, n)
-            if exits is not None:
-                if target is None:
-                    return exits + [""] * (n - len(exits))
-                func = any(k == "def" and wd <= w for wd, k in stack[1:]) or any(
-                    k == "def" and wd < w for wd, k in stack)
-                return exits + body(w, func, len(exits), n - len(exits), need_stmt=False)
-        closing = _try_closers(stack, w if target is not None else -1) if (target is not None or at_eof) else []
-        head: list[str] = []
-        if w < cur or (target is None and closing):
-            # dedenting: are we still inside a function at width w?
-            func = any(k == "def" and wd <= w for wd, k in stack[1:]) or any(
-                k == "def" and wd < w for wd, k in stack)
-            if any(k == "def" and wd <= cur for wd, k in stack[1:]):
-                # the rest of the block we leave is unwitnessed code that would run: end the block
-                # with a raise, so a function whose tail was never seen cannot silently return
-                head = [f"{_ind(cur)}raise {GAP_EXC}({lineno})"]
-        if closing and len(head) + len(closing) <= n:
-            if target is None:  # end of file: fill, then close the open try blocks
-                fill = body(cur, in_func, len(head), n - len(head) - len(closing), need_stmt=False)
-                return head + fill + closing
-            return head + closing + body(w, func, len(head) + len(closing), n - len(head) - len(closing), need_stmt=False)
-        if head:
-            return head + body(w, func, 1, n - 1, need_stmt=False)
-        return body(w, func, 0, n, need_stmt=False)
-    # the next witnessed line is deeper than any open block: its opener is in the gap
-    head_op = None
-    text = ""
-    for ln in ahead or []:  # an except/finally back at this level means the gap held a try
-        depth, in_str, _ = _context(text) if text else (0, False, [])
-        text += ln + "\n"
-        if in_str or depth > 0 or not ln.strip() or ln.strip().startswith("#"):
-            continue
-        if _width(ln) <= cur:
-            if _width(ln) == cur and _clause_kw(ln) in ("except", "finally"):
-                head_op = "try:"
-            break
-    levels = [(cur, head_op)] + (_levels_ahead(cur, target, ahead) if ahead else [])
-    if len(levels) > n:
-        levels = levels[:1]
-    return _openers(levels, lineno) + body(target, True, len(levels), n - len(levels), need_stmt=False)
+    depth, in_str, stack, sline, _ = _context_full(prefix)
+    if not (in_str or depth > 0):
+        return _stmt_fill(prev_lines, n, lineno, run, unlimited)
+    func = any(k == "def" for _, k in stack)
+    st = _tok_state(prefix, sline)
+    if st is not None and st["str"] is not None and st["str"]["first"] and depth == 0:
+        # inside a bare string statement (a docstring): its text runs nothing, but the gap may end
+        # it and hold code. Close it and fill the rest as statements; witnessed lines that would
+        # still be inside a string are part of the gap
+        q = st["str"]["quote"]
+        if _quote_odd(run, q) or (n < 1 and not unlimited):
+            return None
+        more = _stmt_fill(prev_lines + [q], n - 1, lineno + 1, run, unlimited)
+        return None if more is None else [q] + more
+    in_string = st is not None and st["str"] is not None
+    continues = bool(run) and (_quote_odd(run, st["str"]["quote"]) if in_string
+                               else _run_lines(run, -1) is None)
+    # One line that the witnessed lines after it continue holds no line break: whatever it hides
+    # (even ``;``-separated statements) sits in the same logical line, so it runs exactly when
+    # the statement does, and an eager stand-in there is sound even inside a function.
+    one_line = func and n == 1 and continues and not unlimited
+    if not one_line and (func or next_line is None or (in_str and depth == 0 and _CODE_RE.match(next_line))):
+        # Close the string or brackets first, with a loud stand-in for the rest of the literal,
+        # then fill the rest as statements. Always inside a function: unwitnessed text may close
+        # the brackets and go on with statements at any level, so the witnessed lines after it
+        # are guarded like those after any other gap. Elsewhere, when the gap is followed by the
+        # end of the file or by what is plainly a statement.
+        if continues:
+            return None  # the witnessed lines after the gap continue the literal: widen it
+        loud = _loud_inside(prefix, 1, lineno, func, None, close=True, start_line=sline)
+        if loud:
+            rest = prev_lines + [loud[0]]
+            d2, s2, _ = _context("\n".join(rest) + "\n")
+            if not s2 and d2 == 0:
+                if n < 1 and not unlimited:
+                    return None
+                more = _stmt_fill(rest, n - 1, lineno + 1, run, unlimited)
+                return None if more is None else [loud[0]] + more
+        if func:
+            raise _Rewind(sline)
+    # blank lines inside a literal or a call would silently drop elements or arguments: the first
+    # line becomes an element that raises (in a function) or logs (at import), placed where it
+    # is evaluated whenever the statement is; failing that, the statement joins the gap
+    loud = _loud_inside(prefix, n, lineno, func, ahead, start_line=sline)
+    if loud is not None:
+        return loud
+    raise _Rewind(sline)
 
 
 @dataclass
@@ -733,7 +904,13 @@ _FILL_FLAGS: dict[str, bool] = {}
 
 
 def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
+    """The file with every gap filled. Witnessed lines the filler had to give up (to make room
+    for the lines a sound fill needs, or because no sound stand-in exists inside a statement)
+    are listed in ``_FILL_FLAGS["dropped"]``."""
     _FILL_FLAGS.clear()
+    dropped: list[int] = []
+    _FILL_FLAGS["dropped"] = dropped
+    lines = dict(lines)
     if any(t.startswith("\t") for t in lines.values()):
         _FILL_FLAGS["tabs"] = True
     last = max(lines)
@@ -748,31 +925,41 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         j = k
         while j <= end and j not in lines:
             j += 1
-        nxt = lines.get(j) if j <= end else None
-        ahead = []
-        i = j
-        while i <= end and i in lines and len(ahead) < 80:
-            ahead.append(lines[i])
-            i += 1
-        out.extend(_gap_fill(out, nxt, j - k, k, ahead, eof=i > end))
+        try:
+            while True:
+                run: list[str] = []
+                i = j
+                while i <= end and i in lines:
+                    run.append(lines[i])
+                    i += 1
+                nxt = lines.get(j) if j <= end else None
+                fill = _gap_fill(out, nxt, j - k, k, run[:80], eof=i > end, run=run,
+                                 unlimited=j > end and total is not None)
+                if fill is not None:
+                    break
+                dropped.append(j)  # widen the gap over the next witnessed line
+                del lines[j]
+                while j <= end and j not in lines:
+                    j += 1
+        except _Rewind as rw:
+            start = max(1, min(rw.line, k))
+            for i in range(start, k):
+                if i in lines:
+                    dropped.append(i)
+                    del lines[i]
+            del out[start - 1:]
+            k = start
+            if not lines:
+                break
+            continue
+        out.extend(fill)
         k = j
     if total is None:
-        # the file's length was never seen: whatever follows the last witnessed line is unknown, so
-        # a function cut there must not fall off its end and return None
-        out.extend(_gap_fill(out, None, 1, end + 1))
-    # a file whose known content ends inside a string or brackets: close them past the end, where
-    # no witnessed line can be displaced
-    depth, in_str, stack, sline = _context_ex("\n".join(out) + "\n")
-    if in_str or depth > 0:
-        prefix = "\n".join(out) + "\n"
-        loud = _loud_inside(prefix, 1, len(out) + 1, any(k == "def" for _, k in stack), None,
-                            close=True, start_line=sline)
-        tail = loud[0] if loud else _closers(prefix)
-        if tail:
-            out.append(tail)
-    depth, in_str, stack = _context("\n".join(out) + "\n")
-    if not in_str and depth == 0:
-        out.extend(_try_closers(stack, -1))
+        # the file's length was never seen: whatever follows the last witnessed line is unknown
+        try:
+            out.extend(_gap_fill(out, None, 1, end + 1, unlimited=True) or [])
+        except _Rewind:
+            out.extend(_closers("\n".join(out) + "\n").split("\n"))
     return out
 
 
@@ -821,12 +1008,18 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
         out = _assemble(wit, total)
         src = "\n".join(out) + "\n"
         try:
-            ast.parse(src)
+            # compile, not just parse: the fill can leave a witnessed return, yield, continue or
+            # break outside the def or loop it belongs to, which only the compiler rejects, at import
+            compile(src, "<ghost>", "exec", dont_inherit=True)
+            for j in _FILL_FLAGS.get("dropped", ()):
+                wit.pop(j, None)
             build_python_file.last_kept = len(wit)
-            build_python_file.last_module_gap = bool(_FILL_FLAGS.get("module_gap"))
+            # any gap may hide module-level statements (a dedent, then new definitions), so every
+            # filled file is partial: lookups of its names that fail are logged
+            build_python_file.last_module_gap = True
             build_python_file.last_kept_lines = sorted(wit)
             return src, "filled"
-        except (SyntaxError, ValueError, RecursionError) as ex:
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as ex:
             L = getattr(ex, "lineno", None) or len(out)
             msg = str(getattr(ex, "msg", ex))
         keys = sorted(wit)
@@ -878,14 +1071,42 @@ def _ghost_partial_set():
     except Exception:
         return set()
 _ghost_partial = _ghost_partial_set() if _ghost_root else set()
+def _ghost_import(*a, **k):
+    return builtins.__import__(*a, **k)
 class _GhostBuiltins(dict):
+    # Reads the live builtins module on every lookup, so a test that patches a builtin
+    # (mock.patch("builtins.open")) is seen by a partial module as by any other. The interpreter
+    # reads __import__ from the dict itself, without __getitem__: a trampoline stands there.
     __slots__ = ("_where",)
-    def __missing__(self, key):
-        v = builtins.__dict__.get(key, _ghost_partial)
-        if v is not _ghost_partial:
-            return v
+    def __init__(self):
+        dict.__init__(self, __import__=_ghost_import)
+    def __getitem__(self, key):
+        try:
+            return builtins.__dict__[key]
+        except KeyError:
+            pass
         _ghost_note("undef", self._where + ":" + str(key))
         raise KeyError(key)
+    def __missing__(self, key):
+        return self.__getitem__(key)
+    def __setitem__(self, key, value):
+        builtins.__dict__[key] = value
+    def __delitem__(self, key):
+        del builtins.__dict__[key]
+    def __contains__(self, key):
+        return key in builtins.__dict__
+    def get(self, key, default=None):
+        return builtins.__dict__.get(key, default)
+    def keys(self):
+        return builtins.__dict__.keys()
+    def items(self):
+        return builtins.__dict__.items()
+    def values(self):
+        return builtins.__dict__.values()
+    def __iter__(self):
+        return iter(builtins.__dict__)
+    def __len__(self):
+        return len(builtins.__dict__)
 _GHOST_EXPORTS = ("__all__", "__version__", "__version_info__", "__author__", "__email__",
                   "__license__", "__copyright__", "__title__", "__description__", "__url__")
 def _ghost_getattr(modname, where, pkgdir):
@@ -907,7 +1128,7 @@ class _GhostPartialLoader:
         return self._inner.create_module(spec)
     def exec_module(self, module):
         d = module.__dict__
-        b = _GhostBuiltins(builtins.__dict__)
+        b = _GhostBuiltins()
         b._where = self._where
         d["__builtins__"] = b
         origin = getattr(module, "__file__", None) or ""
@@ -1058,6 +1279,23 @@ class _GhostEmpty(dict):
         return other
     def __radd__(self, other):
         return other
+def __ghost_tryexit__(n):
+    """The ``finally`` that closes a try statement whose remaining clauses were never witnessed:
+    any way out of it (an exception, return, break, continue) may run unwitnessed handlers."""
+    try:
+        f = _gsys._getframe(1)
+        _ghost_note("tryexit", f.f_code.co_filename + ":" + str(f.f_lineno))
+    except Exception:
+        _ghost_note("tryexit", "?")
+def __ghost_reraise__(n):
+    """The handler that closes a module-level try statement whose handlers were never witnessed:
+    log the exception they may have caught, and let it propagate."""
+    try:
+        f = _gsys._getframe(1)
+        _ghost_note("gap", f.f_code.co_filename + ":" + str(f.f_lineno))
+    except Exception:
+        _ghost_note("gap", "?")
+    raise
 def {DATAGAP_NAME}(n):
     try:
         f = _gsys._getframe(1)
@@ -1086,9 +1324,19 @@ class _GhostMissingFinder:
 builtins.{GAP_EXC} = {GAP_EXC}
 builtins.{PRELUDE_NAME} = {PRELUDE_NAME}
 builtins.{DATAGAP_NAME} = {DATAGAP_NAME}
+builtins.__ghost_tryexit__ = __ghost_tryexit__
+builtins.__ghost_reraise__ = __ghost_reraise__
 builtins.__ghost_missing__ = __ghost_missing__
 _gsys.meta_path.append(_GhostMissingFinder)
 ''' + _PARTIAL_HOOKS
+
+
+def _parents(d: str) -> list[str]:
+    out = []
+    while d:
+        out.append(d)
+        d = os.path.dirname(d)
+    return out
 
 
 @dataclass
@@ -1121,8 +1369,17 @@ class GhostRepo:
             g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept,
                                       module_gap=kind in ("filled", "init_stub") and module_gap,
                                       kept_lines=kept_lines if kind == "filled" else None)
+        dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
+        dirs |= {d2 for d in list(dirs) for d2 in _parents(d)}
         for path in exists:
-            if path in g.files or not path.endswith(".py"):
+            if path in g.files or path in dirs:
+                continue
+            if not path.endswith(".py"):
+                base = os.path.basename(path)
+                if "." in base.lstrip(".") and not base.endswith((".egg-info", ".dist-info")):
+                    # known to exist, never shown: present (so existence checks agree with the real
+                    # repository) and empty, and reading it is logged as a data gap
+                    g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None)
                 continue
             if path.endswith("__init__.py"):
                 # known to exist, never seen: empty, but its names are unknown (re-exports, __all__,
