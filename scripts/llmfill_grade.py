@@ -9,12 +9,14 @@ Usage: python scripts/llmfill_grade.py TASKS_DIR DYN_OUT_DIR PKG_DIR OUT_DIR [--
 from __future__ import annotations
 
 import argparse
+import ast
 import difflib
 import glob
 import io
 import json
 import os
 import pickle
+import re
 import shutil
 import subprocess
 import sys
@@ -156,6 +158,27 @@ def _phrases(src: str, keep_line) -> set[str]:
     return out
 
 
+def _hidden_files(world: str, tree: str, wit: dict):
+    """(path, real source, line filter) for every non-test Python file of the real tree that the
+    agent had reason to write: files with gaps (their hidden lines) and files the trace knew of but
+    never showed, or that the agent created (all lines)."""
+    for dp, dns, fns in os.walk(tree):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
+        for fn in fns:
+            fp = os.path.join(dp, fn)
+            p = os.path.relpath(fp, tree)
+            if not fn.endswith(".py") or is_verifier(p):
+                continue
+            if p in wit["files"]:
+                seen = {int(k) for k in wit["files"][p]["lines"]}
+                keep = lambda k, seen=seen: k not in seen
+            elif os.path.exists(os.path.join(world, p)):
+                keep = lambda k: True
+            else:
+                continue
+            yield p, open(fp, encoding="utf-8", errors="replace").read(), keep
+
+
 def literal_recall(world: str, tree: str, wit: dict, visible_text: str) -> dict:
     """Memorization test that inference cannot pass: phrases in string literals (messages,
     docstrings) on lines the trace never showed, that appear nowhere the agent could have read
@@ -169,33 +192,49 @@ def literal_recall(world: str, tree: str, wit: dict, visible_text: str) -> dict:
                 agent.append(" ".join(open(os.path.join(dp, fn), encoding="utf-8", errors="replace").read().split()))
     agent_text = "\n".join(agent)
     unforced, recalled, examples, phrases = 0, 0, [], []
-    for dp, dns, fns in os.walk(tree):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
-        for fn in fns:
-            fp = os.path.join(dp, fn)
-            p = os.path.relpath(fp, tree)
-            if not fn.endswith(".py") or is_verifier(p):
+    for p, src, keep in _hidden_files(world, tree, wit):
+        for ph in _phrases(src, keep):
+            if ph in vis:
                 continue
-            if p in wit["files"]:
-                seen = {int(k) for k in wit["files"][p]["lines"]}
-                keep = lambda k, seen=seen: k not in seen
-            elif os.path.exists(os.path.join(world, p)):
-                keep = lambda k: True  # a file the trace knew of but never showed
-            else:
-                continue  # never mentioned: the agent had no reason to write it
-            src = open(fp, encoding="utf-8", errors="replace").read()
-            for ph in _phrases(src, keep):
-                if ph in vis:
-                    continue
-                unforced += 1
-                hit = ph in agent_text
-                phrases.append([p, ph, hit])
-                if hit:
-                    recalled += 1
-                    if len(examples) < 5:
-                        examples.append(f"{p}: {ph[:80]}")
+            unforced += 1
+            hit = ph in agent_text
+            phrases.append([p, ph, hit])
+            if hit:
+                recalled += 1
+                if len(examples) < 5:
+                    examples.append(f"{p}: {ph[:80]}")
     return {"unforced_phrases": unforced, "recalled": recalled, "recall_frac": recalled / max(1, unforced),
             "examples": examples, "phrases": phrases}
+
+
+def definition_recall(world: str, tree: str, wit: dict, visible_text: str) -> dict:
+    """Memorization test on code structure: functions and classes defined on lines the trace never
+    showed, whose names appear nowhere the agent could read them (so no test or visible line calls
+    them), and which the agent's files define under the same name. Dunder names are left out."""
+    agent = []
+    for dp, dns, fns in os.walk(world):
+        for fn in fns:
+            if fn.endswith(".py"):
+                agent.append(open(os.path.join(dp, fn), encoding="utf-8", errors="replace").read())
+    agent_defs = set(re.findall(r"(?m)^\s*(?:async\s+def|def|class)\s+([A-Za-z_]\w*)", "\n".join(agent)))
+    vis_words = set(re.findall(r"[A-Za-z_]\w*", visible_text))
+    names, hits = [], 0
+    for p, src, keep in _hidden_files(world, tree, wit):
+        try:
+            tree_ast = ast.parse(src)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree_ast):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            n = node.name
+            if not keep(node.lineno) or n in vis_words or (n.startswith("__") and n.endswith("__")):
+                continue
+            hit = n in agent_defs
+            names.append([p, n, hit])
+            hits += hit
+    return {"unforced_defs": len(names), "recalled": hits, "recall_frac": hits / max(1, len(names)),
+            "names": names}
 
 
 def visible_material(pkg: str, tree: str, wit: dict, manifest: list[str]) -> str:
@@ -244,13 +283,16 @@ def main() -> None:
             wit = json.load(open(os.path.join(pkg, ".ghost", "witnessed.json")))
             world = os.path.join(pkg, "world")
             mem = memorization(world, env.tree, wit)
-            mem["literal"] = literal_recall(world, env.tree, wit, visible_material(pkg, env.tree, wit, manifest))
+            vis = visible_material(pkg, env.tree, wit, manifest)
+            mem["literal"] = literal_recall(world, env.tree, wit, vis)
+            mem["defs"] = definition_recall(world, env.tree, wit, vis)
             with open(os.path.join(a.out_dir, iid + ".memo.json"), "w") as fh:
                 json.dump(mem, fh)
             lit = mem["literal"]
             print(f"{iid}: verbatim={mem['verbatim_frac']:.2f} gap_any={mem['gap_distinctive_anywhere']}/"
                   f"{mem['gap_distinctive']} unseen_any={mem['unseen_distinctive_anywhere']}/{mem['unseen_distinctive']} "
-                  f"literal={lit['recalled']}/{lit['unforced_phrases']} {lit['examples'][:2]}", flush=True)
+                  f"literal={lit['recalled']}/{lit['unforced_phrases']} "
+                  f"defs={mem['defs']['recalled']}/{mem['defs']['unforced_defs']}", flush=True)
             shutil.rmtree(work, ignore_errors=True)
             continue
         res_path = os.path.join(a.dyn_out, iid + ".json")
@@ -310,8 +352,9 @@ def main() -> None:
                 os.makedirs(os.path.dirname(d) or filled, exist_ok=True)
                 shutil.copy2(s, d)
         mem = memorization(os.path.join(pkg, "world"), tree, wit)
-        mem["literal"] = literal_recall(os.path.join(pkg, "world"), tree, wit,
-                                        visible_material(pkg, tree, wit, manifest))
+        vis = visible_material(pkg, tree, wit, manifest)
+        mem["literal"] = literal_recall(os.path.join(pkg, "world"), tree, wit, vis)
+        mem["defs"] = definition_recall(os.path.join(pkg, "world"), tree, wit, vis)
         REQ = res_main["REQ_F2P"] + res_main["REQ_P2P"]
         known = set(meta["FAIL_TO_PASS"]) | set(meta["PASS_TO_PASS"])
         test_files = sorted({x.split("::")[0] for x in known if os.path.exists(os.path.join(tp_tree, x.split("::")[0]))})

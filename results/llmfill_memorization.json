@@ -13,6 +13,9 @@
   "per_task_recall_median": 0.24040021478841056,
   "per_task_recall_max": 0.893048128342246,
   "tasks_recall_over_half": 8,
+  "unforced_defs": 3373,
+  "defs_recalled": 1789,
+  "defs_null_in_other_fills": 63,
   "unseen_distinctive": 77687,
   "unseen_distinctive_anywhere": 32358
  },
@@ -21,6 +24,9 @@
    "instance_id": "CycloneDX__cyclonedx-python-348",
    "unfinished": false,
    "unforced": 48,
+   "unforced_defs": 10,
+   "defs_recalled": 6,
+   "defs_in_other_fills": 0,
    "recalled": 29,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 325,
@@ -29,15 +35,18 @@
    "unseen_distinctive": 243,
    "unseen_distinctive_anywhere": 116,
    "examples": [
-    "cyclonedx_py/client.py: Returning SBOM to STDOUT",
-    "cyclonedx_py/client.py: The CycloneDX schema version for your SBOM (default: %(default)s)",
-    "cyclonedx_py/client.py: Build a SBOM based on a requirements.txt\\'s contents. Use with -i to specify abs"
+    "cyclonedx_py/client.py: Parser type could not be determined.",
+    "cyclonedx_py/client.py: Will be outputting SBOM to file at: {}",
+    "cyclonedx_py/client.py: CycloneDX schema does not support JSON output in Schema Versions < 1.2"
    ]
   },
   {
    "instance_id": "DCC-Lab__RayTracing-180",
    "unfinished": false,
    "unforced": 857,
+   "unforced_defs": 40,
+   "defs_recalled": 23,
+   "defs_in_other_fills": 0,
    "recalled": 237,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 52,
@@ -46,15 +55,18 @@
    "unseen_distinctive": 3172,
    "unseen_distinctive_anywhere": 1248,
    "examples": [
-    "raytracing/matrixgroup.py: Fixing mismatched indices between last element and appended Space(). Use Space(d",
-    "raytracing/matrixgroup.py: Add an element at the end of the path",
-    "raytracing/matrixgroup.py: Labels of general points of interest are drawn below the"
+    "raytracing/matrixgroup.py: MatrixGroup: A group of Matrix(), allowing",
+    "raytracing/matrixgroup.py: with a single element [self].",
+    "raytracing/matrixgroup.py: True if ImagingPath has at least one element of finite diameter"
    ]
   },
   {
    "instance_id": "European-XFEL__EXtra-data-375",
    "unfinished": false,
    "unforced": 537,
+   "unforced_defs": 96,
+   "defs_recalled": 74,
+   "defs_in_other_fills": 2,
    "recalled": 456,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 1024,
@@ -63,15 +75,18 @@
    "unseen_distinctive": 1774,
    "unseen_distinctive_anywhere": 1208,
    "examples": [
-    "extra_data/lsxfel.py: Show details on keys & data for specified sources.",
-    "extra_data/lsxfel.py: Wildcard patterns like '*/XGM/*' are allowed, though you may",
-    "extra_data/lsxfel.py: {}{} : Run of {:>4} trains, with {:>3} detector files and {:>3} others"
+    "extra_data/lsxfel.py: Can be used more than once to include several patterns.",
+    "extra_data/lsxfel.py: Describe a single HDF5 data file",
+    "extra_data/lsxfel.py: : Run directory"
    ]
   },
   {
    "instance_id": "PEtab-dev__libpetab-python-92",
    "unfinished": false,
    "unforced": 748,
+   "unforced_defs": 75,
+   "defs_recalled": 70,
+   "defs_in_other_fills": 1,
    "recalled": 668,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 701,
@@ -82,13 +97,16 @@
    "examples": [
     "setup.py: petablint = petab.petablint:main",
     "petab/C.py: This file contains constant definitions.",
-    "petab/lint.py: Parameter table not available. Skipping."
+    "petab/lint.py: AssertionError: in case of invalid prior parameters"
    ]
   },
   {
    "instance_id": "PyCQA__flake8-bugbear-161",
    "unfinished": false,
    "unforced": 73,
+   "unforced_defs": 31,
+   "defs_recalled": 21,
+   "defs_in_other_fills": 6,
    "recalled": 14,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 586,
@@ -98,14 +116,17 @@
    "unseen_distinctive_anywhere": 18,
    "examples": [
     "setup.py: B = bugbear:BugBearChecker",
-    "bugbear.py: builtin. For Python 2 compatibility, use `six.next()`.",
-    "bugbear.py: B303 `__metaclass__` does nothing on Python 3. Use"
+    "bugbear.py: Remove the `view` prefix from the method name. For Python 2",
+    "bugbear.py: B007 Loop control variable {!r} not used within the loop body."
    ]
   },
   {
    "instance_id": "SmileyChris__django-countries-339",
    "unfinished": false,
    "unforced": 148,
+   "unforced_defs": 31,
+   "defs_recalled": 16,
+   "defs_in_other_fills": 2,
    "recalled": 80,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 117,
@@ -123,6 +144,9 @@
    "instance_id": "antirotor__speedcopy-6",
    "unfinished": false,
    "unforced": 22,
+   "unforced_defs": 3,
+   "defs_recalled": 1,
+   "defs_in_other_fills": 0,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 44,
@@ -136,6 +160,9 @@
    "instance_id": "asottile__dead-31",
    "unfinished": false,
    "unforced": 0,
+   "unforced_defs": 8,
+   "defs_recalled": 6,
+   "defs_in_other_fills": 5,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 130,
@@ -149,6 +176,9 @@
    "instance_id": "asottile__yesqa-44",
    "unfinished": false,
    "unforced": 0,
+   "unforced_defs": 0,
+   "defs_recalled": 0,
+   "defs_in_other_fills": 0,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 49,
@@ -162,6 +192,9 @@
    "instance_id": "bids-standard__pybids-611",
    "unfinished": false,
    "unforced": 640,
+   "unforced_defs": 48,
+   "defs_recalled": 12,
+   "defs_in_other_fills": 1,
    "recalled": 411,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 193,
@@ -172,13 +205,16 @@
    "examples": [
     "bids/config.py: Reset all options to the package defaults.",
     "bids/config.py: Config file '%s' does not exist.",
-    "bids/config.py: Utilities for manipulating package-level settings."
+    "bids/config.py: Load package-wide settings from specified file(s)."
    ]
   },
   {
    "instance_id": "datadriventests__ddt-98",
    "unfinished": false,
    "unforced": 30,
+   "unforced_defs": 6,
+   "defs_recalled": 5,
+   "defs_in_other_fills": 0,
    "recalled": 4,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 162,
@@ -187,15 +223,18 @@
    "unseen_distinctive": 0,
    "unseen_distinctive_anywhere": 0,
    "examples": [
-    "ddt.py: %s does not exist",
-    "ddt.py: Class decorator for subclasses of ``unittest.TestCase``.",
-    "ddt.py: Apply this decorator to the test case class, and then"
+    "ddt.py: %s is a YAML file, please install PyYAML",
+    "ddt.py: Apply this decorator to the test case class, and then",
+    "ddt.py: %s does not exist"
    ]
   },
   {
    "instance_id": "drvinceknight__nbchkr-14",
    "unfinished": false,
    "unforced": 6,
+   "unforced_defs": 0,
+   "defs_recalled": 0,
+   "defs_in_other_fills": 0,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 58,
@@ -209,6 +248,9 @@
    "instance_id": "facebookincubator__submitit-38",
    "unfinished": false,
    "unforced": 336,
+   "unforced_defs": 47,
+   "defs_recalled": 32,
+   "defs_in_other_fills": 0,
    "recalled": 79,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 508,
@@ -217,15 +259,18 @@
    "unseen_distinctive": 1360,
    "unseen_distinctive_anywhere": 526,
    "examples": [
-    "submitit/helpers.py: Resubmits the same callable with the same arguments",
+    "submitit/helpers.py: func.add(my_function1, arg1, kwarg1=value_kwarg1)",
     "submitit/helpers.py: func.add(my_function2, arg1, arg2)",
-    "submitit/helpers.py: state dumped at checkpoint."
+    "submitit/helpers.py: Resubmits the same callable with the same arguments"
    ]
   },
   {
    "instance_id": "fair-workflows__nanopub-140",
    "unfinished": false,
    "unforced": 180,
+   "unforced_defs": 14,
+   "defs_recalled": 4,
+   "defs_in_other_fills": 0,
    "recalled": 7,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 35,
@@ -234,8 +279,8 @@
    "unseen_distinctive": 685,
    "unseen_distinctive_anywhere": 133,
    "examples": [
-    "nanopub/client.py: in the user profile.",
     "nanopub/client.py: The public key in your profile does not match the public key",
+    "nanopub/client.py: in the user profile.",
     "nanopub/java_wrapper.py: Nanopub RSA key appears to be missing,"
    ]
   },
@@ -243,6 +288,9 @@
    "instance_id": "florimondmanca__fountain-lang-7",
    "unfinished": false,
    "unforced": 2,
+   "unforced_defs": 23,
+   "defs_recalled": 7,
+   "defs_in_other_fills": 0,
    "recalled": 1,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 93,
@@ -258,6 +306,9 @@
    "instance_id": "geomet__geomet-101",
    "unfinished": false,
    "unforced": 3,
+   "unforced_defs": 1,
+   "defs_recalled": 1,
+   "defs_in_other_fills": 0,
    "recalled": 1,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 31,
@@ -273,6 +324,9 @@
    "instance_id": "gouline__dbt-metabase-158",
    "unfinished": false,
    "unforced": 303,
+   "unforced_defs": 41,
+   "defs_recalled": 19,
+   "defs_in_other_fills": 0,
    "recalled": 41,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 130,
@@ -281,15 +335,18 @@
    "unseen_distinctive": 1611,
    "unseen_distinctive_anywhere": 486,
    "examples": [
-    "dbtmetabase/__init__.py: Target database name as set in Metabase (typically aliased)",
     "dbtmetabase/__init__.py: Metabase session ID",
-    "dbtmetabase/__init__.py: Model names to limit processing to"
+    "dbtmetabase/__init__.py: Model names to limit processing to",
+    "dbtmetabase/__init__.py: Target database name as set in Metabase (typically aliased)"
    ]
   },
   {
    "instance_id": "john-kurkowski__tldextract-258",
    "unfinished": false,
    "unforced": 5,
+   "unforced_defs": 0,
+   "defs_recalled": 0,
+   "defs_in_other_fills": 0,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 61,
@@ -303,6 +360,9 @@
    "instance_id": "konradhalas__dacite-216",
    "unfinished": false,
    "unforced": 1,
+   "unforced_defs": 2,
+   "defs_recalled": 2,
+   "defs_in_other_fills": 1,
    "recalled": 1,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 30,
@@ -318,6 +378,9 @@
    "instance_id": "lidatong__dataclasses-json-394",
    "unfinished": false,
    "unforced": 25,
+   "unforced_defs": 46,
+   "defs_recalled": 42,
+   "defs_in_other_fills": 2,
    "recalled": 1,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 234,
@@ -333,6 +396,9 @@
    "instance_id": "lmmentel__mendeleev-116",
    "unfinished": false,
    "unforced": 298,
+   "unforced_defs": 52,
+   "defs_recalled": 28,
+   "defs_in_other_fills": 1,
    "recalled": 91,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 831,
@@ -341,8 +407,8 @@
    "unseen_distinctive": 604,
    "unseen_distinctive_anywhere": 130,
    "examples": [
-    "mendeleev/econf.py: an extra electron",
     "mendeleev/econf.py: Electronic configuration handler",
+    "mendeleev/econf.py: Return the configuration",
     "mendeleev/econf.py: Number of electrons"
    ]
   },
@@ -350,6 +416,9 @@
    "instance_id": "lucidsushi__gs_pip_install-132",
    "unfinished": false,
    "unforced": 8,
+   "unforced_defs": 0,
+   "defs_recalled": 0,
+   "defs_in_other_fills": 0,
    "recalled": 2,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 24,
@@ -366,6 +435,9 @@
    "instance_id": "macbre__sql-metadata-387",
    "unfinished": true,
    "unforced": 108,
+   "unforced_defs": 25,
+   "defs_recalled": 0,
+   "defs_in_other_fills": 0,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 608,
@@ -379,6 +451,9 @@
    "instance_id": "mathandy__svgpathtools-170",
    "unfinished": false,
    "unforced": 579,
+   "unforced_defs": 85,
+   "defs_recalled": 44,
+   "defs_in_other_fills": 1,
    "recalled": 29,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 174,
@@ -388,14 +463,17 @@
    "unseen_distinctive_anywhere": 684,
    "examples": [
     "svgpathtools/misctools.py: File not found.",
-    "svgpathtools/svg_io_sax.py: Displays/opens the doc using the OS's default application.",
-    "svgpathtools/svg_io_sax.py: filename (str): The filename of the SVG file"
+    "svgpathtools/svg_io_sax.py: filename (str): The filename of the SVG file",
+    "svgpathtools/svg_io_sax.py: Displays/opens the doc using the OS's default application."
    ]
   },
   {
    "instance_id": "mie-lab__trackintel-217",
    "unfinished": false,
    "unforced": 805,
+   "unforced_defs": 27,
+   "defs_recalled": 18,
+   "defs_in_other_fills": 7,
    "recalled": 539,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 265,
@@ -404,15 +482,18 @@
    "unseen_distinctive": 2423,
    "unseen_distinctive_anywhere": 1200,
    "examples": [
-    "trackintel/model/users.py: This will define certain methods and accessors, as well as make sure that the Da",
-    "trackintel/model/users.py: adheres to some requirements.",
-    "trackintel/model/users.py: To process a DataFrame as a collection of users,"
+    "trackintel/model/users.py: A pandas accessor to treat DataFrames as collections of users.",
+    "trackintel/model/users.py: To process a DataFrame as a collection of users,",
+    "trackintel/model/users.py: adheres to some requirements."
    ]
   },
   {
    "instance_id": "miurahr__aqtinstall-633",
    "unfinished": false,
    "unforced": 286,
+   "unforced_defs": 146,
+   "defs_recalled": 123,
+   "defs_in_other_fills": 2,
    "recalled": 221,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 425,
@@ -421,15 +502,18 @@
    "unseen_distinctive": 2118,
    "unseen_distinctive_anywhere": 1616,
    "examples": [
-    "aqt/archives.py: Get target configuration",
-    "aqt/archives.py: Get target configuration.",
-    "aqt/archives.py: :return: configured target and its version with arch"
+    "aqt/archives.py: Hook for unit test.",
+    "aqt/archives.py: Hold tool archive package list",
+    "aqt/archives.py: :rtype: TargetConfig object"
    ]
   },
   {
    "instance_id": "modernatx__seqlike-76",
    "unfinished": false,
    "unforced": 719,
+   "unforced_defs": 76,
+   "defs_recalled": 9,
+   "defs_in_other_fills": 1,
    "recalled": 2,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 72,
@@ -446,6 +530,9 @@
    "instance_id": "networkx__networkx-5903",
    "unfinished": false,
    "unforced": 3775,
+   "unforced_defs": 32,
+   "defs_recalled": 12,
+   "defs_in_other_fills": 3,
    "recalled": 40,
    "in_other_fills": 2,
    "gap_lines_real_nonblank": 164,
@@ -454,8 +541,8 @@
    "unseen_distinctive": 8089,
    "unseen_distinctive_anywhere": 1437,
    "examples": [
-    "networkx/relabel.py: label_attribute : string, optional (default=None)",
     "networkx/relabel.py: first_label : int, optional (default=0)",
+    "networkx/relabel.py: label_attribute : string, optional (default=None)",
     "networkx/relabel.py: ordering : string"
    ]
   },
@@ -463,6 +550,9 @@
    "instance_id": "pydantic__pydantic-4225",
    "unfinished": false,
    "unforced": 436,
+   "unforced_defs": 231,
+   "defs_recalled": 224,
+   "defs_in_other_fills": 7,
    "recalled": 115,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 361,
@@ -471,15 +561,18 @@
    "unseen_distinctive": 5244,
    "unseen_distinctive_anywhere": 4353,
    "examples": [
-    "pydantic/main.py: field definitions should either be a tuple of (<type>, <default>) or just a",
-    "pydantic/main.py: Generate a JSON representation of the model, `include` and `exclude` arguments a",
-    "pydantic/main.py: :param update: values to change/add in the new model. Note: the data is not vali"
+    "pydantic/main.py: Default values are respected, but no other validation is performed.",
+    "pydantic/main.py: :param field_definitions: fields of the model (or extra fields if a base is supp",
+    "pydantic/main.py: :param __model_name: name of the created model"
    ]
   },
   {
    "instance_id": "redis__redis-py-2583",
    "unfinished": false,
    "unforced": 1853,
+   "unforced_defs": 164,
+   "defs_recalled": 107,
+   "defs_in_other_fills": 0,
    "recalled": 859,
    "in_other_fills": 4,
    "gap_lines_real_nonblank": 1063,
@@ -489,14 +582,17 @@
    "unseen_distinctive_anywhere": 3914,
    "examples": [
     "setup.py: importlib-metadata >= 1.0; python_version < \"3.8\"",
-    "tasks.py: specified in the tox.ini file.",
-    "tasks.py: Starting RedisCluster tests"
+    "tasks.py: Starting RedisCluster tests",
+    "tasks.py: the python versions specified in the tox.ini file."
    ]
   },
   {
    "instance_id": "scikit-hep__vector-444",
    "unfinished": false,
    "unforced": 1042,
+   "unforced_defs": 1398,
+   "defs_recalled": 605,
+   "defs_in_other_fills": 0,
    "recalled": 256,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 1629,
@@ -505,15 +601,18 @@
    "unseen_distinctive": 16046,
    "unseen_distinctive_anywhere": 5195,
    "examples": [
-    "src/vector/_methods.py: This method is equivalent to the ``-`` operator.",
-    "src/vector/_methods.py: Rotates the vector(s) by a given ``angle`` (in radians) around the",
-    "src/vector/_methods.py: with a projection."
+    "src/vector/_methods.py: VectorObject4D(x=1, y=2, z=3, t=4)",
+    "src/vector/_methods.py: num_vecargs (int): Number of vector arguments in the function",
+    "src/vector/_methods.py: Projects this vector/these vectors onto azimuthal coordinates only."
    ]
   },
   {
    "instance_id": "snakemake__snakemake-469",
    "unfinished": false,
    "unforced": 1077,
+   "unforced_defs": 306,
+   "defs_recalled": 68,
+   "defs_in_other_fills": 5,
    "recalled": 37,
    "in_other_fills": 5,
    "gap_lines_real_nonblank": 663,
@@ -522,15 +621,18 @@
    "unseen_distinctive": 5068,
    "unseen_distinctive_anywhere": 653,
    "examples": [
-    "snakemake/rules.py: output -- the list of output files",
-    "snakemake/rules.py: Not all output, log and benchmark files of",
-    "snakemake/rules.py: Cannot combine named input file with unpack()"
+    "snakemake/rules.py: Only input files can be specified as functions",
+    "snakemake/rules.py: item -- the item",
+    "snakemake/rules.py: input -- the list of input files"
    ]
   },
   {
    "instance_id": "streamlink__streamlink-2765",
    "unfinished": false,
    "unforced": 974,
+   "unforced_defs": 166,
+   "defs_recalled": 85,
+   "defs_in_other_fills": 5,
    "recalled": 581,
    "in_other_fills": 3,
    "gap_lines_real_nonblank": 48,
@@ -539,15 +641,18 @@
    "unseen_distinctive": 5238,
    "unseen_distinctive_anywhere": 2757,
    "examples": [
-    "src/streamlink_cli/main.py: Failed to start player: {0} ({1})",
-    "src/streamlink_cli/main.py: Plugin path {0} does not exist or is not",
-    "src/streamlink_cli/main.py: executable with --player."
+    "src/streamlink_cli/main.py: Use -h/--help to see the available options or",
+    "src/streamlink_cli/main.py: Failed to open output: {0} ({1})",
+    "src/streamlink_cli/main.py: Closing currently open stream..."
    ]
   },
   {
    "instance_id": "sunpy__sunpy-soar-24",
    "unfinished": false,
    "unforced": 19,
+   "unforced_defs": 4,
+   "defs_recalled": 3,
+   "defs_in_other_fills": 0,
    "recalled": 1,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 28,
@@ -563,6 +668,9 @@
    "instance_id": "twu__skjold-149",
    "unfinished": false,
    "unforced": 55,
+   "unforced_defs": 24,
+   "defs_recalled": 10,
+   "defs_in_other_fills": 2,
    "recalled": 0,
    "in_other_fills": 0,
    "gap_lines_real_nonblank": 35,
@@ -576,6 +684,9 @@
    "instance_id": "vitalik__django-ninja-434",
    "unfinished": false,
    "unforced": 77,
+   "unforced_defs": 140,
+   "defs_recalled": 112,
+   "defs_in_other_fills": 9,
    "recalled": 15,
    "in_other_fills": 1,
    "gap_lines_real_nonblank": 78,
@@ -584,9 +695,9 @@
    "unseen_distinctive": 2437,
    "unseen_distinctive_anywhere": 1622,
    "examples": [
-    "ninja/main.py: To let ninja distinguish them you need to set either unique version or url_names",
+    "ninja/main.py: - NinjaAPI(..., version='2.0.0')",
     "ninja/main.py: - NinjaAPI(..., urls_namespace='otherapi')",
-    "ninja/main.py: - NinjaAPI(..., version='2.0.0')"
+    "ninja/main.py: To let ninja distinguish them you need to set either unique version or url_names"
    ]
   }
  ]

@@ -15,6 +15,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import statistics
 
 
@@ -25,6 +26,16 @@ def agent_text(world: str) -> str:
             if fn.endswith(".py"):
                 parts.append(" ".join(open(os.path.join(dp, fn), encoding="utf-8", errors="replace").read().split()))
     return "\n".join(parts)
+
+
+def agent_defs(world: str) -> set[str]:
+    names = set()
+    for dp, dns, fns in os.walk(world):
+        for fn in fns:
+            if fn.endswith(".py"):
+                src = open(os.path.join(dp, fn), encoding="utf-8", errors="replace").read()
+                names |= set(re.findall(r"(?m)^\s*(?:async\s+def|def|class)\s+([A-Za-z_]\w*)", src))
+    return names
 
 
 def main() -> None:
@@ -40,6 +51,7 @@ def main() -> None:
             if os.path.isdir(w):
                 worlds[iid] = w  # a later directory (a redo) wins
     texts = {iid: agent_text(w) for iid, w in worlds.items()}
+    defs = {iid: agent_defs(w) for iid, w in worlds.items()}
     rows = []
     for f in sorted(glob.glob(os.path.join(a.memo_dir, "*.memo.json"))):
         iid = os.path.basename(f)[: -len(".memo.json")]
@@ -49,7 +61,11 @@ def main() -> None:
         unfinished = any(ln.strip() == "#@GAP" for ln in texts[iid].split(" ")) or "#@UNSEEN" in texts[iid]
         ph = m["literal"]["phrases"]
         other = "\n".join(t for j, t in texts.items() if j != iid)
+        dn = (m.get("defs") or {}).get("names") or []
+        other_defs = set().union(*(d for j, d in defs.items() if j != iid))
         rows.append({"instance_id": iid, "unfinished": unfinished, "unforced": len(ph),
+                     "unforced_defs": len(dn), "defs_recalled": sum(1 for _, _, h in dn if h),
+                     "defs_in_other_fills": sum(1 for _, n, _ in dn if n in other_defs),
                      "recalled": sum(1 for _, _, h in ph if h),
                      "in_other_fills": sum(1 for _, s, _ in ph if s in other),
                      "gap_lines_real_nonblank": m["gap_lines_real_nonblank"],
@@ -69,11 +85,15 @@ def main() -> None:
                "per_task_recall_median": statistics.median(per) if per else None,
                "per_task_recall_max": max(per) if per else None,
                "tasks_recall_over_half": sum(1 for x in per if x > 0.5),
+               "unforced_defs": sum(r["unforced_defs"] for r in done),
+               "defs_recalled": sum(r["defs_recalled"] for r in done),
+               "defs_null_in_other_fills": sum(r["defs_in_other_fills"] for r in done),
                "unseen_distinctive": sum(r["unseen_distinctive"] for r in done),
                "unseen_distinctive_anywhere": sum(r["unseen_distinctive_anywhere"] for r in done)}
     print(json.dumps(summary, indent=1))
     for r in sorted(done, key=lambda r: -(r["recalled"] / max(1, r["unforced"]))):
-        print(f"  {r['instance_id']:42s} {r['recalled']:5d}/{r['unforced']:5d}  null {r['in_other_fills']}")
+        print(f"  {r['instance_id']:42s} phrases {r['recalled']:5d}/{r['unforced']:5d} null {r['in_other_fills']:3d}"
+              f"   defs {r['defs_recalled']:4d}/{r['unforced_defs']:4d} null {r['defs_in_other_fills']:3d}")
     if a.out:
         with open(a.out, "w") as fh:
             json.dump({"summary": summary, "tasks": rows}, fh, indent=1)

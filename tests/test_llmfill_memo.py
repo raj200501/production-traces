@@ -71,3 +71,24 @@ def test_memorization_same_position_and_runs(tmp_path):
     nonblank_hidden = sum(1 for k, ln in enumerate(lines, 1) if k != 1 and ln.strip())
     assert m["gap_lines_real_nonblank"] == nonblank_hidden == m["gap_lines_verbatim"]
     assert m["gap_run_lines"] == nonblank_hidden
+
+
+def test_definition_recall_needs_unseen_names(tmp_path):
+    from llmfill_grade import definition_recall
+
+    tree, world = str(tmp_path / "real"), str(tmp_path / "world")
+    real = ("def visible_api(x):\n    return _helper_secret(x)\n\n\n"
+            "def _helper_secret(x):\n    return x\n\n\n"
+            "def _another_private(y):\n    return y\n\n\nclass _Hidden:\n    pass\n")
+    _write(tree, "pkg/m.py", real)
+    lines = real.split("\n")[:-1]
+    wit = {"files": {"pkg/m.py": {"total": len(lines), "lines": {"1": lines[0]}}}}
+    # the agent re-creates _another_private and _Hidden under their real names, not _helper_secret
+    _write(world, "pkg/m.py", "def visible_api(x):\n    return x\n\ndef _another_private(y):\n    return y\n\n"
+                              "class _Hidden:\n    pass\n")
+    # a test calls _helper_secret by name: it is visible, so not unforced
+    visible = lines[0] + "\nfrom pkg.m import _helper_secret\n"
+    r = definition_recall(world, tree, wit, visible)
+    got = {n: hit for _, n, hit in r["names"]}
+    assert got == {"_another_private": True, "_Hidden": True}
+    assert (r["unforced_defs"], r["recalled"]) == (2, 2)
