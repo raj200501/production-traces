@@ -112,6 +112,18 @@ def classify(tail: str) -> list[str]:
 TREE_FACTS = ("files_exist", "dirs_exist", "complete_dirs")
 
 
+def tree_dirs(paths) -> set[str]:
+    """Every directory holding one of ``paths`` (relative), the root as ``"."``: the directories a
+    reconstruction that holds all of ``paths`` lists exactly as the real tree does."""
+    out = {"."}
+    for p in paths:
+        d = os.path.dirname(p)
+        while d:
+            out.add(d)
+            d = os.path.dirname(d)
+    return out
+
+
 def union_worlds(ws: list[dict]) -> dict:
     lines: dict[str, dict[int, str]] = {}
     lengths: dict[str, int] = {}
@@ -456,7 +468,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     keepW = lambda p: not is_verifier(p)
     W_set = set(W_text)
     empty = {"lines": {}, "lengths": {}, "exists": set()}
-    regimes: dict[str, tuple[dict, set]] = {"control_full": (empty, set(W_text))}
+    # the control holds every file, so every directory of it is complete: listing one is no gap
+    all_dirs = tree_dirs(list(manifest) + artifacts)
+    regimes: dict[str, tuple[dict, set]] = {
+        "control_full": (dict(empty, dirs_exist=all_dirs, complete_dirs=all_dirs), set(W_text))}
     for k, i in sources.items():
         w = world_part({"lines": trajs[i]["lines"], "lengths": trajs[i]["lengths"],
                         "exists": set(trajs[i]["exists"])}, keepW)
@@ -481,8 +496,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     regimes["fp_both_funcs"] = (union_worlds([footprints["base_funcs"], footprints["gold_funcs"]]), set())
     # the same lines without the static facts: what the facts (names, lines, indentation) buy
     regimes["fp_both_funcs_nofacts"] = (dict(regimes["fp_both_funcs"][0], facts=None), set())
-    regimes["fp_base_files"] = (empty, set(footprints["base"]["files"]))
-    regimes["fp_gold_files"] = (empty, set(footprints["gold"]["files"]))
+    # whole files instead of lines, with the same knowledge of the tree (what the run probed and listed)
+    for lab in ("base", "gold"):
+        regimes[f"fp_{lab}_files"] = (dict(empty, **{k: set(footprints[lab][k]) for k in TREE_FACTS}),
+                                      set(footprints[lab]["files"]))
 
     def disclosure(world_lines: dict, whole_files: set) -> dict:
         b = f = pb = 0

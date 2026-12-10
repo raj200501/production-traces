@@ -135,3 +135,34 @@ def test_an_unknown_init_dir_on_sys_path_is_logged(tmp_path):
                        cwd=root, env=envv, capture_output=True, text=True)
     assert p.returncode != 0  # "attempted relative import beyond top-level package"
     assert "nsinit pkg" in log.read_text().splitlines()
+
+
+def test_a_reconstruction_that_holds_every_file_lists_no_directory_as_a_gap(tmp_path):
+    """The control regime copies the whole tree, so every directory of it is complete: a run that
+    lists one (plugin discovery, a glob) logs nothing. The root is written as "." (the manifest
+    skips empty lines). A reconstruction that does not know a directory whole logs the listing."""
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+    from dyn_run import tree_dirs
+    from ghostrepo.ghost import GhostRepo
+
+    files = {"pkg/__init__.py": "", "pkg/plugins/__init__.py": "", "pkg/plugins/a.py": "A = 1\n", "README.md": "x\n"}
+    assert tree_dirs(files) == {".", "pkg", "pkg/plugins"}
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    script = "import os\nprint(len(os.listdir('.')), sorted(os.listdir('pkg/plugins')))\n"
+    logged = {}
+    for label, complete in (("control", tree_dirs(files)), ("partial", set())):
+        root = tmp_path / label
+        lines = {p: {i + 1: t for i, t in enumerate(s.splitlines())} for p, s in files.items()}
+        lengths = {p: len(s.splitlines()) for p, s in files.items()}
+        GhostRepo.from_world(lines, lengths, set(files), dirs_exist=complete, complete_dirs=complete).write(str(root))
+        (root / "t.py").write_text(script)
+        log = tmp_path / (label + ".log")
+        envv = dict(os.environ, PYTHONPATH=os.pathsep.join([str(site), str(root)]), GHOST_ROOT=str(root),
+                    GHOST_HIT_LOG=str(log), PYTHONDONTWRITEBYTECODE="1")
+        p = subprocess.run([sys.executable, "t.py"], cwd=root, env=envv, capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        assert "['__init__.py', 'a.py']" in p.stdout
+        logged[label] = sorted(h for h in (log.read_text().splitlines() if log.exists() else []) if h.startswith("dirgap"))
+    assert logged == {"control": [], "partial": ["dirgap .", "dirgap pkg/plugins"]}
