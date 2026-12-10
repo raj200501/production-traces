@@ -79,8 +79,45 @@ def fp_footprints(name: str) -> set[str]:
     if not name.startswith("fp_"):
         return set()
     grain = "_funcs" if "_funcs" in name else ""
-    body = name[3:].split("+")[0].replace("_funcs", "").replace("_files", "")
+    body = name[3:].split("+")[0].replace("_funcs", "").replace("_files", "").replace("_nofacts", "")
     return {lab + grain for lab in {"base": ["base"], "gold": ["gold"], "both": ["base", "gold"]}[body]}
+
+
+def boot_stat(rows, f, n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
+    """``f`` of the per-task count vectors summed over tasks, with a task-clustered bootstrap CI.
+    Resamples on which ``f`` is undefined (nan) are left out of the interval."""
+    rows = np.asarray(rows, dtype=float)
+    if rows.size == 0:
+        return float("nan"), float("nan"), float("nan")
+    est = float(f(rows.sum(0)))
+    rng = np.random.default_rng(seed)
+    sums = rows[rng.integers(0, len(rows), size=(n, len(rows)))].sum(1)
+    vals = np.array([f(x) for x in sums], dtype=float)
+    vals = vals[np.isfinite(vals)]
+    if len(vals) == 0:
+        return est, float("nan"), float("nan")
+    return est, float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
+
+
+def _ratio(a: float, b: float) -> float:
+    return a / b if b > 0 else float("nan")
+
+
+def selection_effect(cs: list) -> dict:
+    """What a learner sees if it trains only on the abstaining grader's verdicts. Every verdict it
+    gets may be right and the reward still be biased: if wrong patches reach code a trace never
+    showed more often than right ones, they abstain more, and correct patches make up more of the
+    graded runs than of the runs. Per regime: the share of correct candidates among all and among
+    those given a verdict, their difference, and the coverage of wrong candidates relative to that
+    of correct ones (1 when abstaining does not depend on correctness)."""
+    rows = [[c["abst_P"], c["abst_skip_P"], c["abst_N"], c["abst_skip_N"]] for c in cs]
+    real = lambda x: _ratio(x[0] + x[1], x.sum())  # noqa: E731
+    answered = lambda x: _ratio(x[0], x[0] + x[2])  # noqa: E731
+    return {"real_pass_rate": boot_stat(rows, real),
+            "answered_pass_rate": boot_stat(rows, answered),
+            "answered_pass_shift": boot_stat(rows, lambda x: answered(x) - real(x)),
+            "coverage_ratio_neg_to_pos": boot_stat(
+                rows, lambda x: _ratio(_ratio(x[2], x[2] + x[3]), _ratio(x[0], x[0] + x[1])))}
 
 
 def grade(task: dict, reg: dict) -> dict:
@@ -177,6 +214,13 @@ def grade(task: dict, reg: dict) -> dict:
         else:
             c[f"abst_{pos}"] += 1
             c[f"abst_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
+        # the same grader abstaining on every logged signal (any tier): it also abstains where a
+        # module or file nobody disclosed was missing, which A2 assumes does not exist
+        if sig_any:
+            c[f"absany_skip_{pos}"] += 1
+        else:
+            c[f"absany_{pos}"] += 1
+            c[f"absany_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
         if not v_strict:  # triage: does the signal separate environment faults from wrong patches?
             kind = "FR" if real else "TR"
             c[f"rej_{kind}"] += 1
@@ -289,6 +333,7 @@ def main() -> None:
         r["abstain_FA"] = boot_ci([(c["abst_FP"], c["abst_N"]) for _, _, c in per])
         r["abstain_coverage"] = boot_ci([(c["abst_P"] + c["abst_N"], c["abst_P"] + c["abst_N"] + c["abst_skip_P"] + c["abst_skip_N"])
                                          for _, _, c in per])
+        r.update(selection_effect([c for _, _, c in per]))
         r["n_graded"] = sum(c["strict_P"] + c["strict_N"] for _, _, c in per)
         r["n_abstained"] = sum(c["abst_skip_P"] + c["abst_skip_N"] for _, _, c in per)
         r["n_silent_FR"] = sum(c["abst_FN"] for _, _, c in per)  # wrong verdicts with no signal
@@ -299,6 +344,10 @@ def main() -> None:
         r["silent_rate"] = exact_ci(r["n_silent_FR"] + r["n_silent_FA"], n_verdicts)
         r["silent_task_rate"] = exact_ci(sum(1 for _, _, c in per if c["abst_FN"] + c["abst_FP"]),
                                          sum(1 for _, _, c in per if c["abst_P"] + c["abst_N"]))
+        n_any = sum(c["absany_P"] + c["absany_N"] for _, _, c in per)
+        r["abstain_any_coverage"] = boot_ci([(c["absany_P"] + c["absany_N"], c["strict_P"] + c["strict_N"]) for _, _, c in per])
+        r["n_silent_any"] = sum(c["absany_FN"] + c["absany_FP"] for _, _, c in per)
+        r["silent_rate_any"] = exact_ci(r["n_silent_any"], n_any)
         for lab in ("gold", "base"):
             r[f"n_{lab}_wrong"] = sum(c[f"{lab}_wrong"] for _, _, c in per)
             r[f"n_{lab}_wrong_silent"] = sum(c[f"{lab}_wrong_silent"] for _, _, c in per)
@@ -353,6 +402,16 @@ def main() -> None:
     for name, r in regs.items():
         print(f"{name:18s} {fmt(r['triage_recall_core']):>22s} {fmt(r['triage_false_alarm_core']):>22s} {fmt(r['triage_recall']):>22s} "
               f"{fmt(r['triage_false_alarm']):>22s} {fmt(r['triage_recall_any']):>22s} {fmt(r['triage_false_alarm_any']):>22s}")
+    print(f"{'regime':18s} {'correct, all':>22s} {'correct, given':>22s} {'shift':>24s} {'cov- / cov+':>22s}")
+    for name, r in regs.items():
+        print(f"{name:18s} {fmt(r['real_pass_rate']):>22s} {fmt(r['answered_pass_rate']):>22s} "
+              f"{fmt(r['answered_pass_shift']):>24s} {fmt(r['coverage_ratio_neg_to_pos']):>22s}")
+    print(f"{'regime':18s} {'coverage (main)':>22s} {'silent (main)':>14s} {'coverage (any)':>22s} {'silent (any)':>14s}")
+    for name, r in regs.items():
+        given = r["n_graded"] - r["n_abstained"]
+        n_any = round(r["abstain_any_coverage"][0] * r["n_graded"]) if r["n_graded"] else 0
+        print(f"{name:18s} {fmt(r['abstain_coverage']):>22s} {r['n_silent_FR'] + r['n_silent_FA']:>6d}/{given:<7d} "
+              f"{fmt(r['abstain_any_coverage']):>22s} {r['n_silent_any']:>6d}/{n_any:<7d}")
     for name, r in regs.items():
         if "own_patch_FR" in r:
             print(f"{name}: own-patch FR {fmt(r['own_patch_FR'])} FA {fmt(r['own_patch_FA'])} | other FR {fmt(r['other_patch_FR'])} FA {fmt(r['other_patch_FA'])}")
