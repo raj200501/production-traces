@@ -252,7 +252,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                     pending.remove(lab)
                 else:
                     # the run's gap locations are lines of the patched copy it ran in
-                    rq = requests_from_run(map_hits(hit_lines, run_dir, dst), un, dst)
+                    rq = requests_from_run(map_hits(hit_lines, run_dir, dst, patches[lab]), un, dst)
                     reqs.extend(rq)
                     for q in rq:
                         kinds[q[0]] = kinds.get(q[0], 0) + 1

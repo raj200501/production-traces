@@ -22,7 +22,6 @@ auditable.
 from __future__ import annotations
 
 import ast
-import difflib
 import os
 import re
 from typing import Iterable, Optional
@@ -403,39 +402,60 @@ class Oracle:
         return out
 
 
-# a line the builder wrote in place of unwitnessed code, and the base line number it carries
-_MARKER = re.compile(r"(?:__GhostGap__|__ghost_gap__|__ghost_datagap__|__ghost_tryexit__|__ghost_reraise__|__ghost_fn_)"
-                     r"\(?(\d+)")
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def _line_map(a_path: str, b_path: str) -> dict[int, int]:
-    """Line numbers of file ``b`` that sit in blocks it shares with file ``a`` -> the line in ``a``."""
-    try:
-        with open(a_path, encoding="utf-8", errors="replace") as fh:
-            a = fh.read().splitlines()
-        with open(b_path, encoding="utf-8", errors="replace") as fh:
-            b = fh.read().splitlines()
-    except OSError:
-        return {}
-    out: dict[int, int] = {}
-    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
-        for i in range(blk.size):
-            out[blk.b + i + 1] = blk.a + i + 1
+def patch_hunks(patch: str) -> dict[str, list[tuple[int, int, list[str]]]]:
+    """{path: [(old start, new start, body lines), ...]} of a unified diff."""
+    out: dict[str, list] = {}
+    path, body = None, None
+    for ln in patch.split("\n"):
+        if ln.startswith("diff --git "):
+            m = re.match(r"diff --git a/(.*) b/(.*)$", ln)
+            path, body = (m.group(2) if m else None), None
+            continue
+        m = _HUNK.match(ln)
+        if m and path is not None:
+            body = []
+            out.setdefault(path, []).append((int(m.group(1)), int(m.group(3)), body))
+            continue
+        if body is not None and ln[:1] in ("+", "-", " ", ""):
+            body.append(ln)
     return out
 
 
-def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str) -> list[str]:
+def base_line(hunks: list[tuple[int, int, list[str]]], n: int) -> Optional[int]:
+    """The base line that line ``n`` of the patched file is, or None for a line the patch added.
+    Hunks sit at their stated base positions (ghost.apply_patch_edits applies them there)."""
+    shift = 0  # base minus patched line number, past the last hunk seen
+    for old, new, body in hunks:
+        if n < new:
+            break
+        o, w = old, new
+        for t in body:
+            if t.startswith("+"):
+                if w == n:
+                    return None
+                w += 1
+            elif t.startswith("-"):
+                o += 1
+            else:
+                if w == n:
+                    return o
+                o, w = o + 1, w + 1
+        shift = o - w
+    return n + shift
+
+
+def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str, patch: str = "") -> list[str]:
     """Hits of a run in a patched copy of a reconstruction, with every gap, data-gap and try-exit
     location moved to the reconstruction itself, whose lines keep base line numbers.
 
     A run executes in a copy with the candidate patch applied, so a gap logged at line ``n`` of the
-    copy can sit at another line of the base file. The line the builder wrote for a gap names the
-    base line it stands for (``raise __GhostGap__(k)``); otherwise the copy is aligned with the
-    reconstruction line by line. A location that is not a builder's line (a stand-in disclosed facts
-    placed, which names its base line already) is kept; one in code only the patch has is dropped,
-    and its run simply stays without a verdict."""
+    copy can sit at another line of the base file; the patch's hunks say which. A location in a line
+    only the patch has is dropped (its run simply stays without a verdict)."""
     run_root = os.path.realpath(run_root)
-    maps: dict[str, dict[int, int]] = {}
+    hunks = patch_hunks(patch) if patch else {}
     out: list[str] = []
     for h in hit_lines:
         kind, _, what = h.strip().partition(" ")
@@ -444,23 +464,9 @@ def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str) -> list[s
         if not m or not rp.startswith(run_root + os.sep):
             out.append(h)
             continue
-        rel = os.path.relpath(rp, run_root)
+        rel = os.path.relpath(rp, run_root).replace(os.sep, "/")
         n = int(m.group(2))
-        try:
-            with open(rp, encoding="utf-8", errors="replace") as fh:
-                text = fh.read().splitlines()
-        except OSError:
-            continue
-        line = text[n - 1] if 1 <= n <= len(text) else ""
-        mk = _MARKER.search(line)
-        if mk and int(mk.group(1)) > 0:
-            k: Optional[int] = int(mk.group(1))
-        elif mk:
-            if rel not in maps:
-                maps[rel] = _line_map(os.path.join(recon_root, rel), rp)
-            k = maps[rel].get(n)
-        else:
-            k = n  # a stand-in placed from disclosed facts: already a base line
+        k = base_line(hunks[rel], n) if rel in hunks else n
         if k is not None:
             out.append(f"{kind} {os.path.join(recon_root, rel)}:{k}")
     return out

@@ -1,0 +1,11 @@
+diff --git a/calc/stats.py b/calc/stats.py
+--- a/calc/stats.py
++++ b/calc/stats.py
+@@ -4,6 +4,8 @@
+ def mean(xs):
+     """Arithmetic mean of a list of numbers."""
++    if not xs:
++        return 0.0
+     total = 0.0
+     for x in xs:
+         total += x

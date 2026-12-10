@@ -160,21 +160,36 @@ def test_answering_signals_converges_from_nothing_and_discloses_only_what_ran(tm
 def test_hits_in_a_patched_copy_map_to_base_lines(tmp_path):
     """Tests run in a copy with the candidate patch applied: a gap the patch moved down two lines
     must still ask for its base line, or the request asks for the wrong code (or none at all)."""
+    from ghostrepo.ask import base_line, patch_hunks
+
+    patch = """diff --git a/pkg/m.py b/pkg/m.py
+--- a/pkg/m.py
++++ b/pkg/m.py
+@@ -1,2 +1,4 @@
+ import os
++import re
++import sys
+ 
+@@ -6,3 +8,2 @@ def g():
+ def g():
+-    x = 1
+     return 1
+"""
+    h = patch_hunks(patch)["pkg/m.py"]
+    assert [base_line(h, n) for n in (1, 2, 3, 4, 5, 8, 9, 10, 20)] == [1, None, None, 2, 3, 6, 8, 9, 19]
     recon, run = tmp_path / "recon", tmp_path / "run"
-    base = ["import os", "", "def f():", "    raise __GhostGap__(4)", "", "def g():", "    return 1", "",
-            "def h():", "    x = 1", "    raise __GhostGap__(0)"]
-    for root, lines in ((recon, base), (run, ["import sys", "import re"] + base)):
+    for root in (recon, run):
         (root / "pkg").mkdir(parents=True)
-        (root / "pkg" / "m.py").write_text("\n".join(lines) + "\n")
-    hits = [f"gap {run}/pkg/m.py:6",   # the builder's line names base line 4
-            f"gap {run}/pkg/m.py:13",  # a marker without its line: aligned with the reconstruction
-            f"datagap {run}/pkg/m.py:7",  # a stand-in placed from facts names its base line already
-            f"gap {run}/pkg/m.py:99",  # (even past the end of the patched copy)
+        (root / "pkg" / "m.py").write_text("x\n")
+    hits = [f"gap {run}/pkg/m.py:5",   # two lines below its base line 3
+            f"tryexit {run}/pkg/m.py:20",
+            f"gap {run}/pkg/m.py:2",   # a line the patch added: no request
+            f"gap {run}/pkg/other.py:7",  # a file the patch left alone keeps its lines
             "stub pkg.util", "gap /elsewhere/x.py:3"]
-    out = map_hits(hits, str(run), str(recon))
-    assert out == [f"gap {recon}/pkg/m.py:4", f"gap {recon}/pkg/m.py:11", f"datagap {recon}/pkg/m.py:7",
-                   f"gap {recon}/pkg/m.py:99", "stub pkg.util", "gap /elsewhere/x.py:3"]
+    out = map_hits(hits, str(run), str(recon), patch)
+    assert out == [f"gap {recon}/pkg/m.py:3", f"tryexit {recon}/pkg/m.py:19", f"gap {recon}/pkg/other.py:7",
+                   "stub pkg.util", "gap /elsewhere/x.py:3"]
     reqs = requests_from_run(out, [], str(recon))
-    assert ("line", "pkg/m.py", 4) in reqs and ("line", "pkg/m.py", 11) in reqs
+    assert ("line", "pkg/m.py", 3) in reqs and ("line", "pkg/other.py", 7) in reqs
     # without the mapping every one of these locations is outside the reconstruction: no request
     assert not [r for r in requests_from_run(hits, [], str(recon)) if r[0] == "line"]

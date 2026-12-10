@@ -62,6 +62,10 @@ in the real checkout and in each reconstruction.
   recall (`scripts/llmfill_grade.py`, `scripts/llmfill_memo_summary.py`), and a check that the
   completion did not write the fix into the environment (`scripts/llmfill_fixrecall.py`).
 
+[`examples/quickstart`](examples/quickstart) runs the command-line tool on a ten-message trace: a
+correct fix passes, a wrong one fails, and a run that reaches code the trace never showed abstains
+with `"needs": ["calc/stats.py:13"]`.
+
 ## Data
 
 * Trajectories: `nebius/SWE-agent-trajectories` (SWE-agent runs with outcomes), on SWE-bench-extra tasks

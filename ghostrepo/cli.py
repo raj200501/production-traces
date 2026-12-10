@@ -48,6 +48,10 @@ def _world_json(lines: dict, lengths: dict, exists) -> dict:
             "lengths": dict(sorted(lengths.items())), "exists": sorted(exists)}
 
 
+def _ensure_parent(path: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+
+
 def load_world_extra(path: str) -> dict:
     """The optional existence facts of a world file (``files_exist``, ``dirs_exist``,
     ``complete_dirs``; see ``footprint.access_facts``)."""
@@ -88,6 +92,7 @@ def cmd_world(a: argparse.Namespace) -> int:
         for p, n in w.lengths.items():
             lengths.setdefault(p, n)
         exists |= w.exists
+    _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(_world_json(lines, lengths, exists), fh)
     n = sum(len(d) for d in lines.values())
@@ -210,6 +215,7 @@ def cmd_footprint(a: argparse.Namespace) -> int:
             disclosed += sum(len(v.encode()) + 1 for v in keep.values())
     world = _world_json(lines, lengths, set(lines))
     world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs")})
+    _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
     res = summarize(out)
@@ -221,29 +227,46 @@ def cmd_footprint(a: argparse.Namespace) -> int:
 
 # -- grade ------------------------------------------------------------------------------------
 
+def _need(r: tuple) -> str:
+    """A request of ghostrepo.ask as text: ``path:line``, ``module m``, ``name n in m``, ..."""
+    if r[0] == "line":
+        return f"{r[1]}:{r[2]}"
+    if r[0] == "name":
+        return f"name {r[1]}" + (f" in {r[2]}" if r[2] else "")
+    return " ".join(str(x) for x in r)
+
+
 def cmd_grade(a: argparse.Namespace) -> int:
     tmp = tempfile.mkdtemp(prefix="ghost_grade_")
     tree = os.path.join(tmp, "tree")
     shutil.copytree(a.ghost_dir, tree, symlinks=True, ignore=shutil.ignore_patterns(".ghost_site"))
     before = python_text(tree)
+    patch = ""
     if a.patch:
         with open(a.patch) as fh:
-            apply_patch_edits(tree, fh.read())
+            patch = fh.read()
+        apply_patch_edits(tree, patch)
     hit_log = os.path.join(tmp, "hits.log")
     rc, out = run_pytest(tree, a.python, a.pytest_args, a.timeout, {"GHOST_HIT_LOG": hit_log})
     hits: dict[str, int] = {}
     examples = []
-    if os.path.exists(hit_log):
-        for ln in open(hit_log, errors="replace"):
-            kind = ln.split(" ", 1)[0]
-            hits[kind] = hits.get(kind, 0) + 1
-            if len(examples) < 5:
-                examples.append(ln.strip()[:200])
+    hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
+    for ln in hit_lines:
+        kind = ln.split(" ", 1)[0]
+        hits[kind] = hits.get(kind, 0) + 1
+        if len(examples) < 5:
+            examples.append(ln.strip()[:200])
     tops = {p.split(os.sep)[0].removesuffix(".py") for p in os.listdir(tree)}
     un = unresolved(tree, missing_names(out), tops, before)
     if un:
         hits["undef_out"] = len(un)
         examples += [f"undef_out {x}" for x in un[:3]]
+    # what the reconstruction would need for a verdict, in base line numbers (the patch may have
+    # moved lines of the copy the tests ran in): the requests ghostrepo.ask answers
+    from .ask import map_hits, requests_from_run
+
+    needs = sorted({_need(r) for r in requests_from_run(map_hits(hit_lines, tree, a.ghost_dir, patch), un,
+                                                           a.ghost_dir)})
     res = summarize(out)
     shutil.rmtree(tmp, ignore_errors=True)
     failed = bool(res["failed"] or res["errors"]) or rc not in (0, 5)
@@ -252,7 +275,8 @@ def cmd_grade(a: argparse.Namespace) -> int:
     signal = any(hits.get(k) for k in SIGNAL_MAIN)
     verdict = "abstain" if signal else ("pass" if not failed else "fail")
     print(json.dumps({"verdict": verdict, "passed": len(res["passed"]), "failed": res["failed"][:20],
-                      "errors": res["errors"][:20], "hits": hits, "hit_examples": examples}, indent=1))
+                      "errors": res["errors"][:20], "needs": needs[:20], "hits": hits,
+                      "hit_examples": examples}, indent=1))
     return {"pass": 0, "fail": 1, "abstain": 3}[verdict]
 
 
