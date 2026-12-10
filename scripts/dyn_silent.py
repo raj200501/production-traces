@@ -41,7 +41,9 @@ def main() -> None:
                     continue
                 st = runs[h]["status"]
                 verdict = all(st.get(x) == "PASSED" for x in req)
-                signal = any((runs[h].get("hits") or {}).get(k) for k in SIGNAL_MAIN)
+                # every directory of the complete control is complete: its listings are no gap (as analyze_dyn)
+                signal = any((runs[h].get("hits") or {}).get(k) for k in SIGNAL_MAIN
+                             if not (name == "control_full" and k == "dirgap"))
                 tot["graded"] += 1
                 tot["abstain"] += int(signal)
                 if verdict != cand["real"] and not signal:

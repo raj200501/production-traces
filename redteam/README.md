@@ -14,9 +14,10 @@ file here is a self-contained reproduction. It does four things:
 python redteam/classbody/override_resolves_via_mro.py [INTERPRETER]
 ```
 
-The agents ran out of budget before their findings were cross-examined. Every repro below was then
-re-run from this directory, on Python 3.13 and, where it needs no third-party package, on the tasks'
-Python 3.9. Each still shows a divergence with no main-tier signal (`"differs": true,
+The agents attacked two surfaces, class bodies and the file system, and ran out of budget before
+their findings were cross-examined. Every repro below was then re-run from this directory on Python
+3.13, and on the tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that holds
+pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no main-tier signal (`"differs": true,
 "main_hits": []`).
 
 None of these holes is fixed in the harness that ran the audit, which is the harness in this
@@ -26,9 +27,9 @@ repository.
 
 | repro | what diverges, with nothing logged | why | against the contract |
 |---|---|---|---|
-| `classbody/override_resolves_via_mro.py` | hidden methods that override an inherited name: `describe`, `__init__`, `__eq__`/`__hash__`, `__len__`, `__iter__`, `__enter__`/`__exit__`, an abstract method's implementation, `__init_subclass__`; a hidden `@abstractmethod` in a base | the lookup never misses: it finds the base class's definition or `object`'s | A1 promises that lookups of names a hidden line binds are logged; these lookups succeed |
+| `classbody/override_resolves_via_mro.py` | hidden methods that override an inherited name: `describe`, `__init__`, `__eq__`/`__hash__`, `__len__`, `__iter__`, `__enter__`/`__exit__`, an abstract method's implementation, `__init_subclass__`; a hidden `@abstractmethod` in a base | the lookup never misses: it finds the base class's definition or `object`'s | A1 says lookups of names a hidden line binds are logged (at module level at run time); these lookups succeed |
 | `classbody/namespace_enumerated_not_looked_up.py` | hidden dataclass fields and `__post_init__`, Enum and Flag members, NamedTuple fields, `__slots__`, fields a metaclass collects, members of a runtime `Protocol` | the class machinery enumerates the namespace or its annotations; no name is looked up | as above |
-| `classbody/class_attribute_miss_unlogged.py` | `hasattr` and `getattr(obj, name, default)` on a hidden method or a hidden class `__getattr__`; `copy.deepcopy` probing a hidden `__deepcopy__` | a missed attribute lookup on a class or an instance has no hook; only module-level misses are logged | as above |
+| `classbody/class_attribute_miss_unlogged.py` | `hasattr` and `getattr(obj, name, default)` on a hidden method or a hidden class `__getattr__`; `copy.deepcopy` probing a hidden `__deepcopy__` | a missed attribute lookup on a class or an instance has no run-time hook; the check after the run counts it only when the error reaches the test output and no file of the reconstruction defines the name | these lookups miss, and nothing logs the miss |
 | `classbody/hidden_definition_registers.py` | a hidden class or function whose creation registers it: `__init_subclass__` registries, `__subclasses__()` discovery, registering decorators, `singledispatchmethod.register` | creating a class or decorating a function is a side effect | an instance of A1 ("bind names and do nothing else"), and a frequent one |
 | `classbody/stale_standin_consumed.py` | the stand-in for a class attribute whose last binding is hidden becomes a NamedTuple default, or is iterated as `__slots__` | the stand-in raises only when read as an attribute | a harness bug |
 
@@ -42,11 +43,11 @@ tasks. By kind:
 
 | what the trajectory hides | share of those trajectories |
 |---|---:|
-| in a class whose header it shows: a dunder other than `__init__` | 8.4% |
+| in a class whose header it shows: a protocol dunder other than `__init__` and `__new__` (`__eq__`, `__hash__`, `__len__`, ...) | 8.4% |
 | in such a class: `__init__` | 6.5% |
-| in such a class: a name a base class in the same file also defines | 4.0% |
+| in such a class: a name a base class in the same file also defines | 3.9% |
 | in such a class, if decorated: any binding | 4.3% |
-| in such a class, if its namespace is enumerated (Enum, dataclass-like, model bases, metaclass keyword): a field | 0.8% |
+| in such a class, if its namespace is enumerated (Enum, dataclass-like, NamedTuple and TypedDict, Protocol, model bases, metaclass keyword): a field | 0.8% |
 | in such a class: `__getattr__` or `__getattribute__` | 0.8% |
 | at module level: a whole function or class with a decorator that may register it (one not on a list of pure ones such as `property` or `dataclass`) | 5.0% |
 
@@ -57,7 +58,7 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 
 | repro | what diverges, with nothing logged | why | against the contract |
 |---|---|---|---|
-| `filesystem/absent_path_probes.py` | `os.path.exists`/`isdir`/`isfile`/`getsize`, `os.stat`, `pathlib`, `glob`, `importlib.resources` and jinja2's loaders, on a path the trace never saw; listings of a directory the reconstruction lacks | `stat` raises no audit event and is not wrapped; the listing hook ignores directories that do not exist | an instance of A2, but the README's "logged where the harness can see them" overstated it: a wrapper could see these. Only reads log (`nofile`, any tier) |
+| `filesystem/absent_path_probes.py` | `os.path.exists`/`isdir`/`isfile`/`getsize`, `os.stat`, `pathlib`, `glob`, `importlib.resources` and jinja2's loaders, on a path the trace never saw; listings of a directory the reconstruction lacks | `stat` raises no audit event and is not wrapped; the listing hook ignores directories that do not exist | an instance of A2: a wrapper on the `stat` family could see these, but none is installed. Only reads log (`nofile`, any tier) |
 | `filesystem/lsname_paths_dropped.py` | a path an `ls` showed whose name has no extension (`templates/`, `VERSION`) is known to exist but is not created | `from_world` creates only names with an extension, and nothing makes the rest directories | a harness bug: the path is known to exist |
 | `filesystem/nsinit_standin_no_file.py` | a package whose `__init__.py` is unknown has no `__file__`, and `importlib.resources` and `pkgutil.get_data` fail on it | the namespace stand-in logs missing names but not dunders | a harness bug |
 | `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |

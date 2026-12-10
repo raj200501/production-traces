@@ -32,7 +32,7 @@ def main() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10.4, h), sharey=True, gridspec_kw={"wspace": 0.3})
     labels = [r["instance_id"].split("__")[1].rsplit("-", 1)[0] for r in rows]
     panels = [("phrases from messages and docstrings", "unforced", "recalled", "in_other_fills"),
-              ("private function and class names", "unforced_defs", "defs_recalled", "defs_in_other_fills")]
+              ("function and class names no visible text contains", "unforced_defs", "defs_recalled", "defs_in_other_fills")]
     for ax, (title, tot_k, own_k, null_k) in zip(axes, panels):
         for y, r in enumerate(rows):
             tot = r[tot_k]

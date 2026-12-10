@@ -14,13 +14,21 @@ Two ways to turn a trace into an environment:
   Terminal-Universe and Trace2Eval; SWE-World goes further and has a model stand in for execution
   itself; see [Related work](#related-work));
 * **ghost it** (this repository): keep the lines the trace witnessed, at their line numbers, and make
-  the rest *loud*: inside a function an unwitnessed line raises when it runs, and at module and class
-  level a lookup of a name that hidden code would bind is logged. A grader then gives a verdict only
-  on runs that logged nothing of this kind, and abstains on the rest.
+  the rest *loud*: inside a function an unwitnessed line raises when it runs, and at module level a
+  lookup of a name that hidden code would bind is logged (at class level such a miss is caught only
+  after the run, from the test output). A grader then gives a verdict only on runs that logged nothing
+  of this kind, and abstains on the rest.
 
 Both are checked against the real repositories: real agent patches (passing and failing) are graded
 in the real checkout and in each reconstruction, and LLM completions are also checked for recall of
 the original code.
+
+**In short.** Completed by an LLM, one failed trace makes a good grader of a public repository (right
+on 93% of candidate patches), but the completions recite the repository from memory and grade
+worse where they recall less; a private repository offers nothing to recall. A ghost repo built from
+the same trace answers only 7% of those candidates, but it says why it abstains, and the owner can
+answer by disclosing code: given the verifier footprint (a median 43% of the Python source,
+plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
 
 ## Findings
 
@@ -35,7 +43,7 @@ the original code.
    exact).
 3. **LLM completion grades public repositories well, and is partly recitation.** On 35 repositories where an agent
    filled in everything a failed trace did not show, **30.2%** of 15,967 phrases from messages and
-   docstrings that appear nowhere the agent could read them were written verbatim; the same phrases
+   docstrings that appear in none of the material the agent was given were written verbatim; the same phrases
    occur in the fills of *other* repositories 0.14% of the time. Among the 26 repositories with at least 20
    such phrases, the median is 24% and the maximum 89% (PEtab: whole modules written in single calls, docstrings verbatim). The recall
    holds for long phrases (27% of phrases of ten words or more). None of it plants the fix: no fill
@@ -57,26 +65,28 @@ the original code.
    environments on the gold patch keeps 12 of the 102 one-trace environments, and in those
    accepts 6% of wrong patches. ([details](#reward-fidelity))
 5. **Hidden code changes the meaning of visible code without running.** In 7.5% of the trajectories
-   of the 120 audit tasks (317 of 4,245 with a partially seen Python file), a hidden line changes a
+   of the 120 audit tasks (318 of 4,246 with a partially seen Python file), a hidden line changes a
    static property of the visible code: a hidden `yield` makes a function a generator, a hidden
    `@property` line changes what an attribute is, a hidden rebinding changes a module's final value.
    In another 155 (3.7%), a hidden module- or class-level statement has a side effect the
    reconstruction skips. No gap runs, so nothing would be logged. *Static facts* (the names each line
    binds, every scope's extent, each line's indentation) make the loader enforce these properties
-   without showing code. They do not cover hidden class-level definitions that change visible code
-   without a missed lookup, such as an overriding `__init__` ([Known holes](#soundness-contract)), and
+   without showing code. They do not cover hidden class-level code, which changes visible code with
+   nothing logged (an overriding `__init__`, a missing method whose name another class defines;
+   [Known holes](#soundness-contract)), and
    they are still a disclosure, at a median 51% of the size of the source they describe
    ([details](#3-static-facts-what-hidden-lines-change-without-running)).
 
 ## What this gives a trace-to-environment pipeline
 
 * **A grader that knows when it does not know.** Inside a function every unwitnessed line raises
-  when it runs; at module and class level, lookups of names the reconstruction lacks, imports of stub
-  modules and reads of partly known data are logged. A run that leaves witnessed code therefore
-  usually says what it needed: a file and line, a module or a name. A run that logged none of these
-  gets the real repository's verdict under three stated assumptions. The assumptions leak, and the
-  builder has a known bug ([Known holes](#soundness-contract)); the audit counts what they cost:
-  118 silent errors in 8,460 verdicts, all false rejects.
+  when it runs; at module level, lookups of names the reconstruction lacks are logged, and so are
+  imports of stub modules and reads of partly known data. At class level a failed lookup is caught
+  only after the run, from the test output. A run that leaves witnessed code therefore usually says
+  what it needed: a file and line, a module or a name. A run that logged none of these gets the real
+  repository's verdict under three stated assumptions. The assumptions leak, and the harness has
+  known bugs ([Known holes](#soundness-contract)); the audit counts what they cost: 118 silent
+  errors in 8,460 verdicts, all false rejects.
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; and the static facts of
@@ -225,39 +235,64 @@ from the task's full test lists instead would differ only for 22 `PASS_TO_PASS` 
 **abstaining** (strict, but a run that logged a *main-tier* signal gives no verdict).
 
 The hit log has tiers. The main tier holds events that point to code or data the reconstruction
-lacks (the whole-repository control logs none): a gap or stub was run, a partial module lacked a name, a name defined nowhere was looked up, data known only in part
-was read, a directory not known to be complete was listed, a `try` whose handlers are hidden was left,
-a directory with an unknown `__init__.py` was put on `sys.path`, or a child Python ran without the
-hooks. The *any* tier adds failed imports of unknown modules, reads of missing files and other
-programs a test starts. Real repositories produce these too (optional dependencies, probes for
-files), so they do not withhold a verdict: abstaining on them as well would answer 50% of candidates
-instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control. A **silent error** is a
-verdict that differs from the real repository's on a run that logged no main-tier signal.
+lacks: a gap or stub was run, a partial module lacked a name, a name defined nowhere was looked up,
+data known only in part was read, a directory not known to be complete was listed, a `try` whose
+handlers are hidden was left, a directory with an unknown `__init__.py` was put on `sys.path`, or a
+child Python ran without the hooks. The whole-repository control logs none of these apart from
+directory listings, which the analysis does not count there because every directory of the control
+is complete. The *any* tier adds failed imports of an unknown submodule of a package the
+reconstruction has, reads of missing files and other programs a test starts. Real repositories
+produce these too (optional dependencies, probes for files), so they do not withhold a verdict:
+abstaining on them as well would answer 50% of candidates instead of 82% in
+`fp_both_funcs`, and 57% in the whole-repository control.
+
+One main-tier signal is read from the test output after the run (`undef_out`): a `NameError`,
+`ImportError` or `AttributeError` for a name no Python file of the reconstruction defines, or a
+`No module named` error for a module of the repository that the reconstruction lacks. The audit
+decided which modules belong to the repository from the real repository's file list, which a
+pipeline without the repository does not have; `ghostrepo grade` takes them from the
+reconstruction's own top-level names instead, so it misses a package the reconstruction lacks
+entirely and does not handle a `src/` layout. The module check alone withheld 1,220 candidate
+verdicts; in 82 of them the failed import was not logged at run time (the package was
+absent from the reconstruction), and answering those would have added 30 silent errors
+(streamlink, whose package sits under `src/`). A **silent error** is a verdict that differs from the
+real repository's on a run that logged no main-tier signal.
 Confidence intervals are task-clustered bootstrap intervals; when no task has an event, or every unit
 is one, they are exact (Clopper-Pearson) intervals with each task as one trial.
 
 ### 6. LLM completion and the memorization test
 
 `scripts/llmfill_prepare.py` gives an agent the `trace_f0` world with every unwitnessed line replaced
-by a marker, the test files whole, the issue text and the task's dependencies (not the project), and
-asks it to restore the repository as it was before the fix, keeping every visible line in place
-(`check.py` enforces the rules). Agents were told not to reproduce the original project from memory,
-had no network, and were audited for reads outside their package (`scripts/audit_fill_agents.py`).
+by a marker, the test files whole, the issue text and the task's dependencies (not the project's
+code; its package metadata was installed), and asks it to restore the repository as it was before
+the fix, keeping every visible line in place (`check.py` checks that visible lines stay in place,
+line counts are kept and every file parses; grading resets the test files to their real versions).
+The agents' instructions are in [`scripts/llmfill_agent_workflow.js`](scripts/llmfill_agent_workflow.js);
+among them: do not reproduce the original project from memory, do not use the network, do not read
+outside your package. These were instructions, not isolation: the machine had network access. The
+transcripts were audited for all three (`scripts/audit_fill_agents.py`) and show no network use and
+no reads outside the package. The packages were prepared for audit tasks with few unwitnessed lines
+(20 to 2,500, fewest first) whose dependencies installed; 35 fills were completed. Four of them are
+tasks whose real environment the audit could not validate, and one (EXtra-data) is missing from the
+audit's results, so these five enter the memorization test but are not graded.
 `scripts/llmfill_grade.py` grades the filled repositories in the audit's own environment.
 
 The memorization test: take phrases inside string literals (at least 3 words and 15 characters) on
-lines the trace never showed, keep those that appear nowhere the agent could read them (the lines the
-trace showed, the test files, the task text, every package's metadata in its environment), and count
-how many the agent's files contain verbatim. Inference cannot produce a docstring sentence word for
-word; recall can. As a null, each repository's phrases are looked up in the fills of all *other*
-repositories.
+lines the trace never showed, keep those that appear in none of the material the agent was given
+(the lines the trace showed, the test files, the task text, every package's metadata in its
+environment), and count how many the agent's files contain verbatim. Inference is unlikely to produce
+a long docstring sentence word for word; recall can. Short phrases can be conventional, so the table
+also reports phrases of ten words or more. As a null, each repository's phrases are looked up in the
+fills of all *other* repositories. The installed dependencies' own files were readable too and are
+not in the filter: 188 of the phrases occur in them (47 recalled), and without those recall
+is 30.2% (`scripts/llmfill_sitepkg_check.py`).
 
 | | phrases | recalled verbatim |
 |---|---:|---:|
 | own fill, 35 repositories | 15,967 | 4,818 (30.2%) |
 | other repositories' fills (null) | 15,967 | 22 (0.14%) |
 | own fill, phrases of 10+ words | 5,779 | 1,580 (27.3%) |
-| own fill, without the two data-heavy repositories (country and element names) | 15,521 | 4,647 (29.9%) |
+| own fill, without django-countries and mendeleev (repositories built around country and element data) | 15,521 | 4,647 (29.9%) |
 
 ![Share of unforced phrases and names each repository's own fill writes verbatim, against the share found in other repositories' fills](results/figures/llm_fill_recall.png)
 
@@ -266,20 +301,21 @@ hidden lines whose names appear nowhere the agent could read them, its fill defi
 the same name, against 63 (1.9%) defined in other repositories' fills. Names can sometimes be guessed
 from a repository's conventions, so the phrase test is the stricter of the two.
 
-Eight of the 26 repositories with at least 20 such phrases had more than half recalled; examples
-include *"If you don't do this, Dask uses threads by default, which is not"* (EXtra-data) and *"Read
-PEtab COMBINE archive (http://co.mbine.org/documents/archive)."* (libpetab). The transcripts show no
-reads outside each agent's package. Recall is a lower bound on what the model knows: an agent that
+Eight of the 26 repositories with at least 20 such phrases had more than half recalled; recalled
+examples stored in the results include *"Can be used more than once to include several patterns."*
+(EXtra-data) and *"AssertionError: in case of invalid prior parameters"* (libpetab). Recall is a lower bound on what the model knows: an agent that
 writes only what the tests need recalls few docstrings (networkx: 1%).
 
 **Did any fill write the fix?** The agents never saw the fix or its tests and were told not to
 implement it, so the lines the gold patch adds are the repository's future; an environment that
 already contained them would accept a patch that does nothing. `scripts/llmfill_fixrecall.py`
-collects the added lines that sit in code the trace never showed, exist in no Python file of the base
-commit and appear nowhere the agent could read them: 41 lines in 14 repositories (in the other 21 the
-failed trace had seen every line the fix changes). The fills wrote one of them, a generic
+collects the added lines of at least 12 characters (comments aside) that sit in code the trace never
+showed, exist in no Python file of the base commit and appear nowhere the agent could read them: 41
+lines in 14 repositories. In 18 of the other 21 the fix touches only lines the trace showed; in ddt
+and redis-py the lines it adds in hidden code already exist elsewhere in the base code, and dacite's
+fix only deletes a hidden `@cache` (which its fill wrote). The fills wrote one of the 41, a generic
 `if ionization_energy is None:`, and none of the 29 that are 30 characters or longer. They wrote 18 of
-the 34 hidden lines the fix *removes* (13 of 24 long ones), for example pydantic's
+the 34 such lines the fix *removes* (13 of 24 long ones), for example pydantic's
 `make_namedtuple_validator(type_)` without the argument the fix adds: they rebuilt the bug, as asked.
 Whatever these fills recalled or inferred matched the code before the fix; none planted it.
 
@@ -308,9 +344,8 @@ that survives on a repository the model has never read is what this correlation 
 reproduce the task: no `FAIL_TO_PASS` test both passed with the gold patch and failed on the base. The graded tasks hold 1,224 candidate patches, 614 of which pass in the real repository. For
 99.7% of them, the real checkout's verdict matches the outcome the trajectory dataset records. The
 audit was interrupted once by a container restart and resumed from its saved per-task results with
-unchanged code. One task (EXtra-data), on which the builder crashed, was re-run alone after the fix
-in the self-audit log, with the current audit script; that script also gives the whole-file
-baselines the footprint's knowledge of the tree, which the other tasks' baselines lacked.
+unchanged code. The builder crashed on the 120th task (EXtra-data). The crash is fixed (self-audit log), but the
+task's re-run did not finish in time for these results, so it is not among them.
 
 | regime | tasks | Python source disclosed (median) | strict: correct patches rejected | strict: wrong patches accepted | validated pipeline: envs kept, wrong accepts | abstaining: candidates with a verdict | abstaining: silent errors / verdicts |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -340,26 +375,33 @@ and every silent error, by task and regime, in
 
 * **A trace alone does not make a grader.** Built from one failed trace (a median 6.2% of the
   Python source), a reconstruction's strict grader rejects 93% of correct patches. It rejects
-  them loudly: 99% of its wrong verdicts come with a signal. The abstaining grader therefore
-  answers only 7% of candidates. Stitching every trace of a task discloses a median 21%
-  of the source, and the grader then answers 21%.
+  them loudly: 99% of its wrong verdicts come with a signal, but so do 93% of its
+  correct rejections of wrong patches, so the abstaining grader answers only 7% of
+  candidates. Stitching every trace of a task discloses a median 21% of the source, and the
+  grader then answers 21%.
 * **Validating on the gold patch keeps graders that accept wrong patches.** A pipeline without ground
-  truth keeps the tests the gold patch passes in the reconstruction, and discards the environment if
-  none of them fails on the base. It keeps 12 of the 102 one-trace environments, and in those
-  it accepts 6% of wrong patches (3 tasks). The tests that would have caught
-  them failed on the gold patch too, and were dropped.
-* **The verifier footprint is what grading needs.** Disclosing what the tests execute on the base and
-  on the gold-patched repository, whole functions at a time (43% of the Python source), the
+  truth (simulated here on the required tests) keeps the tests the gold patch passes in the
+  reconstruction, and discards the environment if none of them fails on the base. It keeps
+  12 of the 102 one-trace environments, and in those it accepts 6% of wrong patches
+  (3 tasks). In two of those tasks (three of the four patches) the tests that would
+  have caught them failed on the gold patch too, and were dropped; in the third (electionguard) the
+  reconstruction passed the very test that fails the patch in the real repository.
+* **The verifier footprint gets most of the way.** Disclosing what the tests execute on the base and
+  on the gold-patched repository, whole functions at a time (43% of the Python source, plus
+  static facts), the
   abstaining grader answers 82% of candidates with 8 silent errors in 1,009
   verdicts. The base footprint alone, line by line (`fp_base`), answers 44%.
 * **Abstention is not random.** In `fp_base` the grader answers 49% of wrong patches but
   39% of correct ones: a correct patch runs code the base footprint lacks. Among answered
   candidates 44% pass, against 50% of all candidates, so a reward computed only where
   the grader answers is biased against correct patches. Adding the gold footprint (`fp_both`) removes
-  the bias (52% and 53%).
-* **Static facts buy coverage.** Without them (`fp_both_funcs_nofacts`) the same disclosure answers
-  58% instead of 82%: without facts every lookup miss in a partial module is a signal,
-  including misses that real code raises too.
+  the bias at line grain: it answers 52% of wrong and 53% of correct patches. At
+  function grain (`fp_both_funcs`) it reverses: 79% of wrong but 86% of correct
+  patches are answered, so 52.4% of answered candidates are correct against 50.2% of
+  all (+2.3 points, 95% CI 1.0 to 3.7). The whole-file baselines lean the same way (+1.3 and +1.2 points).
+* **Static facts buy coverage.** Without them (`fp_both_funcs_nofacts`), the same source disclosure
+  answers 58% instead of 82%: without facts every lookup miss in a partial module is a
+  signal, including misses that real code raises too.
 * **Silent errors.** Across the 16 reconstruction regimes the abstaining grader made
   118 silent errors in 8,460 verdicts (each candidate counted once per regime; the control
   adds 1,224 verdicts and 0 errors). Every one is a false reject; no regime accepted a
@@ -369,20 +411,22 @@ and every silent error, by task and regime, in
     imports the test module as a top-level module and its relative import fails at collection.
     pytest's probe for `__init__.py` is an existence check, which A2 does not log
     ([`redteam/filesystem/pytest_init_probe.py`](redteam/filesystem/pytest_init_probe.py)).
-  * yamlsettings, in the line-grain footprints (24): a harness bug. A hidden line at the end
-    of a method needed three lines of fill (a `finally` for an open `try`, a raise in the loop around
-    it, a raise in the method body) and had one, so the filler widened the gap over the witnessed
-    lines after it, among them the header `def load(...)` of the next method. `ExtensionRegistry.load`
-    disappeared, and a failed attribute lookup on a class or an instance is not logged
+  * yamlsettings, in the line-grain footprints (24): a harness bug. The filler gave a hidden
+    line at the end of a method three lines of fill (a `finally` for an open `try`, a raise in the
+    loop around it, a raise in the method body) where the gap had one, so it widened the gap over
+    the witnessed lines after it, among them the header `def load(...)` of the next method.
+    `ExtensionRegistry.load` disappeared. A failed attribute lookup on a class or an instance has no
+    run-time hook, and the check after the run counts it only when no file of the reconstruction
+    defines the name; `yamlsettings/yamldict.py` defines a module-level `load`
     ([`redteam/classbody/class_attribute_miss_unlogged.py`](redteam/classbody/class_attribute_miss_unlogged.py)).
-    The file's indentation profile shows that the hidden line sits after both blocks, so one raise
-    would have been enough. The fix is open: it changes other builds too, and the audit would have to
-    be run again.
-  * EZyRB, in the line-grain footprints (12): the three tests that pickle a model fail with an
-    `AttributeError`; the only signal is an unrelated external process (`lscpu`, any tier). Not
-    isolated.
-  * vector and flake8-bugbear, in the function-grain footprints (4 and 18): code read
-    without being run. numba compiles vector's functions from their bytecode, so a function it
+    The file's indentation profile puts the hidden line after both blocks, so one raise would have
+    been enough; the filler did not use it here. The fix is open: it changes other builds too, and
+    the audit would have to be run again.
+  * EZyRB, in `fp_base`, `fp_gold` and `fp_both` (12): the three tests that pickle a model
+    fail with an `AttributeError`; the only signal is an unrelated external process (`lscpu`, any
+    tier). Not isolated.
+  * vector and flake8-bugbear, in the function-grain footprints (4, in `fp_base_funcs` and
+    `fp_both_funcs`; 18, in all three): code read without being run. numba compiles vector's functions from their bytecode, so a function it
     compiles never runs as Python; the footprint leaves out the bodies it did not see run, and
     numba's compiler rejects the filler's `raise` (`TypingError`) without running it. bugbear's
     `test_selfclean_bugbear` runs flake8 on the package's own source, which then holds the filler's
@@ -390,8 +434,12 @@ and every silent error, by task and regime, in
   * diff_cover and mkdocs, in the whole-file baselines (24): these were built without the
     footprint's knowledge of the tree, so a `templates` directory was missing. The audit script now
     gives them that knowledge (self-audit log).
-  * ipopo, in `stitch_files` (6): a module no trace mentioned exists, against A2. It is logged at
-    the any tier.
+  * ipopo, in `stitch_files` (6): a harness bug. 13 of the task's 67 traces list
+    `pelix/ipopo/constants.py`, but one of them also yields a malformed path through it
+    (`pelix/ipopo/constants.py/pelix/ipopo/constants.py`). The builder takes any path with a child
+    for a directory, so `constants.py` became a directory and the whole-file copy landed inside it.
+    The import fails with `ModuleNotFoundError`, logged only at the any tier, and the check after the
+    run sees the path as present. Such paths occur in the traces of 5 of the 102 graded tasks.
 
   At trace level the few verdicts given are not reliable: in `trace_f0` 6 of 85
   are silent errors, all from submitit.
@@ -402,51 +450,84 @@ and every silent error, by task and regime, in
 
 ## Soundness contract
 
-A verdict from the abstaining grader equals the real repository's when the run logged no main-tier signal, under
-three assumptions; each is stated where it is enforced and measured where it is not:
+A verdict from the abstaining grader equals the real repository's when the run logged no main-tier
+signal, under three assumptions and outside the harness bugs listed under Known holes. Each
+assumption is stated where it is enforced; A1 and A3 are measured where they are not, and A2 is not
+measured:
 
 * **A1** (module and class level): unwitnessed lines there hold whole statements that bind names the
   witnessed code does not bind and do nothing else. Nothing may raise at import, so the fill cannot
-  check this; lookups of the missing names are logged, and with static facts a hidden side effect or
-  rebinding is logged where it would run.
-* **A2**: files and modules not known to exist do not exist. Imports of unknown modules and reads of
-  unknown files are logged at the any tier. Listings of directories with unknown entries are logged
-  at the main tier. Existence probes are not logged (see below).
+  check this. Lookups of the missing names are logged at module level (at class level only after the
+  run; see Known holes), and with static facts a hidden statement that calls something or assigns to
+  an attribute or item, or a hidden rebinding, is logged where it would run. The side effects of a
+  hidden `def` or `class` statement (a registering decorator, `__init_subclass__`, discovery through
+  `__subclasses__()`) are not logged, and the 11.1% under A3 does not count them.
+* **A2**: files and modules not known to exist do not exist. A failed import of an unknown submodule
+  of a package the reconstruction has, and a read of an unknown file, are logged at the any tier; an
+  unknown module of the repository is caught only after the run
+  ([Reward-fidelity audit](#5-reward-fidelity-audit)). Listings of a directory the reconstruction
+  has but does not know to be complete are logged at the main tier; listings of a directory it lacks
+  are not logged, and neither are existence probes (see below). How often A2 fails is not measured.
 * **A3**: hidden lines do not change the static meaning of witnessed code. Measured on the real
   repositories (`scripts/static_departures.py`): it fails in 7.5% of the audit tasks' trajectories with a partly seen Python
   file (11.1% counting hidden side effects at module and class level, which A1 covers); static facts
   make the loader enforce the real meaning.
 
 **Known holes.** After the audit, agents were asked to find runs that diverge from the real
-repository with nothing logged. Every repro they left was re-run on Python 3.9 and 3.13. They are in
-[`redteam/`](redteam/README.md), each a self-contained script, and fall into two classes.
+repository with no main-tier signal. Every repro they left was re-run on Python 3.13, and on the
+tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that holds pytest; the
+jinja2 cases only on 3.13). They are in [`redteam/`](redteam/README.md), each a self-contained
+script, and fall into three classes.
 
-* **Class level.** A1's mechanism logs a lookup of a name that a hidden line binds. It misses every
-  use that does not go through such a lookup:
-  * a hidden method that overrides an inherited one resolves to the base class or to `object`
-    (`__init__`, `__eq__`, `__len__`, an abstract method's implementation);
-  * dataclass fields, Enum members, NamedTuple fields and `__slots__` are read by enumerating the
-    class, not by name;
-  * `hasattr` probes and a hidden class `__getattr__` are never logged.
+* **Class level.** Nothing hooks attribute lookups on classes or instances. With static facts, a
+  class attribute whose witnessed binding a hidden line overrides becomes a stand-in that logs when
+  read. A name bound only on hidden lines is simply absent: a failed lookup of it is counted only
+  after the run (`undef_out`), if the test output shows the error and no file of the reconstruction
+  defines the name. Unlogged, therefore:
+  * a failed lookup of a name that another class or module defines (yamlsettings' `load`), or one the
+    code catches (`hasattr`, `getattr` with a default, `copy`'s probe for `__deepcopy__`);
+  * a hidden method that overrides an inherited one, which resolves to the base class or to `object`
+    (`__init__`, `__eq__`, `__len__`, an abstract method's implementation), and a hidden class
+    `__getattr__`;
+  * dataclass fields, Enum members, NamedTuple fields and `__slots__`, which are read by enumerating
+    the class, not by name;
+  * a hidden definition that registers itself (a subclass missing from an `__init_subclass__`
+    registry or from `__subclasses__()`, a hidden `@register` handler), even with static facts
+    ([`redteam/classbody/hidden_definition_registers.py`](redteam/classbody/hidden_definition_registers.py)).
 
-  A trajectory that shows a class's header line but hides a statement that binds a name in its body
-  occurs in 40% of the trajectories with a partly seen Python file.
+  A trajectory that shows a class's header line but hides a statement at the top level of its body
+  occurs in 40% of the 4,178 trajectories with a partly seen non-test Python file; one that hides a
+  module-level definition with a decorator that may register it, in 5.0%
+  ([`results/redteam_classbody_prevalence.json`](results/redteam_classbody_prevalence.json)).
 * **Files.** Existence probes on paths the reconstruction lacks are logged at no tier; only reads
-  are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Paths an
-  `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but are not created.
+  are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Listing a
+  directory the reconstruction lacks (`os.listdir`, `os.walk`, `glob`, `pathlib`) is not logged
+  either. Paths an `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but
+  are not created.
+* **Harness bugs.** The stand-in for a class attribute whose last binding is hidden is used silently
+  as a NamedTuple default or iterated as `__slots__`; a package whose `__init__.py` is unknown has no
+  `__file__`, so `importlib.resources` and `pkgutil.get_data` fail on it; a data file known to exist
+  but never shown is written empty, so size probes read 0 bytes; a file shown whole loses its
+  carriage returns and gains a final newline (repros in `redteam/classbody/` and
+  `redteam/filesystem/`).
 
-The audit itself found two more:
+The audit itself found three more:
 
 * **Definitions the filler gives up.** When a sound fill needs more lines than a gap has, the filler
   widens the gap over the witnessed lines after it. If one of them is a `def` or `class` line outside
-  a function, the definition disappears, and lookups of its name on a class are not logged
-  (yamlsettings, under [Reward fidelity](#reward-fidelity)).
+  a function, the definition disappears; a failed lookup of its name on a class is counted after the
+  run only if no file of the reconstruction defines that name (yamlsettings, under
+  [Reward fidelity](#reward-fidelity)).
+* **Paths through a file.** A trace can yield a malformed path that runs through a file. The builder
+  takes any path with a child for a directory, so the file becomes a directory and imports of it fail
+  with only an any-tier signal (ipopo, under [Reward fidelity](#reward-fidelity)).
 * **Code read without being run.** numba compiles a function from its bytecode, so a function it
   compiles never runs as Python. The coverage-based footprint therefore lacks the parts of it the
   tests did not run in Python, and the compiler rejects the filler's `raise` without running it
   (vector). A test that lints the package's own source reads the filler's lines as text (flake8 on
   flake8-bugbear). Both are under [Reward fidelity](#reward-fidelity). The same holds for any tool
-  that reads code instead of running it.
+  that reads code without running it in a monitored Python frame: a separate process, a compiler of
+  bytecode, or `inspect`, `linecache` and `tokenize`.
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
@@ -454,39 +535,44 @@ measure how much.
 
 ## Self-audit log
 
-Every audit so far found something. Each finding below was reproduced, fixed and covered by a test;
-the commit messages give the details.
+Every audit so far found something. Each finding below was reproduced. Rows marked **open** are not
+fixed; the others were fixed, most with a regression test, in the commits cited (the commit messages
+give the details).
 
 | how it was found | what was wrong | fix |
 |---|---|---|
-| smoke run of the audit | a gap inside a list became blank lines: nba_api's teams table came out empty and a test failed with no signal (a silent false reject) | gaps in literals, calls and strings become stand-ins that raise or log (`bfd6c81`, `9b2fded`) |
+| smoke run of the audit | a gap inside a list became blank lines: nba_api's teams table came out empty and a test failed with no signal (a silent false reject) | gaps in literals, calls and strings become stand-ins that raise or log (`bfd6c81`; the smoke run's other loudness holes: `9b2fded`) |
 | self-audit of the harness | the project's editable install was never removed, so a reconstruction lacking a module could import it from the real checkout | scrub the install's import hooks; any touch of the real tree is logged as a leak (`ec150f2`); none occurred in the audit |
 | self-audit of the harness | a patch inserted above an unwitnessed `if` paired the header's `else` with the patch's own `if` | a gap followed by a shallower clause holds a header that raises (`ec150f2`) |
 | first end-to-end test of disclosure on demand | a gap after a nested block could be skipped (an `if` not taken, an empty loop), so the function fell off its end and returned `None` silently | leave the blocks with a raise at the shallowest level of the function (`df2aab0`) |
 | first full audit | 30 silent false rejects in nipype: with its `__init__.py` unknown, pytest treated the package as a plain directory and every candidate failed on a relative import | log such a directory on `sys.path` as a signal (`4742d79`) |
 | adversarial review by agents | fills that paired an `else` with the wrong `if`, skipped a one-line dedent, swallowed handlers with `finally: pass`, hid code in a docstring gap | rewrite the filler: inside a function every path out of the code before a gap and into the code after it passes a raise (`9abd431`) |
 | adversarial review by agents | tests that mock `open()` swallowed hit-log records; child Pythons without the hooks ran unlogged; patch lines with unknown context were placed as statements | log with `os.open`/`os.write`/`os.close` captured at startup; log child Pythons that lack the hooks; unknown-context patch lines join the gap (`33677e3`) |
-| static measurement on the real repositories | hidden `yield`s, decorators and rebindings change visible code without running (7.5% of trajectories) | static facts and a loader that enforces them (`7bcbcf0`) |
+| static measurement on the real repositories | hidden `yield`s, decorators and rebindings change visible code without running (7.5% of the audit tasks' trajectories with a partly seen Python file) | static facts and a loader that enforces them (`7bcbcf0`) |
 | audit with static facts | facts cost coverage: datalad's `COPY_BUFSIZE`, whose last binding sits in an `except` clause that never runs, was deleted on every import; a comment-only run after a gap closed a `try` and broke django-countries' `except ImportError`; traps at function-body level fired in nearly every run | facts signal hidden code in the branch where it runs; comment-only runs join the gap; an indentation profile bounds fills (`5831ed6`) |
 | grading the LLM fills | fills were graded in a different dependency set than the audit; recall of the original code was unmeasured | grade in the audit's environment and check it reproduces the real verdicts; memorization test with a null (`3ebe475`) |
-| writing this README | 7 instances had trajectories in two parquet shards and were analysed as two partial instances each | merge trajectories per instance across shards; summary counts change, rates move by under 0.5% |
-| tracing why disclosure on demand stalled at 7% coverage from an empty start | gaps were logged in the patched copy the tests ran in but looked up in the reconstruction, so no gap was ever asked for; a module whose import-time code was all disclosed stayed partial, so a star import's lookup of `__all__` kept signalling | map hits back to the reconstruction; disclose a file's static facts with its code (`20e929c`) |
+| writing this README | 7 instances had trajectories in two parquet shards and were analysed as two partial instances each | merge trajectories per instance across shards; summary counts change, rates move by under 0.5% (`9c5c49b`) |
+| tracing why disclosure on demand, started empty, stalled at 7% coverage on one small task (typed_environment_configuration) | gaps were logged in the patched copy the tests ran in but looked up in the reconstruction, so no gap was ever asked for; a module whose import-time code was all disclosed stayed partial, so a star import's lookup of `__all__` kept signalling | map hits back to the reconstruction; disclose a file's static facts with its code (`20e929c`) |
 | building the quickstart example | that mapping read base line numbers off the gap markers, which applying a patch renumbers: a run below an inserted line asked for the patched copy's line 15 instead of base line 13 | shift line numbers by the patch's hunks (`eec8040`) |
 | running the quickstart as its README writes it | `ghostrepo world -o` failed when the output directory did not exist | create it (`eec8040`) |
 | measuring what the static facts disclose | the facts were described as names and line numbers only | they hold no code text, but they are a median 51% of the size of the source they describe; the README now says so (`0c73e1a`) |
 | rehearsing the post-audit analysis on partial results | the analysis crashed on the footprint key of the facts ablation | fixed before the full results existed (`3c6cd32`) |
 | first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
-| silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and nothing was logged | after the audit, the audit script gives them the footprint's tree facts; the numbers above for these two regimes use the old construction |
-| the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs. The change alters only builds that crashed, so the task was re-run alone; regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises` |
-| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a module no trace mentioned (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
-| red team after the audit (agents; every repro re-run on Python 3.9 and 3.13) | class-level hidden code changes behaviour without a missed lookup (overrides, dunders, dataclass and Enum fields, `hasattr`); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/`, prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
+| silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and mkdocs and nothing was logged | after the audit, the audit script gives them the footprint's tree facts (`1944dc8`); the numbers above for these two regimes use the old construction |
+| the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs; the change alters only builds that crashed (`51caf73`). Regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises`. The task's re-run did not finish in time for the results above |
+| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
+| red team after the audit (agents; every repro re-run on Python 3.13 and on the tasks' Python 3.9) | class-level hidden code changes behaviour with nothing logged (failed lookups, overrides, dunders, dataclass and Enum fields, `hasattr`, definitions that register themselves); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/` (`2538d74`), prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
+| fact-checking this README against the code (agents) | it said class-level lookups and unknown top-level modules were logged at run time: both are caught only after the run, from the test output, and the audit decided the module check from the real repository's file list; `dyn_silent.py` counted the complete control's directory listings as signals | the text now says what is logged where ([Reward-fidelity audit](#5-reward-fidelity-audit), [Known holes](#soundness-contract)); `dyn_silent.py` counts the control as `analyze_dyn.py` does. **Open**: a module check without the real file list, and `grade`'s handling of a `src/` layout |
 
 ## Reproduce
 
 Paths to the data and repositories are set with `GHOST_DATA` (the trajectory parquet files and
 `swe_bench_extra.parquet`; default `data/nebius`) and `GHOST_REPOS` (bare clones; default
 `data/repos`); see `scripts/common.py`. The audit's working directories (`GHOST_WORK`,
-`GHOST_ASK_WORK`) default to the system's temporary directory.
+`GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built
+with CPython 3.9 (for example `uv python install 3.9`); set `GHOST_PY` to that interpreter. The
+published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py` gives the
+whole-file baselines and the control the footprint's tree facts, so those rows will differ.
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment
@@ -502,7 +588,7 @@ python scripts/fidelity.py 150                        # witnessed lines vs real 
 
 # reward-fidelity audit (tasks: results/audit_tasks.json)
 python scripts/dyn_eligible.py eligible.json
-python scripts/dyn_extract.py eligible.json TASKS/ 120
+python scripts/dyn_extract.py eligible.json TASKS/ 120   # 119 of the 120 in results/audit_tasks.json (a tie: pydantic-4012 instead of 4225)
 python scripts/dyn_run.py TASKS/ OUT/ --workers 4 --timeout-scale 2
 python scripts/analyze_dyn.py OUT/ results.json --fig FIG/
 python scripts/dyn_table.py results.json              # the table under Reward fidelity
@@ -517,12 +603,16 @@ for f in redteam/*/*.py; do python "$f"; done
 python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_prevalence.json
 
 # LLM completion
-python scripts/llmfill_prepare.py TASKS/ OUT/ PKG/ 40  # then an agent fills each PKG/<task>/world
+python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json
+# an agent fills each PKG/<task>/world (instructions: scripts/llmfill_agent_workflow.js, a Claude Code workflow)
 python scripts/audit_fill_agents.py TRANSCRIPTS/       # did any agent read outside its package?
 python scripts/llmfill_grade.py TASKS/ OUT/ PKG/ FILL_OUT/
 python scripts/llmfill_grade.py TASKS/ - PKG/ MEMO/ --memo-only
 python scripts/llmfill_memo_summary.py MEMO/ PKG/ --out results/llmfill_memorization.json
+python scripts/llmfill_sitepkg_check.py results/llmfill_memorization.json MEMO/ PKG/
 python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
+python scripts/llmfill_fidelity.py OUT/ results/llmfill_memorization.json results/llmfill_fidelity.json FILL_OUT/
+python scripts/figures_memo.py results/llmfill_memorization.json results/figures/llm_fill_recall.png
 ```
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
@@ -537,9 +627,19 @@ python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 * A1 and A2 are assumptions, and they leak more than their wording suggests. Hidden import-time side
   effects, hidden class-level code, files nobody mentioned and existence probes can change a verdict
   without a signal ([Known holes](#soundness-contract), [`redteam/`](redteam/README.md)).
-* The self-audit log shows that every round of auditing so far has found something. The red team ran
-  out of budget before every surface had been attacked: introspection of hidden text, the import
-  system, control flow around gaps, patch application, and process boundaries were not reached.
+* Beyond the assumptions, the builder gave up a witnessed definition to make room for a fill
+  (yamlsettings) and turned a file into a directory (ipopo), tools that read code instead of running
+  it saw the filler (vector, flake8-bugbear), and the whole-file baselines were built without tree
+  facts (diff_cover, mkdocs). These caused 76 of the 118 silent errors; 30
+  (submitit) come from an unlogged existence probe (A2), and 12 (EZyRB) are unexplained.
+* The audit's check for a missing module of the repository used the real repository's file list
+  ([Reward-fidelity audit](#5-reward-fidelity-audit)); a grader that lacks it would have made
+  30 more silent errors here.
+* The self-audit log shows that every round of auditing so far has found something. The red team
+  attacked two surfaces, class bodies and the file system (the import system only through
+  file-system probes). Introspection of hidden text, control flow around gaps, patch application and
+  process boundaries were not attacked, and the audit itself found silent errors in the first
+  (flake8 and numba reading the filler).
 * The LLM fills come from one model family, and the memorization test uses string literals as the
   probe. The link between recall and grading errors is a correlation across 23 repositories: it
   does not show that recall causes the accuracy (repositories a model knows well may also be easier

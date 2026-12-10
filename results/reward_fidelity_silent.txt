@@ -133,5 +133,5 @@ silentFR tcalmant__ipopo-120 stitch_files aee3c41e hits= {'nomodule': 1} fails= 
 silentFR tcalmant__ipopo-120 stitch_files b9147de4 hits= {'nomodule': 1} fails= ['tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_late_binding', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_immediate_rebind', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_incomplete_properties']
 silentFR tcalmant__ipopo-120 stitch_files db5c64ab hits= {'nomodule': 1} fails= ['tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_late_binding', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_immediate_rebind', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_incomplete_properties']
 NOT DONE testing-cabal__systemfixtures-9 install 
-{'graded': 20808, 'abstain': 11201, 'silentFR': 118}
+{'graded': 20808, 'abstain': 11124, 'silentFR': 118}
 per task: {'facebookincubator__submitit-38': 30, 'KyleJamesWalker__yamlsettings-36': 24, 'PyCQA__flake8-bugbear-161': 18, 'Bachmann1234__diff_cover-210': 12, 'mathLab__EZyRB-213': 12, 'mkdocs__mkdocs-2916': 12, 'tcalmant__ipopo-120': 6, 'scikit-hep__vector-444': 4}

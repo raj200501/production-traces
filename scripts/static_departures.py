@@ -89,6 +89,9 @@ def one_task(task_file: str) -> dict:
         # a lost local that nothing else names fails loudly when read: not a silent risk
         if any(hit[k] for k in KINDS if k not in ("local_spurious", "local_lost")):
             per_traj_any["any_risky"] += 1
+        # the same without hidden side effects at module or class level, which are A1's, not A3's
+        if any(hit[k] for k in KINDS if k not in ("local_spurious", "local_lost", "effect_hidden")):
+            per_traj_any["static_risky"] += 1
     return {"instance_id": meta["instance_id"], "n_trajs": len(trajs), "n_trajs_partial": n_traj_with_partial,
             "counts": dict(agg), "trajs_with": dict(per_traj_any), "examples": examples}
 
@@ -120,7 +123,8 @@ def main() -> None:
                 tasks_with[k] += 1
     summary = {"tasks": len(res), "trajectories": n_trajs, "trajectories_with_partial_py": n_partial,
                "totals": dict(tot), "trajectories_with": dict(tw), "tasks_with": dict(tasks_with),
-               "rate_trajectories_any_risky": tw["any_risky"] / max(1, n_partial)}
+               "rate_trajectories_any_risky": tw["any_risky"] / max(1, n_partial),
+               "rate_trajectories_static_risky": tw["static_risky"] / max(1, n_partial)}
     with open(a.out, "w") as fh:
         json.dump({"summary": summary, "tasks": sorted(res, key=lambda r: r["instance_id"])}, fh, indent=1)
     print(json.dumps(summary, indent=1))
