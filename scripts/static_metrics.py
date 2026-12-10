@@ -4,7 +4,7 @@ For each instance: per-trajectory coverage of the reference fix (edit / hunk / s
 of the test patch, disclosure, counterfactual sufficiency for every other trajectory on the same
 task, stitching curves, and union metrics. Writes one JSON line per instance.
 
-Usage: python scripts/static_metrics.py PARSED_DIR OUT_JSONL
+Usage: python scripts/static_metrics.py PARSED_DIR OUT_JSONL [--only IID ...]
 """
 
 from __future__ import annotations
@@ -185,9 +185,16 @@ def analyse_instance(inst: str, recs: list[dict], meta: dict, store: RepoStore) 
 
 
 def worker(args):
-    shard, insts, out_path = args
-    with open(shard, "rb") as fh:
-        data = pickle.load(fh)
+    """Analyse a chunk of instances. An instance's trajectories can sit in several shards (the
+    parquet files are not grouped by instance): all of them are merged before it is analysed."""
+    shards, insts, out_path = args
+    data: dict = {}
+    for shard in shards:
+        with open(shard, "rb") as fh:
+            part = pickle.load(fh)
+        for inst in insts:
+            if inst in part:
+                data.setdefault(inst, []).extend(part[inst])
     meta = META_CACHE["meta"]
     store = RepoStore(REPOS)
     lines = []
@@ -221,14 +228,22 @@ def main() -> None:
                 done.add(json.loads(ln)["instance_id"])
             except Exception:  # noqa: BLE001
                 pass
-    tasks = []
+    if len(sys.argv) > 3 and sys.argv[3] == "--only":
+        want &= set(sys.argv[4:])
+    where: dict = {}  # instance -> every shard holding some of its trajectories
     for shard in sorted(glob.glob(os.path.join(parsed_dir, "*.pkl"))):
         with open(shard, "rb") as fh:
             keys = list(pickle.load(fh).keys())
-        mine = [k for k in keys if k in want and k not in done]
-        # chunk so that 4 workers share the shards
+        for k in keys:
+            if k in want and k not in done:
+                where.setdefault(k, []).append(shard)
+    groups: dict = {}  # chunk the instances by the shards they need, so 4 workers share them
+    for k, shards in sorted(where.items()):
+        groups.setdefault(tuple(shards), []).append(k)
+    tasks = []
+    for shards, mine in sorted(groups.items()):
         for c in range(0, len(mine), 40):
-            tasks.append((shard, mine[c : c + 40], out))
+            tasks.append((list(shards), mine[c : c + 40], out))
     print(f"{len(tasks)} tasks, {sum(len(t[1]) for t in tasks)} instances", flush=True)
     with Pool(4, initializer=init, initargs=(meta,)) as pool:
         tot = 0
