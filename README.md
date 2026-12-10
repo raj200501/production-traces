@@ -178,6 +178,8 @@ repositories.
 | own fill, phrases of 10+ words | 5,779 | 1,580 (27.3%) |
 | own fill, without the two data-heavy repositories (country and element names) | 15,521 | 4,647 (29.9%) |
 
+![Share of unforced phrases and names each repository's own fill writes verbatim, against the share found in other repositories' fills](results/figures/llm_fill_recall.png)
+
 The same test on code structure gives supporting evidence: of 3,373 functions and classes defined on
 hidden lines whose names appear nowhere the agent could read them, its fill defines 1,789 (53.0%) under
 the same name, against 63 (1.9%) defined in other repositories' fills. Names can sometimes be guessed
