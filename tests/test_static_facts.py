@@ -195,3 +195,124 @@ def test_departures_name_what_a_reconstruction_without_facts_gets_wrong():
         src, k = build_python_file(known, len(rl))
         dep = scope_departures(src, scope_facts(real), build_python_file.last_kept_lines)
         assert dep[kind], (kind, {a: b for a, b in dep.items() if b})
+
+
+BRANCH = ("import os\n"                                  # 1
+          "try:\n"                                       # 2
+          "    from shutil import COPY_BUFSIZE\n"        # 3
+          "except ImportError:\n"                        # 4
+          "    COPY_BUFSIZE = 1\n"                       # 5 hidden: the branch never ran
+          "FLAG = bool(os.environ.get('GX_FLAG'))\n"     # 6
+          "X = 1\n"                                      # 7
+          "if FLAG:\n"                                   # 8
+          "    X = 2\n"                                  # 9 hidden
+          "if FLAG:\n"                                   # 10
+          "    print('effect')\n"                        # 11 hidden (a side effect)
+          "Y = 1\n"                                      # 12
+          "if FLAG:\n"                                   # 13
+          "    Y = 2\n"                                  # 14 hidden: not Y's last binding
+          "if os.environ.get('GX_NEVER'):\n"             # 15
+          "    Y = 3\n"                                  # 16
+          "if FLAG:\n"                                   # 17
+          "    W = 2\n"                                  # 18 hidden, but always rebound after
+          "W = 3\n"                                      # 19
+          "class C:\n"                                   # 20
+          "    a = 1\n"                                  # 21
+          "    if FLAG:\n"                               # 22
+          "        a = 2\n"                              # 23 hidden
+          "Z = 1\n"                                      # 24
+          "if FLAG:\n"                                   # 25 hidden: no witnessed header around 26
+          "    Z = 2\n")                                 # 26 hidden
+BRANCH_HIDDEN = {5, 9, 11, 14, 18, 23, 25, 26}
+BRANCH_SCRIPT = ("import shutil\nfrom pkg import m\n"
+                 "out = [m.COPY_BUFSIZE == shutil.COPY_BUFSIZE, m.X, m.Y, m.W, m.C.a]\n"
+                 "try:\n    out.append(m.Z)\nexcept AttributeError:\n    out.append('undefined')\nprint(out)\n")
+
+
+def test_a_hidden_binding_in_a_branch_is_signalled_only_when_the_branch_runs(tmp_path, py):
+    # without facts the branch's bindings are silently lost when it runs
+    root, log, env = _ghost(tmp_path, BRANCH, BRANCH_HIDDEN, with_facts=False)
+    r = _run(py, root, dict(env, GX_FLAG="1"), BRANCH_SCRIPT)
+    assert r.stdout.strip() == "[True, 1, 1, 3, 1, 1]" and _hits(log) == [], r.stdout + r.stderr
+    # with them: the import that does not take the branches is exact (a name bound in an except
+    # clause that never ran keeps its value), except for Z, whose hidden binding sits under a
+    # hidden header and is therefore unknown
+    root, log, env = _ghost(tmp_path / "f", BRANCH, BRANCH_HIDDEN)
+    r = _run(py, root, env, BRANCH_SCRIPT)
+    assert r.stdout.strip() == "[True, 1, 1, 3, 1, 'undefined']", r.stdout + r.stderr
+    hits = _hits(log)
+    assert len(hits) == 1 and hits[0].startswith("undef") and hits[0].endswith(".Z"), hits
+    # the import that takes them signals every hidden line it may have run, and only those
+    log.unlink()
+    r = _run(py, root, dict(env, GX_FLAG="1"), BRANCH_SCRIPT)
+    assert r.returncode == 0, r.stderr
+    assert [_tail(h) for h in _hits(log) if h.startswith("gap")] == [
+        "gap m.py:9", "gap m.py:11", "gap m.py:14", "gap m.py:23"]
+
+
+def test_a_patch_that_moves_a_hidden_line_into_another_branch_drops_where_it_was(tmp_path, py):
+    real = ("import os\n"                                 # 1
+            "FLAG = bool(os.environ.get('GX_FLAG'))\n"    # 2
+            "X = 1\n"                                     # 3
+            "if FLAG:\n"                                  # 4
+            "    A = 1\n"                                 # 5
+            "    B = 2\n"                                 # 6
+            "    C = 3\n"                                 # 7
+            "    D = 4\n"                                 # 8
+            "    X = 2\n")                                # 9 hidden, outside the hunk's context
+    root, log, env = _ghost(tmp_path, real, {9})
+    patch = ("diff --git a/pkg/m.py b/pkg/m.py\n--- a/pkg/m.py\n+++ b/pkg/m.py\n"
+             "@@ -4,3 +4,4 @@\n if FLAG:\n     A = 1\n+else:\n     B = 2\n")
+    apply_patch_edits(str(root), patch)
+    import json
+    facts = json.loads((root / FACTS_MANIFEST).read_text())["pkg/m.py"]
+    assert facts["names"]["X"] == [3, 10] and "10" not in facts["where"], facts
+    # X = 2 now runs when FLAG is unset: the loader cannot place it, so X is unknown
+    r = _run(py, root, env, "from pkg import m\ntry:\n    print(m.X)\nexcept AttributeError:\n    print('undefined')\n")
+    assert r.stdout.strip() == "undefined", r.stdout + r.stderr
+    assert [h.split(" ")[0] for h in _hits(log)] == ["undef"], _hits(log)
+
+
+MISS = ("try:\n"                                       # 1
+        "    trivial = (int, basestring)\n"            # 2 NameError on Python 3, as in the real module
+        "except NameError:\n"                          # 3
+        "    trivial = (int, str)\n"                   # 4
+        "def helper():\n"                              # 5
+        "    return 1\n"                               # 6 hidden: the module is partial
+        "X = 1\n"                                      # 7
+        "X = 2\n")                                     # 8 hidden: X is unknown
+
+
+def test_with_facts_only_names_a_hidden_line_binds_are_logged_when_missing(tmp_path, py):
+    script = ("from pkg import m\nassert m.trivial == (int, str)\n"
+              "assert getattr(m, '_pytestfixturefunction', None) is None\n"  # a tool's probe
+              "try:\n    m.X\nexcept AttributeError:\n    print('X unknown')\n")
+    root, log, env = _ghost(tmp_path, MISS, {6, 8}, with_facts=False)
+    r = _run(py, root, env, script)
+    assert r.returncode == 0, r.stderr
+    assert len(_hits(log)) == 2, _hits(log)  # basestring and the probe: noise that makes a grader abstain
+    root, log, env = _ghost(tmp_path / "f", MISS, {6, 8})
+    r = _run(py, root, env, script)
+    assert r.stdout.strip() == "X unknown", r.stdout + r.stderr
+    hits = _hits(log)
+    assert len(hits) == 1 and hits[0].startswith("undef") and hits[0].endswith(".X"), hits
+
+
+def test_a_star_import_keeps_every_miss_logged(tmp_path, py):
+    real = ("from os.path import *\n"  # 1: binds names no line names
+            "def f():\n"               # 2
+            "    return 1\n")          # 3 hidden
+    root, log, env = _ghost(tmp_path, real, {3})
+    r = _run(py, root, env, "from pkg import m\nassert getattr(m, 'nothere', None) is None\n")
+    assert r.returncode == 0, r.stderr
+    assert [h.split(" ")[0] for h in _hits(log)] == ["undef"], _hits(log)
+
+
+def test_a_class_body_name_a_hidden_line_binds_is_still_logged(tmp_path, py):
+    real = ("class C:\n"          # 1
+            "    a = 1\n"         # 2 hidden
+            "    b = a + 1\n")    # 3
+    root, log, env = _ghost(tmp_path, real, {2})
+    r = _run(py, root, env, "from pkg import m\n")
+    assert "NameError" in r.stderr
+    assert [_tail(h) for h in _hits(log)] == ["undef m.py:a"], _hits(log)

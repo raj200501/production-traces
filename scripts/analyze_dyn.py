@@ -32,8 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ghostrepo.runner import SIGNAL_ANY, SIGNAL_CORE, SIGNAL_MAIN  # noqa: E402
 
 REGIME_ORDER = [
-    "control_full", "trace_f0", "trace_f1", "trace_s0", "trace_f0_files", "stitch_all", "stitch_files",
-    "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_funcs", "fp_both_funcs",
+    "control_full", "trace_f0", "trace_f0_facts", "trace_f1", "trace_s0", "trace_f0_files", "stitch_all", "stitch_files",
+    "fp_base", "fp_gold", "fp_both", "fp_base+trace_f0", "fp_base_funcs", "fp_both_funcs", "fp_both_funcs_nofacts",
     "fp_base_files", "fp_gold_files", "llm_fill_f0",
 ]
 
@@ -42,18 +42,45 @@ def load(out_dir: str) -> list[dict]:
     return [json.load(open(f)) for f in sorted(glob.glob(os.path.join(out_dir, "*.json")))]
 
 
+def exact_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float, float]:
+    """Clopper-Pearson interval for k events in n independent trials."""
+    if n <= 0:
+        return float("nan"), float("nan"), float("nan")
+    from scipy.stats import beta
+
+    lo = 0.0 if k == 0 else float(beta.ppf(alpha / 2, k, n - k + 1))
+    hi = 1.0 if k == n else float(beta.ppf(1 - alpha / 2, k + 1, n - k))
+    return k / n, lo, hi
+
+
 def boot_ci(per_task: list[tuple[float, float]], n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
-    """Ratio estimate sum(num)/sum(den) with a task-clustered bootstrap CI."""
+    """Ratio estimate sum(num)/sum(den) with a task-clustered bootstrap CI.
+
+    When no task has an event (or every unit is one), every resample gives the same ratio and the
+    bootstrap interval has zero width. The interval is then the exact one for the number of tasks
+    (each task one trial, so units within a task count once): conservative, never zero width."""
     arr = np.array([x for x in per_task if x[1] > 0], dtype=float)
     if len(arr) == 0:
         return float("nan"), float("nan"), float("nan")
     est = arr[:, 0].sum() / arr[:, 1].sum()
+    if arr[:, 0].sum() == 0 or np.all(arr[:, 0] == arr[:, 1]):
+        _, lo, hi = exact_ci(0 if arr[:, 0].sum() == 0 else len(arr), len(arr))
+        return float(est), lo, hi
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, len(arr), size=(n, len(arr)))
     num = arr[:, 0][idx].sum(1)
     den = arr[:, 1][idx].sum(1)
     bs = num / np.maximum(den, 1e-9)
     return float(est), float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))
+
+
+def fp_footprints(name: str) -> set[str]:
+    """The verifier footprints (dyn_run's labels) a footprint regime is built from."""
+    if not name.startswith("fp_"):
+        return set()
+    grain = "_funcs" if "_funcs" in name else ""
+    body = name[3:].split("+")[0].replace("_funcs", "").replace("_files", "")
+    return {lab + grain for lab in {"base": ["base"], "gold": ["gold"], "both": ["base", "gold"]}[body]}
 
 
 def grade(task: dict, reg: dict) -> dict:
@@ -79,7 +106,34 @@ def grade(task: dict, reg: dict) -> dict:
     # runs that touched the real checkout (must be zero: the harness forbids it and logs it)
     c["leak_runs"] = sum(1 for x in runs.values() if (x.get("hits") or {}).get("leak"))
     c["n_runs"] = len(runs)
-    own = {s["hash"]: k for k, s in task.get("sources", {}).items()}
+    # every graded run, not only candidates: the reconstruction's gold and base runs too (the real
+    # gold passes every required test by construction; the real base fails one)
+    real_status = {"gold": task["real_gold"]["status"], "base": task["real_base"]["status"]}
+    real_status.update({h: x["status"] for h, x in task.get("real_runs", {}).items()})
+    for lab in ("gold", "base"):
+        sig = any((runs[lab].get("hits") or {}).get(k) for k in SIGNAL_MAIN)
+        if bool(runs[lab]["verdict"]) != all(real_status[lab].get(t) == "PASSED" for t in req):
+            c[f"{lab}_wrong"] += 1
+            c[f"{lab}_wrong_silent"] += int(not sig)
+    # per test: an outcome that differs from the real run's, in a run that logged no signal. A
+    # verdict can agree while tests disagree (a candidate failing for another reason), and a test
+    # flip is what a per-test reward (or a training signal built from test names) would inherit.
+    for h, x in runs.items():
+        rs = real_status.get(h)
+        if rs is None:
+            continue
+        sig = any((x.get("hits") or {}).get(k) for k in SIGNAL_MAIN)
+        for t in req:
+            flip = (x["status"].get(t) == "PASSED") != (rs.get(t) == "PASSED")
+            c["tests_compared"] += 1
+            c["test_flips"] += int(flip)
+            if not sig:
+                c["tests_unsignalled"] += 1
+                c["test_flips_silent"] += int(flip)
+    # a patch two source traces both wrote is "own" for each of them
+    own: dict[str, set[str]] = defaultdict(set)
+    for k, src in task.get("sources", {}).items():
+        own[src["hash"]].add(k)
     for cand in task["candidates"]:
         h = cand["hash"]
         if h not in runs:
@@ -95,7 +149,7 @@ def grade(task: dict, reg: dict) -> dict:
             c[f"val_{pos}"] += 1
             c[f"val_{'TP' if real and v_val else 'FN' if real else 'FP' if v_val else 'TN'}"] += 1
         # on-path: the patch written by the very trace the reconstruction came from
-        tag = "own" if h in own and reg.get("_source") == own[h] else "other"
+        tag = "own" if reg.get("_source") in own.get(h, ()) else "other"
         c[f"{tag}_{pos}"] += 1
         c[f"{tag}_{'FN' if real and not v_strict else 'FP' if (not real and v_strict) else 'ok'}"] += 1
         if real and not v_strict:
@@ -178,21 +232,35 @@ def main() -> None:
     regs: dict[str, dict] = {}
     for name in REGIME_ORDER:
         per = []
+        n_degenerate = 0
         for t in done:
             reg = t["regimes"].get(name)
             if reg is None:
                 continue
+            # a footprint whose tests ran while the tracer saw nothing says nothing about what the
+            # tests need: leave those tasks out of the regimes built from it (and count them)
+            if fp_footprints(name) & set(t.get("footprint_degenerate") or []):
+                n_degenerate += 1
+                continue
             if name.startswith("trace_") and not name.endswith("_files"):
-                reg = dict(reg, _source=name.split("_", 1)[1])
+                reg = dict(reg, _source=name.split("_")[1])
             elif name == "llm_fill_f0":
                 reg = dict(reg, _source="f0")
             per.append((t, reg, grade(t, reg)))
         if not per:
             continue
-        r: dict = {"n_tasks": len(per)}
+        r: dict = {"n_tasks": len(per), "n_excluded_degenerate_footprint": n_degenerate}
         fr = [reg["disclosure"]["frac_bytes"] for _, reg, _ in per]
         r["disclosure_median"] = float(np.median(fr))
         r["disclosure_mean"] = float(np.mean(fr))
+        # the same share of the repository's Python source only (data files and docs excluded)
+        fp = [reg["disclosure"].get("frac_py_bytes", reg["disclosure"]["frac_bytes"]) for _, reg, _ in per]
+        r["disclosure_py_median"] = float(np.median(fp))
+        r["disclosure_py_mean"] = float(np.mean(fp))
+        fb = [reg.get("build", {}).get("facts_bytes", 0) for _, reg, _ in per]
+        if any(fb):
+            r["facts_bytes_median"] = float(np.median(fb))
+            r["facts_files_median"] = float(np.median([reg["build"].get("facts_files", 0) for _, reg, _ in per]))
         r["disclosure_files_median"] = float(np.median([reg["disclosure"]["files"] for _, reg, _ in per]))
         for key in ("gold_pass_strict", "base_fail_strict", "valid_strict", "valid_validated"):
             r[key] = sum(c[key] for _, _, c in per) / len(per)
@@ -225,6 +293,20 @@ def main() -> None:
         r["n_abstained"] = sum(c["abst_skip_P"] + c["abst_skip_N"] for _, _, c in per)
         r["n_silent_FR"] = sum(c["abst_FN"] for _, _, c in per)  # wrong verdicts with no signal
         r["n_silent_FA"] = sum(c["abst_FP"] for _, _, c in per)
+        # silent errors: exact intervals, per verdict (runs as independent trials) and per task
+        # (a task with any silent error counts once: robust to errors clustering within a task)
+        n_verdicts = sum(c["abst_P"] + c["abst_N"] for _, _, c in per)
+        r["silent_rate"] = exact_ci(r["n_silent_FR"] + r["n_silent_FA"], n_verdicts)
+        r["silent_task_rate"] = exact_ci(sum(1 for _, _, c in per if c["abst_FN"] + c["abst_FP"]),
+                                         sum(1 for _, _, c in per if c["abst_P"] + c["abst_N"]))
+        for lab in ("gold", "base"):
+            r[f"n_{lab}_wrong"] = sum(c[f"{lab}_wrong"] for _, _, c in per)
+            r[f"n_{lab}_wrong_silent"] = sum(c[f"{lab}_wrong_silent"] for _, _, c in per)
+        r["n_tests_compared"] = sum(c["tests_compared"] for _, _, c in per)
+        r["test_flip_rate"] = boot_ci([(c["test_flips"], c["tests_compared"]) for _, _, c in per])
+        r["n_tests_unsignalled"] = sum(c["tests_unsignalled"] for _, _, c in per)
+        r["n_test_flips_silent"] = sum(c["test_flips_silent"] for _, _, c in per)
+        r["test_flip_silent_rate"] = exact_ci(r["n_test_flips_silent"], r["n_tests_unsignalled"])
         r["n_strict_FR"] = sum(c["strict_FN"] for _, _, c in per)
         r["n_strict_FA"] = sum(c["strict_FP"] for _, _, c in per)
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
@@ -276,6 +358,14 @@ def main() -> None:
             print(f"{name}: own-patch FR {fmt(r['own_patch_FR'])} FA {fmt(r['own_patch_FA'])} | other FR {fmt(r['other_patch_FR'])} FA {fmt(r['other_patch_FA'])}")
     for name, r in regs.items():
         print(name, "FR causes:", r["false_reject_causes"])
+    print(f"{'regime':18s} {'n':>4s} {'excl':>4s} {'disc.py':>8s} {'facts B':>8s} {'silent/verdicts':>16s} {'silent rate (exact)':>24s} "
+          f"{'tasks w/ silent':>24s} {'gold!':>6s} {'base!':>6s} {'silent test flips':>18s} {'per test (exact)':>24s}")
+    for name, r in regs.items():
+        given = r["n_graded"] - r["n_abstained"]
+        print(f"{name:18s} {r['n_tasks']:4d} {r['n_excluded_degenerate_footprint']:4d} {r['disclosure_py_median']:8.4f} "
+              f"{r.get('facts_bytes_median', 0):8.0f} {r['n_silent_FR'] + r['n_silent_FA']:>7d}/{given:<8d} {fmt(r['silent_rate']):>24s} "
+              f"{fmt(r['silent_task_rate']):>24s} {r['n_gold_wrong_silent']:>3d}/{r['n_gold_wrong']:<2d} {r['n_base_wrong_silent']:>3d}/{r['n_base_wrong']:<2d} "
+              f"{r['n_test_flips_silent']:>8d}/{r['n_tests_unsignalled']:<9d} {fmt(r['test_flip_silent_rate']):>24s}")
 
     if fig_dir:
         os.makedirs(fig_dir, exist_ok=True)

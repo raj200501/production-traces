@@ -440,7 +440,7 @@ def _module_close(levels: list[list], run: list[str], first: Optional[tuple], k:
 
 
 def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
-               unlimited: bool = False) -> Optional[list[str]]:
+               unlimited: bool = False, prof: Optional[list[int]] = None) -> Optional[list[str]]:
     """Fill ``n`` unwitnessed lines that begin at a statement boundary, before the witnessed lines
     ``run`` (up to the next gap; empty at the end of the file). None when the lines needed do not
     fit in ``n`` (unless ``unlimited``): the caller then widens the gap over the next witnessed line.
@@ -458,9 +458,15 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
     Outside functions nothing may raise at import. The fill there rests on an assumption (A1):
     the unwitnessed lines at module and class level hold whole statements that bind names the
     witnessed code does not bind, and do nothing else. Lookups of names that are not there are
-    logged by the partial-module hooks."""
+    logged by the partial-module hooks.
+
+    ``prof``: the columns where the gap's hidden statements start, when the file's indentation
+    profile is known. Nothing hidden then sits shallower than the smallest (the bound that a gap
+    of one line otherwise gets from the lines around it), and none at all when it is empty."""
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
     _, _, stack, _, info = _context_full(prefix)
+    if prof is not None and not prof:
+        return [""] * n  # blank and comment lines only: nothing runs there
     fill: list[str] = []
     if info["last_first"] == "@" and not info["last_colon"]:
         # a decorator waiting for its def or class: give it a function that raises when called
@@ -478,13 +484,15 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
         region = [x for x in rl if x[1] > h]
         need = bool(info["last_colon"])
         floor = None
-        if n == 1 and not unlimited and not (_quote_odd(run, '"""') or _quote_odd(run, "\'\'\'")):
+        if prof:
+            floor = min(prof)
+        elif n == 1 and not unlimited and not (_quote_odd(run, '"""') or _quote_odd(run, "\'\'\'")):
             floor = _one_line_floor(levels, region, hw, need)
         if levels[i_def][0] is None:  # the outermost function's header ends the prefix
-            levels[i_def][0] = floor if floor is not None else (
+            levels[i_def][0] = prof[0] if prof else floor if floor is not None else (
                 min(x[1] for x in region) if region else hw + _unit())
         if levels[-1][0] is None:
-            levels[-1][0] = floor if floor is not None else hw + _unit()
+            levels[-1][0] = prof[0] if prof else floor if floor is not None else hw + _unit()
         b0 = levels[i_def][0]
         if region and region[0][1] < b0:
             return None  # shallower than the body it would belong to: not this function's
@@ -524,7 +532,7 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
             return None
         if levels[-1][0] is None:
             r0 = rl[0][1] if rl else None
-            levels[-1][0] = r0 if (r0 is not None and r0 > hw) else hw + _unit()
+            levels[-1][0] = prof[0] if prof else r0 if (r0 is not None and r0 > hw) else hw + _unit()
         fill += _module_close(levels, run, rl[0] if rl else None, lineno + len(fill))
     if len(fill) > n and not unlimited:
         return None
@@ -832,7 +840,7 @@ def _loud_choice(prefix: str, n: int, lineno: int, func: bool, ahead: Optional[l
 
 def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: int,
               ahead: Optional[list[str]] = None, eof: bool = False, run: Optional[list[str]] = None,
-              unlimited: bool = False) -> Optional[list[str]]:
+              unlimited: bool = False, prof: Optional[list[int]] = None) -> Optional[list[str]]:
     """Fill ``n`` unwitnessed lines after ``prev_lines`` and before ``next_line`` (``ahead``: the
     first witnessed lines after the gap, ``next_line`` first; ``run``: all of them, up to the next
     gap). None when the gap must widen over the next witnessed line (see ``_stmt_fill``); raises
@@ -843,7 +851,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
     depth, in_str, stack, sline, _ = _context_full(prefix)
     if not (in_str or depth > 0):
-        return _stmt_fill(prev_lines, n, lineno, run, unlimited)
+        return _stmt_fill(prev_lines, n, lineno, run, unlimited, prof)
     func = any(k == "def" for _, k in stack)
     st = _tok_state(prefix, sline)
     if st is not None and st["str"] is not None and st["str"]["first"] and depth == 0:
@@ -905,7 +913,7 @@ class GhostFile:
 _FILL_FLAGS: dict[str, bool] = {}
 
 
-def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
+def _assemble(lines: dict[int, str], total: Optional[int], indent: Optional[list] = None) -> list[str]:
     """The file with every gap filled. Witnessed lines the filler had to give up (to make room
     for the lines a sound fill needs, or because no sound stand-in exists inside a statement)
     are listed in ``_FILL_FLAGS["dropped"]``."""
@@ -927,6 +935,21 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         j = k
         while j <= end and j not in lines:
             j += 1
+        # witnessed lines that hold no code (blank or comment) between this gap and the next carry
+        # nothing a fill can use, and a fill reads a run without code as the end of the file
+        # (closing every open block): they join the gap
+        while j <= end:
+            i = j
+            while i <= end and i in lines:
+                i += 1
+            if i > end or any(_has_code(lines[x]) for x in range(j, i)):
+                break
+            for x in range(j, i):
+                dropped.append(x)
+                del lines[x]
+            j = i
+            while j <= end and j not in lines:
+                j += 1
         try:
             while True:
                 run: list[str] = []
@@ -935,8 +958,13 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
                     run.append(lines[i])
                     i += 1
                 nxt = lines.get(j) if j <= end else None
+                prof = None
+                if indent is not None:
+                    seg = indent[k - 1:min(j, end + 1) - 1]
+                    if all(v is not None for v in seg):
+                        prof = [v for v in seg if v >= 0]
                 fill = _gap_fill(out, nxt, j - k, k, run[:80], eof=i > end, run=run,
-                                 unlimited=j > end and total is not None)
+                                 unlimited=j > end and total is not None, prof=prof)
                 if fill is not None:
                     break
                 dropped.append(j)  # widen the gap over the next witnessed line
@@ -963,6 +991,11 @@ def _assemble(lines: dict[int, str], total: Optional[int]) -> list[str]:
         except _Rewind:
             out.extend(_closers("\n".join(out) + "\n").split("\n"))
     return out
+
+
+def _has_code(text: str) -> bool:
+    t = text.strip()
+    return bool(t) and not t.startswith("#")
 
 
 def _segments(keys: list[int]) -> list[tuple[int, int]]:
@@ -1026,7 +1059,8 @@ def _neutralize_openers(src: str) -> str:
     return out
 
 
-def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Optional[str], str]:
+def build_python_file(lines: dict[int, str], total: Optional[int],
+                      indent: Optional[list] = None) -> tuple[Optional[str], str]:
     """Return (source, kind) for a partially witnessed Python file, or (None, 'stub').
 
     Witnessed lines are kept verbatim at their line numbers. When the assembled file does not
@@ -1034,7 +1068,13 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
     opener was never witnessed), the first line of the offending witnessed segment is *demoted*
     to a gap and the file is rebuilt; ``build_python_file.last_kept`` records how many
     witnessed lines survived.
+
+    ``indent``: the file's indentation profile (``ghostrepo.scope._indent_profile``; None where
+    unknown), when its owner disclosed it. The filler then knows how far out each gap's hidden
+    code reaches and stands in for exactly that, instead of for anything it could hold.
     """
+    if indent is not None and (total is None or len(indent) != total):
+        indent = None
     build_python_file.last_kept = 0
     build_python_file.last_module_gap = False
     build_python_file.last_kept_lines = None
@@ -1054,7 +1094,7 @@ def build_python_file(lines: dict[int, str], total: Optional[int]) -> tuple[Opti
     for _ in range(MAX_REPAIRS):
         if not wit or time.process_time() - t0 > REPAIR_SECONDS:
             return None, "stub"
-        out = _assemble(wit, total)
+        out = _assemble(wit, total, indent)
         src = "\n".join(out) + "\n"
         try:
             # compile, not just parse: the fill can leave a witnessed return, yield, continue or
@@ -1129,15 +1169,20 @@ class _GhostBuiltins(dict):
     # Reads the live builtins module on every lookup, so a test that patches a builtin
     # (mock.patch("builtins.open")) is seen by a partial module as by any other. The interpreter
     # reads __import__ from the dict itself, without __getitem__: a trampoline stands there.
-    __slots__ = ("_where",)
+    __slots__ = ("_where", "_unsure")
     def __init__(self):
         dict.__init__(self, __import__=_ghost_import)
+        self._unsure = None
     def __getitem__(self, key):
         try:
             return builtins.__dict__[key]
         except KeyError:
             pass
-        _ghost_note("undef", self._where + ":" + str(key))
+        # with the module's static facts, only a name that a hidden line of it binds can be missing
+        # because of the reconstruction; any other miss is the real module's own (a NameError a
+        # try/except expects, say). Without them every miss is logged.
+        if self._unsure is None or key in self._unsure:
+            _ghost_note("undef", self._where + ":" + str(key))
         raise KeyError(key)
     def __missing__(self, key):
         return self.__getitem__(key)
@@ -1161,14 +1206,15 @@ class _GhostBuiltins(dict):
         return len(builtins.__dict__)
 _GHOST_EXPORTS = ("__all__", "__version__", "__version_info__", "__author__", "__email__",
                   "__license__", "__copyright__", "__title__", "__description__", "__url__")
-def _ghost_getattr(modname, where, pkgdir):
+def _ghost_getattr(modname, where, pkgdir, unsure=None):
     # a star-import of a module without __all__ looks it up here first: logged, since the module
-    # may define names the reconstruction does not have
+    # may define names the reconstruction does not have (``unsure``: with static facts, the names
+    # a hidden line of the module binds; only those can be missing because of the reconstruction)
     def __getattr__(name):
         if not (name.startswith("__") and name.endswith("__")) or name in _GHOST_EXPORTS:
             sub = pkgdir and (_gos.path.exists(_gos.path.join(pkgdir, name + ".py"))
                               or _gos.path.isdir(_gos.path.join(pkgdir, name)))
-            if not sub:
+            if not sub and (unsure is None or name in unsure):
                 _ghost_note("undef", where + "." + name)
         raise AttributeError("module " + repr(modname) + " has no attribute " + repr(name))
     return __getattr__
@@ -1189,10 +1235,15 @@ class _GhostPartialLoader:
         facts = _ghost_facts.get(self._where)
         if facts:
             try:
-                code, stale = _ghost_facts_code(self._inner.get_source(module.__name__), facts, origin)
+                code, stale, unsure = _ghost_facts_code(self._inner.get_source(module.__name__), facts, origin)
             except Exception as ex:  # never silently: the module's facts could not be enforced
                 _ghost_note("hookfail", "facts " + self._where + " " + type(ex).__name__)
             else:
+                if unsure is not None:
+                    mod_unsure, any_unsure = unsure
+                    b._unsure = any_unsure
+                    if "__getattr__" not in mod_unsure:  # a hidden __getattr__ could make any attribute
+                        d["__getattr__"] = _ghost_getattr(module.__name__, self._where, pkgdir, mod_unsure)
                 exec(code, d)
                 for n in stale:  # their last binding is hidden: a lookup is logged as undefined
                     d.pop(n, None)
@@ -1329,6 +1380,8 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
             else:
                 return
             parts = rel.split(_gos.sep)
+            if parts[-1].startswith("<") and parts[-1].endswith(">"):
+                return  # a pseudo-file of compiled code ("<unknown>", "<string>") that a traceback probes
             if parts[-1].endswith(".py") and "__pycache__" not in parts:
                 # a reconstructed module read as text (a license-header check, a source scan)
                 if _gos.path.realpath(path) in _ghost_data and not _ghost_by_importer():
@@ -1608,31 +1661,181 @@ def _gx_func(A, node, f, path, patched):
     if dead:
         last = node.body[-1]
         node.body.append(A.copy_location(A.If(A.Constant(False), dead, []), last))
-def _gx_namespace(A, node, names, path, patched):
-    # names whose last real binding is hidden and that no later witnessed or patched line rebinds
-    gb = _gx_bound(A, node, patched, True)
-    out = []
-    for n, ls in names.items():
-        if not ls:
+def _gx_bindlines(A, scope):
+    # name -> lines where scope's own namespace binds (or deletes) it (ghostrepo.scope._bindings)
+    out = {}
+    bare = set()
+    for n in _gx_own(A, scope):
+        if isinstance(n, A.AnnAssign) and n.value is None and isinstance(n.target, A.Name):
+            bare.add(id(n.target))
+    for n in _gx_own(A, scope):
+        names = ()
+        if isinstance(n, A.Name) and isinstance(n.ctx, (A.Store, A.Del)):
+            names = () if id(n) in bare else (n.id,)
+        elif isinstance(n, (A.Import, A.ImportFrom)):
+            names = [a.asname or a.name.split(".")[0] for a in n.names if a.name != "*"]
+        elif isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+            names = (n.name,)
+        elif isinstance(n, A.ExceptHandler) and n.name:
+            names = (n.name,)
+        elif type(n).__name__ in ("MatchAs", "MatchStar") and getattr(n, "name", None):
+            names = (n.name,)
+        elif type(n).__name__ == "MatchMapping" and getattr(n, "rest", None):
+            names = (n.rest,)
+        for x in names:
+            out.setdefault(x, set()).add(n.lineno)
+    return out
+def _gx_unsure(names, ghost_bind):
+    # the names a namespace binds on a line the reconstruction lacks
+    return {n for n, ls in names.items() if any(L not in ghost_bind.get(n, ()) for L in ls)}
+_GX_COMPOUND = ("If", "For", "AsyncFor", "While", "With", "AsyncWith", "Try", "TryStar", "Match")
+def _gx_filler(A, st):
+    # a statement the gap filler or this loader wrote (it calls or raises a __ghost name)
+    return isinstance(st, A.Pass) or any(isinstance(x, A.Name) and x.id.startswith("__ghost")
+                                         for h in _gx_header(A, st) for x in A.walk(h))
+def _gx_effects(A, scope):
+    # lines of scope's own statements that do more than bind names (ghostrepo.scope._effects),
+    # leaving out what the filler wrote: a hidden effect's line may hold the filler's pass
+    out = set()
+    def visit(body, top):
+        for i, st in enumerate(body):
+            if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+                continue
+            t = getattr(st, "test", None)
+            if (isinstance(st, A.If) and isinstance(t, A.Compare) and isinstance(t.left, A.Name)
+                    and t.left.id == "__name__" and len(t.comparators) == 1
+                    and isinstance(t.comparators[0], A.Constant) and t.comparators[0].value == "__main__"):
+                continue
+            if not _gx_filler(A, st):
+                if isinstance(st, A.Expr):
+                    if not isinstance(st.value, A.Constant):
+                        out.add(st.lineno)
+                elif isinstance(st, (A.Assign, A.AugAssign, A.AnnAssign, A.Delete)):
+                    targets = st.targets if isinstance(st, (A.Assign, A.Delete)) else [st.target]
+                    if any(isinstance(x, (A.Attribute, A.Subscript)) for tg in targets for x in A.walk(tg)):
+                        out.add(st.lineno)
+            for field in ("body", "orelse", "finalbody"):
+                sub = getattr(st, field, None)
+                if isinstance(sub, list) and sub and isinstance(sub[0], A.stmt):
+                    visit(sub, False)
+            for h in getattr(st, "handlers", None) or []:
+                visit(h.body, False)
+            for c in getattr(st, "cases", None) or []:
+                visit(c.body, False)
+    visit(list(getattr(scope, "body", [])), True)
+    return out
+def _gx_heads(A, scope):
+    # line -> compound statement of scope's own namespace starting there; the filler's own
+    # openers (their headers call a __ghost name) stand for hidden code and are left out
+    out = {}
+    for lst in _gx_stmt_lists(A, scope):
+        for st in lst:
+            if type(st).__name__ not in _GX_COMPOUND:
+                continue
+            if _gx_filler(A, st):
+                continue
+            out[st.lineno] = st
+    return out
+def _gx_clause(A, st, key):
+    # the statement list of st's clause (ghostrepo.scope._where), or None if st has none such
+    if key == "body":
+        return st.body
+    if key in ("orelse", "finalbody"):
+        if key == "orelse" and type(st).__name__ in ("Try", "TryStar") and not st.handlers:
+            return None  # an else needs an except clause
+        return getattr(st, key, None)
+    kind, line = key[:1], int(key[1:])
+    for c in (getattr(st, "handlers", None) or []) if kind == "h" else (getattr(st, "cases", None) or []):
+        if (c.lineno if kind == "h" else c.pattern.lineno) == line:
+            return c.body
+    return None
+def _gx_spot(A, heads, chain, line):
+    # where hidden code at line runs in the reconstruction: the clause of the innermost compound
+    # statement around it whose header was witnessed, and the line its hidden code starts at in
+    # that clause (a hidden header stands for its whole statement); None at the top level
+    at = line
+    for c in chain:
+        st = heads.get(c[0])
+        if st is not None and type(st).__name__ == c[2]:
+            lst = _gx_clause(A, st, c[1])
+            if lst is not None:
+                return st, lst, at
+        at = c[0]
+    return None
+def _gx_note_in(A, anchor, lst, at, path, line):
+    call = A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(path), A.Constant(line)], []))
+    i = 0
+    while i < len(lst) and lst[i].lineno <= at:
+        i += 1
+    lst.insert(i, A.copy_location(call, lst[i - 1] if i else anchor))
+def _gx_namespace(A, node, f, path, top_notes):
+    # A module or class name the reconstruction binds keeps its witnessed value unless hidden code
+    # rebinds it later. Hidden code inside a branch whose header was witnessed runs only when the
+    # branch does: it is signalled there. Hidden code at the top level of the body (or under
+    # hidden headers only) may run on every import: the name is then stale, unless a top-level
+    # statement the reconstruction has rebinds it after. Returns the stale (line, name); hidden
+    # side effects (assumption A1) are signalled the same way, or listed in top_notes.
+    names = f.get("names", {})
+    where = f.get("where", {})
+    gb = _gx_bindlines(A, node)
+    top = {}
+    for st in node.body:
+        if type(st).__name__ in _GX_COMPOUND or (isinstance(st, A.AnnAssign) and st.value is None):
             continue
-        last = max(ls)
-        g = gb.get(n, [])
-        if last in g or any(L > last for L in g):
-            continue
-        out.append((last, n))
-    return sorted(out)
-def _gx_lines(A, tree):
-    return {n.lineno for n in A.walk(tree) if isinstance(n, A.stmt)}
+        nm, _ = _gx_names(A, _gx_header(A, st))
+        if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+            nm.add(st.name)
+        for n in nm:
+            top[n] = max(top.get(n, 0), st.lineno)
+    heads = _gx_heads(A, node)
+    stale, notes = [], []
+    for n, ls in sorted(names.items()):
+        if not gb.get(n):
+            continue  # never bound here: a lookup of it is logged as undefined
+        spots = []
+        for L in ls:
+            if L in gb[n] or top.get(n, 0) > L:
+                continue  # the reconstruction has it, or rebinds the name unconditionally after it
+            spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
+            if spot is None:
+                stale.append((L, n))
+                break
+            spots.append((spot, L))
+        else:
+            notes.extend(spots)
+    have = _gx_effects(A, node)
+    for L in f.get("effects", ()):
+        if L not in have:
+            spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
+            if spot is None:
+                top_notes.append(L)
+            else:
+                notes.append((spot, L))
+    placed = set()
+    for (st, lst, at), L in notes:
+        if (id(lst), at) not in placed:
+            placed.add((id(lst), at))
+            _gx_note_in(A, st, lst, at, path, L)
+    return stale
 def _ghost_facts_code(src, facts, filename):
     import ast as A
     import __future__ as F
     tree = A.parse(src, filename)
     patched = set(facts.get("patched", ()))
-    stmt_lines = _gx_lines(A, tree)
     defs = {}
     for n in A.walk(tree):
         if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
             defs[(n.lineno, n.name)] = n
+    # names a hidden line of the module, or of one of its classes, binds: a lookup that misses
+    # anything else misses in the real module too (unless a star import may bind it: then None)
+    mod_unsure = _gx_unsure(facts.get("names", {}), _gx_bindlines(A, tree))
+    any_unsure = set(mod_unsure)
+    for key, f in facts.get("scopes", {}).items():
+        if f.get("kind") == "class":
+            node = defs.get((int(key), f.get("name")))
+            any_unsure |= (_gx_unsure(f.get("names", {}), _gx_bindlines(A, node)) if node is not None
+                           else set(f.get("names", {})))
+    unsure = None if facts.get("star", [0]) else (mod_unsure, any_unsure)
     for key, f in facts.get("scopes", {}).items():
         node = defs.get((int(key), f.get("name")))
         if node is None or node.lineno in patched:
@@ -1644,21 +1847,19 @@ def _ghost_facts_code(src, facts, filename):
                 pos = sum(1 for x in node.decorator_list if x.lineno < d)
                 node.decorator_list.insert(pos, A.copy_location(call, node))
         if f.get("kind") == "class":
-            for last, n in _gx_namespace(A, node, f.get("names", {}), filename, patched):
+            top_notes = []
+            for last, n in _gx_namespace(A, node, f, filename, top_notes):
                 val = A.Call(A.Name("__ghost_attr__", A.Load()), [A.Constant(filename), A.Constant(last)], [])
                 node.body.append(A.copy_location(A.Assign([A.Name(n, A.Store())], val), node.body[-1]))
-            for L in f.get("effects", ()):
-                if L not in stmt_lines:
-                    call = A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], [])
-                    node.body.append(A.copy_location(A.Expr(call), node.body[-1]))
+            for L in top_notes:
+                call = A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], [])
+                node.body.append(A.copy_location(A.Expr(call), node.body[-1]))
         else:
             _gx_func(A, node, f, filename, patched)
-    stale = [n for _, n in _gx_namespace(A, tree, facts.get("names", {}), filename, patched)]
-    notes = []
-    for L in facts.get("effects", ()):
-        if L not in stmt_lines:
-            notes.append(A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()),
-                                       [A.Constant(filename), A.Constant(L)], [])))
+    top_notes = []
+    stale = [n for _, n in _gx_namespace(A, tree, facts, filename, top_notes)]
+    notes = [A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], []))
+             for L in top_notes]
     if notes:
         # after the docstring and __future__ imports, which must stay first
         i = 0
@@ -1675,7 +1876,7 @@ def _ghost_facts_code(src, facts, filename):
         feat = getattr(F, name, None)
         if feat is not None:
             flags |= feat.compiler_flag
-    return compile(tree, filename, "exec", flags=flags, dont_inherit=True), stale
+    return compile(tree, filename, "exec", flags=flags, dont_inherit=True), stale, unsure
 '''
 
 
@@ -1873,7 +2074,7 @@ class GhostRepo:
             if path.endswith(".py") and total == 0:
                 src, kind = "", "exact"  # a file known to be empty (e.g. a Django models.py)
             elif path.endswith(".py"):
-                src, kind = build_python_file(d, total)
+                src, kind = build_python_file(d, total, (g.facts.get(path) or {}).get("indent"))
                 kept = build_python_file.last_kept
                 module_gap = build_python_file.last_module_gap
                 kept_lines = build_python_file.last_kept_lines
@@ -2240,7 +2441,9 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             total = entry.get("total") or len(glines)
             known = {k: glines[k - 1] for k in entry["kept"] if 1 <= k <= len(glines)}
             new_known, new_total = edit_known(known, total, info["hunks"])
-            built, kind = build_python_file(new_known, new_total) if new_known else (None, "stub")
+            f_new = remap_facts(f_old, total, info["hunks"]) if f_old is not None else None
+            built, kind = (build_python_file(new_known, new_total, (f_new or {}).get("indent"))
+                           if new_known else (None, "stub"))
             if built is not None:
                 if old_path != info["path"] and os.path.exists(src):
                     os.remove(src)
@@ -2249,8 +2452,8 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                     fh.write(built)
                 if kind == "filled":
                     side[info["path"]] = {"kept": build_python_file.last_kept_lines, "total": new_total}
-                    if f_old is not None:
-                        facts_all[info["path"]] = remap_facts(f_old, total, info["hunks"])
+                    if f_new is not None:
+                        facts_all[info["path"]] = f_new
                 if partial is None:
                     try:
                         with open(partial_path) as fh:
@@ -2314,10 +2517,39 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
     """A file's static facts carried through a patch: every line renumbered for the patched file;
     a fact whose line the patch removed is dropped (the patch's own lines are visible, so the
     reconstruction sees what it put there), and a definition whose header the patch rewrote loses
-    its facts. ``patched`` lists the lines the patch added: the loader never overrides them."""
+    its facts. ``patched`` lists the lines the patch added: the loader never overrides them.
+
+    Where a line sits (``where``) is kept only if the patch changed nothing between the outermost
+    statement around it and the line itself: an added ``else:`` moves the unchanged lines after it
+    into another branch. Without it the loader treats the line as top level, which is safe."""
     origin = line_origins(n_old, hunks)
     new_of = {o: i + 1 for i, o in enumerate(origin) if o is not None}
     added = sorted(i + 1 for i, o in enumerate(origin) if o is None)
+    touched, last_o = [], 0  # patched-file lines the patch added, or that follow lines it removed
+    for i, o in enumerate(origin):
+        if o is None:
+            touched.append(i + 1)
+            continue
+        if o != last_o + 1:
+            touched.append(i + 1)
+        last_o = o
+
+    def where(d: dict) -> dict:
+        out = {}
+        for key, chain in d.items():
+            heads = [c[0] for c in chain]
+            if int(key) not in new_of or any(h not in new_of for h in heads):
+                continue
+            lo, hi = min(new_of[h] for h in heads), new_of[int(key)]
+            if any(lo <= t <= hi for t in touched):
+                continue
+            # unchanged lines between the header and the line: a handler's or case's line too
+            try:
+                out[str(hi)] = [[new_of[h], k if k[:1] not in ("h", "c") else k[:1] + str(new_of[int(k[1:])]), typ]
+                                for h, k, typ in chain]
+            except (KeyError, ValueError):
+                continue
+        return out
 
     def ls(xs):
         return [new_of[x] for x in xs if x in new_of]
@@ -2332,8 +2564,18 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
 
     out = {"future": list(facts.get("future", [])), "all": facts.get("all", False),
            "names": names(facts.get("names", {})), "effects": ls(facts.get("effects", [])),
+           "where": where(facts.get("where", {})),
            "patched": sorted({new_of[x] for x in facts.get("patched", []) if x in new_of} | set(added)),
            "scopes": {}}
+    if "star" in facts:  # absent: unknown, which the loader treats as a star import
+        out["star"] = ls(facts["star"])
+    old_ind = facts.get("indent")
+    if old_ind is not None and len(old_ind) == n_old:
+        # unchanged lines before the first edit tokenize as before; after it an edit may have
+        # opened or closed a bracket or string around them, so their profile is unknown (None)
+        first = min(touched) if touched else len(origin) + 1
+        out["indent"] = [old_ind[o - 1] if (o is not None and i + 1 < first) else None
+                         for i, o in enumerate(origin)]
     for key, f in facts.get("scopes", {}).items():
         a = int(key)
         if a not in new_of:
@@ -2345,6 +2587,7 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
         if f.get("kind") == "class":
             g["names"] = names(f.get("names", {}))
             g["effects"] = ls(f.get("effects", []))
+            g["where"] = where(f.get("where", {}))
         else:
             g["yields"] = ls(f.get("yields", []))
             g["decls"] = {n: [k, new_of[x]] for n, (k, x) in f.get("decls", {}).items() if x in new_of}

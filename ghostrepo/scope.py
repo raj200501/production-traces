@@ -140,6 +140,48 @@ def _effects(scope: ast.AST) -> list[int]:
     return sorted(out)
 
 
+def _where(scope: ast.AST, lines: Iterable[int]) -> dict[str, list]:
+    """Where each of ``lines`` sits inside the compound statements of a module or class body
+    (not in its functions or classes): ``{"<line>": [[header line, clause, statement type], ...]}``,
+    innermost first, with clause ``body``, ``orelse``, ``finalbody``, ``h<line>`` (the handler
+    whose ``except`` is on that line) or ``c<line>`` (the match case whose pattern starts there).
+    Lines at the top level of the body are left out. A binding or side effect nested in a branch
+    runs only when the branch does: the loader signals it there, not on every import."""
+    want = set(lines)
+    found: dict[int, list] = {}
+
+    def put(lo: int, hi: int, chain: list) -> None:
+        if chain:
+            for L in want:
+                if lo <= L <= hi and L not in found:
+                    found[L] = chain
+
+    def visit(body: list[ast.stmt], chain: list) -> None:
+        for st in body:
+            if isinstance(st, (*_FUNCS, ast.ClassDef)):
+                # its decorators, defaults and bases run here; its body is another scope
+                lo = min([d.lineno for d in st.decorator_list] + [st.lineno])
+                put(lo, max(st.lineno, st.body[0].lineno - 1) if st.body else st.end_lineno, chain)
+                continue
+            kind = type(st).__name__
+            for field in ("body", "orelse", "finalbody"):
+                sub = getattr(st, field, None)
+                if isinstance(sub, list) and sub and isinstance(sub[0], ast.stmt):
+                    visit(sub, chain + [[st.lineno, field, kind]])
+            for h in getattr(st, "handlers", None) or []:
+                inner = chain + [[st.lineno, f"h{h.lineno}", kind]]
+                visit(h.body, inner)
+                put(h.lineno, h.lineno, inner)  # ``except E as name`` binds when the handler runs
+            for c in getattr(st, "cases", None) or []:
+                inner = chain + [[st.lineno, f"c{c.pattern.lineno}", kind]]
+                visit(c.body, inner)
+                put(c.pattern.lineno, max(c.pattern.lineno, c.body[0].lineno - 1), inner)
+            put(st.lineno, st.end_lineno, chain)  # the statement's own header (and simple statements)
+
+    visit(list(getattr(scope, "body", [])), [])
+    return {str(L): found[L][::-1] for L in sorted(found)}
+
+
 def _yield_lines(fn: ast.AST) -> list[int]:
     return sorted({n.lineno for n in _own(fn) if isinstance(n, (ast.Yield, ast.YieldFrom))})
 
@@ -176,21 +218,58 @@ def _defs(tree: ast.AST) -> list[ast.AST]:
     return [n for n in ast.walk(tree) if isinstance(n, (*_FUNCS, ast.ClassDef))]
 
 
+def _indent_profile(src: str) -> Optional[list[int]]:
+    """For every line of the file, the column where a logical line (a statement or a clause
+    header) starts on it, or -1 (blank, comment, or the continuation of a statement). Code-free:
+    it shows how deep hidden code sits, so a reconstruction knows which blocks a gap can leave and
+    needs no trap where the hidden code cannot reach."""
+    import io
+    import tokenize
+
+    n = len(src.split("\n")) - (1 if src.endswith("\n") else 0)
+    out = [-1] * n
+    start = True
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING):
+                continue
+            if tok.type == tokenize.NEWLINE:
+                start = True
+                continue
+            if tok.type == tokenize.ENDMARKER:
+                break
+            if start:
+                r, c = tok.start
+                if 1 <= r <= n:
+                    out[r - 1] = c
+                start = False
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return None
+    return out
+
+
+def _lines_of(names: dict[str, list[int]], effects: list[int]) -> set[int]:
+    return {L for ls in names.values() for L in ls} | set(effects)
+
+
 def scope_facts(src: str) -> Optional[dict]:
     """The static facts of a Python file, or None if it does not parse. JSON-ready:
 
-    ``{"future": [feature, ...], "names": {name: [lines]}, "all": bool,
+    ``{"future": [feature, ...], "names": {name: [lines]}, "all": bool, "star": [lines], "effects": [lines],
+       "where": {"<line>": [[header line, clause, type], ...]}, "indent": [column or -1 per line],
        "scopes": {"<def line>": {"kind": "def"|"async"|"class", "name": str, "end": int,
                                  "decorators": [lines],
                                  # functions
                                  "yields": [lines], "locals": {name: [lines]},
                                  "decls": {name: ["global"|"nonlocal", line]},
                                  # classes
-                                 "names": {name: [lines]}}}}``
+                                 "names": {name: [lines]}, "effects": [lines], "where": {...}}}}``
 
     ``names`` are the lines that bind (or delete) each name in the module or class namespace;
     ``locals`` the function's local names (as the compiler decides them) with the lines that bind them
-    (a parameter has none); ``yields`` the lines of the function's own ``yield``s."""
+    (a parameter has none); ``yields`` the lines of the function's own ``yield``s; ``effects`` the
+    lines of a module or class body's statements that do more than bind its names; ``where`` the
+    compound statements around the nested ones of those lines (see :func:`_where`)."""
     try:
         tree = _parse(src)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -198,8 +277,12 @@ def scope_facts(src: str) -> Optional[dict]:
     future = sorted({a.name for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"
                      for a in n.names})
     mod_names = _bindings(tree, namespace=True)
-    facts: dict = {"future": future, "names": mod_names, "all": "__all__" in mod_names,
-                   "effects": _effects(tree), "scopes": {}}
+    effects = _effects(tree)
+    # a star import binds names no line names: the loader then treats every name as unknown
+    star = sorted({n.lineno for n in _own(tree) if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)})
+    facts: dict = {"future": future, "names": mod_names, "all": "__all__" in mod_names, "star": star,
+                   "effects": effects, "where": _where(tree, _lines_of(mod_names, effects)),
+                   "indent": _indent_profile(src), "scopes": {}}
     for node in _defs(tree):
         f: dict = {"kind": "class" if isinstance(node, ast.ClassDef) else
                    ("async" if isinstance(node, ast.AsyncFunctionDef) else "def"),
@@ -208,6 +291,7 @@ def scope_facts(src: str) -> Optional[dict]:
         if isinstance(node, ast.ClassDef):
             f["names"] = _bindings(node, namespace=True)
             f["effects"] = _effects(node)
+            f["where"] = _where(node, _lines_of(f["names"], f["effects"]))
         else:
             f["yields"] = _yield_lines(node)
             f["decls"] = _decls(node)

@@ -61,10 +61,13 @@ def main() -> None:
                 va, vb = verdict(ra[h], req_a), verdict(rb[h], req_b)
                 r["n"] += 1
                 r["changed"] += va != vb
+                # each run against its own real verdict (a flaky real test can differ between runs)
+                ra_real = real_a[h]
                 r["P"] += is_real
-                r["FR_a"] += is_real and not va
+                r["P_a"] += ra_real
+                r["FR_a"] += ra_real and not va
                 r["FR_b"] += is_real and not vb
-                r["FA_a"] += (not is_real) and va
+                r["FA_a"] += (not ra_real) and va
                 r["FA_b"] += (not is_real) and vb
                 r["leak_b"] += bool((rb[h].get("hits") or {}).get("leak"))
     print(f"tasks compared: {rows['_']['tasks']}  (real verdicts changed: {rows['_']['real_verdict_changed']},"

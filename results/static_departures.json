@@ -1,0 +1,6715 @@
+{
+ "summary": {
+  "tasks": 120,
+  "trajectories": 5811,
+  "trajectories_with_partial_py": 4245,
+  "totals": {
+   "files": 4820,
+   "partial_classes": 2979,
+   "partial_functions": 4980,
+   "local_lost": 11783,
+   "gen_lost": 99,
+   "effect_hidden": 2282,
+   "class_stale": 75,
+   "local_spurious": 1970,
+   "deco_lost": 3666,
+   "future_lost": 54,
+   "module_stale": 6,
+   "gen_spurious": 3,
+   "local_spurious_shadow": 12,
+   "decl_lost": 71
+  },
+  "trajectories_with": {
+   "local_lost": 1723,
+   "gen_lost": 99,
+   "any_risky": 472,
+   "effect_hidden": 203,
+   "class_stale": 74,
+   "local_spurious": 417,
+   "deco_lost": 100,
+   "future_lost": 37,
+   "module_stale": 6,
+   "gen_spurious": 3,
+   "local_spurious_shadow": 12,
+   "decl_lost": 22
+  },
+  "tasks_with": {
+   "local_lost": 98,
+   "gen_lost": 9,
+   "any_risky": 45,
+   "effect_hidden": 19,
+   "class_stale": 4,
+   "local_spurious": 60,
+   "deco_lost": 21,
+   "future_lost": 7,
+   "module_stale": 4,
+   "gen_spurious": 1,
+   "local_spurious_shadow": 2,
+   "decl_lost": 2
+  },
+  "rate_trajectories_any_risky": 0.11118963486454653
+ },
+ "per_task": {
+  "Bachmann1234__diff_cover-210": {
+   "n_trajs": 59,
+   "n_trajs_partial": 57,
+   "trajs_with": {
+    "local_spurious": 4,
+    "local_lost": 7,
+    "effect_hidden": 2,
+    "any_risky": 2
+   }
+  },
+  "CycloneDX__cyclonedx-python-348": {
+   "n_trajs": 36,
+   "n_trajs_partial": 20,
+   "trajs_with": {
+    "local_lost": 18,
+    "deco_lost": 1,
+    "any_risky": 1
+   }
+  },
+  "DCC-Lab__RayTracing-180": {
+   "n_trajs": 41,
+   "n_trajs_partial": 33,
+   "trajs_with": {
+    "local_lost": 26
+   }
+  },
+  "DataBiosphere__toil-4809": {
+   "n_trajs": 45,
+   "n_trajs_partial": 45,
+   "trajs_with": {
+    "local_lost": 44,
+    "local_spurious": 9,
+    "deco_lost": 1,
+    "any_risky": 2,
+    "gen_lost": 1
+   }
+  },
+  "European-XFEL__EXtra-data-375": {
+   "n_trajs": 42,
+   "n_trajs_partial": 41,
+   "trajs_with": {
+    "local_lost": 22,
+    "deco_lost": 21,
+    "any_risky": 21,
+    "local_spurious": 3
+   }
+  },
+  "INM-6__python-odmltables-120": {
+   "n_trajs": 48,
+   "n_trajs_partial": 48,
+   "trajs_with": {
+    "local_lost": 47,
+    "local_spurious": 7,
+    "deco_lost": 3,
+    "any_risky": 3
+   }
+  },
+  "KyleJamesWalker__yamlsettings-36": {
+   "n_trajs": 76,
+   "n_trajs_partial": 66,
+   "trajs_with": {
+    "local_lost": 41,
+    "effect_hidden": 1,
+    "any_risky": 1
+   }
+  },
+  "MGough__sensorhub-4": {
+   "n_trajs": 40,
+   "n_trajs_partial": 39,
+   "trajs_with": {}
+  },
+  "Melevir__cognitive_complexity-15": {
+   "n_trajs": 45,
+   "n_trajs_partial": 27,
+   "trajs_with": {
+    "local_spurious": 1
+   }
+  },
+  "PEtab-dev__libpetab-python-92": {
+   "n_trajs": 35,
+   "n_trajs_partial": 35,
+   "trajs_with": {
+    "local_lost": 23
+   }
+  },
+  "PyCQA__flake8-bugbear-161": {
+   "n_trajs": 41,
+   "n_trajs_partial": 40,
+   "trajs_with": {
+    "effect_hidden": 40,
+    "any_risky": 40,
+    "local_lost": 3
+   }
+  },
+  "RPing__influx-prompt-17": {
+   "n_trajs": 47,
+   "n_trajs_partial": 12,
+   "trajs_with": {
+    "local_lost": 8
+   }
+  },
+  "ResearchObject__ro-crate-py-69": {
+   "n_trajs": 47,
+   "n_trajs_partial": 45,
+   "trajs_with": {
+    "local_lost": 40
+   }
+  },
+  "ReviewNB__treon-25": {
+   "n_trajs": 73,
+   "n_trajs_partial": 8,
+   "trajs_with": {}
+  },
+  "SmileyChris__django-countries-339": {
+   "n_trajs": 48,
+   "n_trajs_partial": 35,
+   "trajs_with": {
+    "effect_hidden": 30,
+    "any_risky": 30,
+    "class_stale": 3,
+    "local_lost": 2,
+    "local_spurious": 1
+   }
+  },
+  "Unidata__MetPy-3188": {
+   "n_trajs": 70,
+   "n_trajs_partial": 56,
+   "trajs_with": {
+    "gen_lost": 52,
+    "local_lost": 52,
+    "any_risky": 52,
+    "effect_hidden": 1
+   }
+  },
+  "adamboche__python-marshmallow-union-33": {
+   "n_trajs": 69,
+   "n_trajs_partial": 65,
+   "trajs_with": {}
+  },
+  "adbar__simplemma-114": {
+   "n_trajs": 37,
+   "n_trajs_partial": 6,
+   "trajs_with": {
+    "local_lost": 6,
+    "local_spurious": 1
+   }
+  },
+  "alerta__python-alerta-client-205": {
+   "n_trajs": 47,
+   "n_trajs_partial": 32,
+   "trajs_with": {
+    "local_lost": 13
+   }
+  },
+  "ameily__cincoconfig-26": {
+   "n_trajs": 41,
+   "n_trajs_partial": 41,
+   "trajs_with": {
+    "local_lost": 7,
+    "local_spurious": 6
+   }
+  },
+  "antirotor__speedcopy-6": {
+   "n_trajs": 65,
+   "n_trajs_partial": 49,
+   "trajs_with": {
+    "local_lost": 45,
+    "local_spurious": 1
+   }
+  },
+  "asottile__astpretty-41": {
+   "n_trajs": 43,
+   "n_trajs_partial": 33,
+   "trajs_with": {
+    "local_lost": 10,
+    "local_spurious": 1
+   }
+  },
+  "asottile__dead-31": {
+   "n_trajs": 35,
+   "n_trajs_partial": 35,
+   "trajs_with": {
+    "local_lost": 21,
+    "local_spurious": 1
+   }
+  },
+  "asottile__pyupgrade-308": {
+   "n_trajs": 42,
+   "n_trajs_partial": 42,
+   "trajs_with": {
+    "local_spurious": 27,
+    "local_lost": 3
+   }
+  },
+  "asottile__yesqa-44": {
+   "n_trajs": 38,
+   "n_trajs_partial": 27,
+   "trajs_with": {
+    "local_lost": 26
+   }
+  },
+  "auth0__auth0-python-463": {
+   "n_trajs": 36,
+   "n_trajs_partial": 5,
+   "trajs_with": {
+    "local_lost": 1,
+    "local_spurious": 2
+   }
+  },
+  "awdeorio__mailmerge-155": {
+   "n_trajs": 43,
+   "n_trajs_partial": 1,
+   "trajs_with": {
+    "local_lost": 1
+   }
+  },
+  "bids-standard__pybids-611": {
+   "n_trajs": 44,
+   "n_trajs_partial": 44,
+   "trajs_with": {
+    "local_lost": 39,
+    "local_spurious": 18
+   }
+  },
+  "bihealth__biomedsheets-23": {
+   "n_trajs": 35,
+   "n_trajs_partial": 21,
+   "trajs_with": {
+    "local_lost": 1
+   }
+  },
+  "bloomberg__attrs-strict-38": {
+   "n_trajs": 44,
+   "n_trajs_partial": 11,
+   "trajs_with": {}
+  },
+  "brightway-lca__brightway2-analyzer-19": {
+   "n_trajs": 78,
+   "n_trajs_partial": 78,
+   "trajs_with": {
+    "local_lost": 71
+   }
+  },
+  "canonical__charmcraft-869": {
+   "n_trajs": 44,
+   "n_trajs_partial": 6,
+   "trajs_with": {
+    "local_lost": 2,
+    "local_spurious": 2,
+    "effect_hidden": 1,
+    "any_risky": 1
+   }
+  },
+  "cisagov__check-cve-2019-19781-10": {
+   "n_trajs": 38,
+   "n_trajs_partial": 33,
+   "trajs_with": {
+    "local_lost": 7
+   }
+  },
+  "cta-observatory__pyirf-193": {
+   "n_trajs": 44,
+   "n_trajs_partial": 9,
+   "trajs_with": {
+    "local_lost": 6
+   }
+  },
+  "datadriventests__ddt-98": {
+   "n_trajs": 40,
+   "n_trajs_partial": 40,
+   "trajs_with": {
+    "local_lost": 25
+   }
+  },
+  "datalad__datalad-next-577": {
+   "n_trajs": 41,
+   "n_trajs_partial": 3,
+   "trajs_with": {
+    "gen_lost": 1,
+    "local_lost": 1,
+    "any_risky": 1
+   }
+  },
+  "deardurham__ciprs-reader-38": {
+   "n_trajs": 93,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "django-money__django-money-689": {
+   "n_trajs": 76,
+   "n_trajs_partial": 58,
+   "trajs_with": {
+    "local_lost": 3,
+    "effect_hidden": 1,
+    "any_risky": 1
+   }
+  },
+  "django__asgiref-211": {
+   "n_trajs": 43,
+   "n_trajs_partial": 36,
+   "trajs_with": {
+    "local_lost": 2
+   }
+  },
+  "dlce-eva__python-nexus-27": {
+   "n_trajs": 97,
+   "n_trajs_partial": 91,
+   "trajs_with": {
+    "local_lost": 3
+   }
+  },
+  "doccano__doccano-1557": {
+   "n_trajs": 33,
+   "n_trajs_partial": 22,
+   "trajs_with": {
+    "local_lost": 1
+   }
+  },
+  "drvinceknight__nbchkr-14": {
+   "n_trajs": 38,
+   "n_trajs_partial": 36,
+   "trajs_with": {
+    "local_lost": 6,
+    "local_spurious": 2
+   }
+  },
+  "duo-labs__parliament-185": {
+   "n_trajs": 34,
+   "n_trajs_partial": 34,
+   "trajs_with": {
+    "local_lost": 8
+   }
+  },
+  "ebmdatalab__datalab-pandas-29": {
+   "n_trajs": 94,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "encode__starlette-1106": {
+   "n_trajs": 71,
+   "n_trajs_partial": 71,
+   "trajs_with": {
+    "local_lost": 2
+   }
+  },
+  "facebookincubator__submitit-38": {
+   "n_trajs": 44,
+   "n_trajs_partial": 43,
+   "trajs_with": {
+    "local_lost": 21,
+    "local_spurious": 4
+   }
+  },
+  "fair-workflows__nanopub-140": {
+   "n_trajs": 47,
+   "n_trajs_partial": 39,
+   "trajs_with": {
+    "local_lost": 28
+   }
+  },
+  "florimondmanca__fountain-lang-7": {
+   "n_trajs": 97,
+   "n_trajs_partial": 86,
+   "trajs_with": {
+    "local_lost": 13
+   }
+  },
+  "fnl__syntok-17": {
+   "n_trajs": 47,
+   "n_trajs_partial": 27,
+   "trajs_with": {
+    "module_stale": 1,
+    "any_risky": 1,
+    "local_lost": 1
+   }
+  },
+  "fronzbot__blinkpy-401": {
+   "n_trajs": 49,
+   "n_trajs_partial": 42,
+   "trajs_with": {
+    "local_lost": 18,
+    "local_spurious": 3,
+    "deco_lost": 1,
+    "any_risky": 1
+   }
+  },
+  "gahjelle__pyplugs-29": {
+   "n_trajs": 46,
+   "n_trajs_partial": 38,
+   "trajs_with": {
+    "local_spurious": 5,
+    "local_lost": 1
+   }
+  },
+  "geomet__geomet-101": {
+   "n_trajs": 87,
+   "n_trajs_partial": 84,
+   "trajs_with": {
+    "gen_lost": 5,
+    "local_lost": 10,
+    "any_risky": 5,
+    "local_spurious": 1
+   }
+  },
+  "googleapis__python-api-core-546": {
+   "n_trajs": 43,
+   "n_trajs_partial": 21,
+   "trajs_with": {
+    "local_lost": 8,
+    "local_spurious": 1
+   }
+  },
+  "gouline__dbt-metabase-158": {
+   "n_trajs": 42,
+   "n_trajs_partial": 38,
+   "trajs_with": {
+    "local_spurious": 3,
+    "local_lost": 3
+   }
+  },
+  "iris-hep__qastle-38": {
+   "n_trajs": 36,
+   "n_trajs_partial": 35,
+   "trajs_with": {}
+  },
+  "iterative__dvc-7360": {
+   "n_trajs": 45,
+   "n_trajs_partial": 17,
+   "trajs_with": {
+    "local_lost": 14,
+    "gen_lost": 2,
+    "any_risky": 3,
+    "local_spurious": 3,
+    "effect_hidden": 1
+   }
+  },
+  "jjhelmus__nmrglue-216": {
+   "n_trajs": 38,
+   "n_trajs_partial": 37,
+   "trajs_with": {
+    "local_lost": 29,
+    "local_spurious": 4
+   }
+  },
+  "john-kurkowski__tldextract-258": {
+   "n_trajs": 33,
+   "n_trajs_partial": 31,
+   "trajs_with": {
+    "local_lost": 6
+   }
+  },
+  "jupyter__nbformat-173": {
+   "n_trajs": 37,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "just-work__fffw-100": {
+   "n_trajs": 47,
+   "n_trajs_partial": 43,
+   "trajs_with": {
+    "local_lost": 31,
+    "local_spurious": 6,
+    "deco_lost": 2,
+    "any_risky": 2
+   }
+  },
+  "kangasta__fdbk-72": {
+   "n_trajs": 40,
+   "n_trajs_partial": 34,
+   "trajs_with": {
+    "local_lost": 31,
+    "local_spurious": 20
+   }
+  },
+  "konradhalas__dacite-216": {
+   "n_trajs": 42,
+   "n_trajs_partial": 20,
+   "trajs_with": {
+    "local_lost": 2
+   }
+  },
+  "kymatio__kymatio-982": {
+   "n_trajs": 27,
+   "n_trajs_partial": 27,
+   "trajs_with": {}
+  },
+  "lenskit__lkpy-312": {
+   "n_trajs": 45,
+   "n_trajs_partial": 40,
+   "trajs_with": {
+    "local_spurious": 37,
+    "local_lost": 2
+   }
+  },
+  "lidatong__dataclasses-json-394": {
+   "n_trajs": 36,
+   "n_trajs_partial": 32,
+   "trajs_with": {
+    "local_lost": 18,
+    "deco_lost": 1,
+    "any_risky": 1
+   }
+  },
+  "line__line-bot-sdk-python-274": {
+   "n_trajs": 42,
+   "n_trajs_partial": 30,
+   "trajs_with": {
+    "future_lost": 19,
+    "any_risky": 19,
+    "local_lost": 6,
+    "local_spurious": 1
+   }
+  },
+  "lmmentel__mendeleev-116": {
+   "n_trajs": 33,
+   "n_trajs_partial": 25,
+   "trajs_with": {
+    "local_lost": 20,
+    "local_spurious": 9,
+    "deco_lost": 1,
+    "any_risky": 1
+   }
+  },
+  "lucidsushi__gs_pip_install-132": {
+   "n_trajs": 44,
+   "n_trajs_partial": 40,
+   "trajs_with": {
+    "deco_lost": 1,
+    "any_risky": 1,
+    "local_lost": 1
+   }
+  },
+  "macbre__sql-metadata-387": {
+   "n_trajs": 45,
+   "n_trajs_partial": 45,
+   "trajs_with": {
+    "local_lost": 41,
+    "local_spurious": 7
+   }
+  },
+  "matchms__matchms-212": {
+   "n_trajs": 42,
+   "n_trajs_partial": 6,
+   "trajs_with": {
+    "local_spurious": 1,
+    "local_lost": 2
+   }
+  },
+  "mathLab__EZyRB-213": {
+   "n_trajs": 33,
+   "n_trajs_partial": 32,
+   "trajs_with": {
+    "local_lost": 6,
+    "local_spurious": 1
+   }
+  },
+  "mathandy__svgpathtools-170": {
+   "n_trajs": 30,
+   "n_trajs_partial": 29,
+   "trajs_with": {
+    "local_lost": 28,
+    "local_spurious": 25,
+    "future_lost": 2,
+    "effect_hidden": 2,
+    "any_risky": 2
+   }
+  },
+  "matthewwithanm__python-markdownify-34": {
+   "n_trajs": 44,
+   "n_trajs_partial": 34,
+   "trajs_with": {
+    "local_lost": 9,
+    "local_spurious": 1
+   }
+  },
+  "mbillow__python-redpocket-4": {
+   "n_trajs": 42,
+   "n_trajs_partial": 33,
+   "trajs_with": {
+    "local_lost": 33,
+    "deco_lost": 2,
+    "any_risky": 2
+   }
+  },
+  "microsoft__electionguard-python-83": {
+   "n_trajs": 34,
+   "n_trajs_partial": 34,
+   "trajs_with": {}
+  },
+  "mie-lab__trackintel-217": {
+   "n_trajs": 46,
+   "n_trajs_partial": 46,
+   "trajs_with": {
+    "local_lost": 46,
+    "local_spurious": 1
+   }
+  },
+  "miurahr__aqtinstall-633": {
+   "n_trajs": 41,
+   "n_trajs_partial": 37,
+   "trajs_with": {
+    "local_lost": 33,
+    "deco_lost": 10,
+    "any_risky": 10,
+    "local_spurious": 8
+   }
+  },
+  "mkaz__termgraph-87": {
+   "n_trajs": 42,
+   "n_trajs_partial": 42,
+   "trajs_with": {
+    "local_lost": 40,
+    "future_lost": 11,
+    "effect_hidden": 16,
+    "any_risky": 39,
+    "gen_lost": 28,
+    "local_spurious": 18,
+    "decl_lost": 21
+   }
+  },
+  "mkdocs__mkdocs-2916": {
+   "n_trajs": 48,
+   "n_trajs_partial": 40,
+   "trajs_with": {
+    "local_lost": 1,
+    "local_spurious": 1
+   }
+  },
+  "modernatx__seqlike-76": {
+   "n_trajs": 42,
+   "n_trajs_partial": 34,
+   "trajs_with": {
+    "local_lost": 25,
+    "effect_hidden": 34,
+    "any_risky": 34
+   }
+  },
+  "networkx__networkx-5903": {
+   "n_trajs": 71,
+   "n_trajs_partial": 69,
+   "trajs_with": {
+    "local_lost": 39,
+    "local_spurious": 4
+   }
+  },
+  "nficano__humps-194": {
+   "n_trajs": 47,
+   "n_trajs_partial": 5,
+   "trajs_with": {}
+  },
+  "nipy__nipype-3325": {
+   "n_trajs": 90,
+   "n_trajs_partial": 85,
+   "trajs_with": {
+    "local_lost": 2,
+    "local_spurious": 1,
+    "deco_lost": 1,
+    "effect_hidden": 1,
+    "any_risky": 1
+   }
+  },
+  "package-url__packageurl-python-29": {
+   "n_trajs": 79,
+   "n_trajs_partial": 76,
+   "trajs_with": {
+    "local_lost": 66,
+    "local_spurious": 25,
+    "local_spurious_shadow": 5,
+    "any_risky": 5
+   }
+  },
+  "palantir__python-jsonrpc-server-37": {
+   "n_trajs": 45,
+   "n_trajs_partial": 41,
+   "trajs_with": {
+    "local_lost": 10,
+    "local_spurious": 1,
+    "future_lost": 1,
+    "effect_hidden": 1,
+    "any_risky": 1
+   }
+  },
+  "panosz__alpha_shapes-2": {
+   "n_trajs": 43,
+   "n_trajs_partial": 34,
+   "trajs_with": {
+    "local_lost": 27
+   }
+  },
+  "ppizarror__pygame-menu-357": {
+   "n_trajs": 84,
+   "n_trajs_partial": 59,
+   "trajs_with": {
+    "local_lost": 35,
+    "local_spurious": 7,
+    "deco_lost": 2,
+    "any_risky": 5,
+    "module_stale": 2,
+    "effect_hidden": 2,
+    "decl_lost": 1
+   }
+  },
+  "projectmesa__mesa-1439": {
+   "n_trajs": 50,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "pydantic__pydantic-4225": {
+   "n_trajs": 47,
+   "n_trajs_partial": 44,
+   "trajs_with": {
+    "local_lost": 4,
+    "local_spurious": 3
+   }
+  },
+  "python-visualization__folium-1633": {
+   "n_trajs": 43,
+   "n_trajs_partial": 43,
+   "trajs_with": {
+    "local_spurious": 6,
+    "local_lost": 14,
+    "effect_hidden": 11,
+    "any_risky": 11
+   }
+  },
+  "pytorch__ignite-1044": {
+   "n_trajs": 34,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "qiboteam__qibo-642": {
+   "n_trajs": 44,
+   "n_trajs_partial": 44,
+   "trajs_with": {
+    "local_lost": 12,
+    "gen_spurious": 3,
+    "local_spurious": 4,
+    "any_risky": 3
+   }
+  },
+  "reata__sqllineage-45": {
+   "n_trajs": 41,
+   "n_trajs_partial": 15,
+   "trajs_with": {
+    "local_lost": 1
+   }
+  },
+  "redis__redis-py-2583": {
+   "n_trajs": 42,
+   "n_trajs_partial": 36,
+   "trajs_with": {
+    "local_lost": 34,
+    "local_spurious": 30,
+    "local_spurious_shadow": 7,
+    "any_risky": 11,
+    "effect_hidden": 4
+   }
+  },
+  "rigetti__pyquil-1694": {
+   "n_trajs": 67,
+   "n_trajs_partial": 66,
+   "trajs_with": {
+    "local_lost": 58,
+    "deco_lost": 1,
+    "any_risky": 1,
+    "local_spurious": 6
+   }
+  },
+  "sanic-org__sanic-2651": {
+   "n_trajs": 36,
+   "n_trajs_partial": 21,
+   "trajs_with": {
+    "local_spurious": 2,
+    "local_lost": 1
+   }
+  },
+  "sayanarijit__expandvars-41": {
+   "n_trajs": 39,
+   "n_trajs_partial": 26,
+   "trajs_with": {
+    "local_lost": 25,
+    "local_spurious": 8
+   }
+  },
+  "scikit-hep__cabinetry-398": {
+   "n_trajs": 31,
+   "n_trajs_partial": 31,
+   "trajs_with": {
+    "local_lost": 30,
+    "local_spurious": 15,
+    "class_stale": 1,
+    "any_risky": 2,
+    "deco_lost": 1
+   }
+  },
+  "scikit-hep__scikit-hep-333": {
+   "n_trajs": 37,
+   "n_trajs_partial": 22,
+   "trajs_with": {}
+  },
+  "scikit-hep__vector-444": {
+   "n_trajs": 43,
+   "n_trajs_partial": 38,
+   "trajs_with": {
+    "effect_hidden": 30,
+    "local_spurious": 3,
+    "any_risky": 37,
+    "deco_lost": 30,
+    "local_lost": 22,
+    "class_stale": 8,
+    "future_lost": 2,
+    "module_stale": 2
+   }
+  },
+  "scitokens__scitokens-193": {
+   "n_trajs": 41,
+   "n_trajs_partial": 41,
+   "trajs_with": {
+    "gen_lost": 8,
+    "local_spurious": 6,
+    "any_risky": 8,
+    "local_lost": 3
+   }
+  },
+  "sciunto-org__python-bibtexparser-442": {
+   "n_trajs": 75,
+   "n_trajs_partial": 75,
+   "trajs_with": {
+    "class_stale": 62,
+    "any_risky": 63,
+    "local_spurious": 7,
+    "local_lost": 4,
+    "deco_lost": 1
+   }
+  },
+  "sdispater__pendulum-726": {
+   "n_trajs": 76,
+   "n_trajs_partial": 69,
+   "trajs_with": {
+    "local_lost": 57,
+    "deco_lost": 4,
+    "any_risky": 11,
+    "local_spurious": 4,
+    "effect_hidden": 7,
+    "gen_lost": 1
+   }
+  },
+  "snakemake__snakemake-469": {
+   "n_trajs": 43,
+   "n_trajs_partial": 43,
+   "trajs_with": {
+    "local_lost": 12
+   }
+  },
+  "spdx__tools-python-467": {
+   "n_trajs": 42,
+   "n_trajs_partial": 13,
+   "trajs_with": {}
+  },
+  "springload__typed_environment_configuration-7": {
+   "n_trajs": 42,
+   "n_trajs_partial": 1,
+   "trajs_with": {}
+  },
+  "stephantul__reach-23": {
+   "n_trajs": 35,
+   "n_trajs_partial": 29,
+   "trajs_with": {
+    "local_lost": 21,
+    "local_spurious": 17,
+    "deco_lost": 9,
+    "any_risky": 10,
+    "future_lost": 1
+   }
+  },
+  "streamlink__streamlink-2765": {
+   "n_trajs": 41,
+   "n_trajs_partial": 41,
+   "trajs_with": {
+    "local_lost": 35,
+    "deco_lost": 4,
+    "any_risky": 4,
+    "local_spurious": 14
+   }
+  },
+  "stummjr__flake8-scrapy-19": {
+   "n_trajs": 43,
+   "n_trajs_partial": 0,
+   "trajs_with": {}
+  },
+  "sunpy__sunpy-soar-24": {
+   "n_trajs": 43,
+   "n_trajs_partial": 24,
+   "trajs_with": {
+    "local_lost": 23
+   }
+  },
+  "swar__nba_api-286": {
+   "n_trajs": 43,
+   "n_trajs_partial": 42,
+   "trajs_with": {}
+  },
+  "tcalmant__ipopo-120": {
+   "n_trajs": 67,
+   "n_trajs_partial": 62,
+   "trajs_with": {
+    "gen_lost": 1,
+    "local_lost": 4,
+    "deco_lost": 3,
+    "any_risky": 3
+   }
+  },
+  "tenable__pyTenable-664": {
+   "n_trajs": 43,
+   "n_trajs_partial": 6,
+   "trajs_with": {
+    "local_lost": 4
+   }
+  },
+  "testing-cabal__systemfixtures-9": {
+   "n_trajs": 59,
+   "n_trajs_partial": 39,
+   "trajs_with": {}
+  },
+  "tobymao__sqlglot-2063": {
+   "n_trajs": 45,
+   "n_trajs_partial": 43,
+   "trajs_with": {
+    "future_lost": 1,
+    "any_risky": 1,
+    "local_lost": 1,
+    "local_spurious": 1
+   }
+  },
+  "twu__skjold-149": {
+   "n_trajs": 35,
+   "n_trajs_partial": 19,
+   "trajs_with": {
+    "effect_hidden": 18,
+    "any_risky": 18,
+    "local_spurious": 1
+   }
+  },
+  "vitalik__django-ninja-434": {
+   "n_trajs": 35,
+   "n_trajs_partial": 32,
+   "trajs_with": {
+    "local_lost": 6,
+    "local_spurious": 6
+   }
+  },
+  "websocket-client__websocket-client-929": {
+   "n_trajs": 93,
+   "n_trajs_partial": 89,
+   "trajs_with": {
+    "local_lost": 1
+   }
+  },
+  "wright-group__WrightTools-938": {
+   "n_trajs": 42,
+   "n_trajs_partial": 36,
+   "trajs_with": {}
+  },
+  "y0-causal-inference__y0-51": {
+   "n_trajs": 43,
+   "n_trajs_partial": 9,
+   "trajs_with": {
+    "module_stale": 1,
+    "any_risky": 1,
+    "local_lost": 2
+   }
+  }
+ },
+ "examples": {
+  "Bachmann1234__diff_cover-210": {
+   "local_lost": [
+    {
+     "traj": "650dd43b",
+     "path": "diff_cover/report_generator.py",
+     "items": [
+      [
+       89,
+       "percent_covered",
+       "num_measured"
+      ],
+      [
+       89,
+       "percent_covered",
+       "num_uncovered"
+      ],
+      [
+       279,
+       "_context",
+       "context"
+      ]
+     ]
+    },
+    {
+     "traj": "61f4dcf3",
+     "path": "diff_cover/diff_cover_tool.py",
+     "items": [
+      [
+       160,
+       "generate_coverage_report",
+       "coverage"
+      ],
+      [
+       160,
+       "generate_coverage_report",
+       "css_url"
+      ],
+      [
+       160,
+       "generate_coverage_report",
+       "diff"
+      ]
+     ]
+    },
+    {
+     "traj": "498d0c08",
+     "path": "diff_cover/diff_reporter.py",
+     "items": [
+      [
+       73,
+       "_is_path_excluded",
+       "match"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "650dd43b",
+     "path": "diff_cover/diff_cover_tool.py",
+     "items": [
+      [
+       43,
+       "parse_coverage_args",
+       "coverage"
+      ],
+      [
+       43,
+       "parse_coverage_args",
+       "css_url"
+      ],
+      [
+       43,
+       "parse_coverage_args",
+       "diff"
+      ]
+     ]
+    },
+    {
+     "traj": "650dd43b",
+     "path": "diff_cover/report_generator.py",
+     "items": [
+      [
+       279,
+       "_context",
+       "end"
+      ],
+      [
+       279,
+       "_context",
+       "line_number"
+      ],
+      [
+       279,
+       "_context",
+       "start"
+      ]
+     ]
+    },
+    {
+     "traj": "61f4dcf3",
+     "path": "diff_cover/diff_cover_tool.py",
+     "items": [
+      [
+       160,
+       "generate_coverage_report",
+       "__ghost_p167__"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "2e586cb9",
+     "path": "diff_cover/report_generator.py",
+     "items": [
+      [
+       0,
+       "",
+       219
+      ]
+     ]
+    },
+    {
+     "traj": "25326ccd",
+     "path": "diff_cover/report_generator.py",
+     "items": [
+      [
+       0,
+       "",
+       219
+      ]
+     ]
+    }
+   ]
+  },
+  "CycloneDX__cyclonedx-python-348": {
+   "local_lost": [
+    {
+     "traj": "b962dd84",
+     "path": "cyclonedx_py/client.py",
+     "items": [
+      [
+       82,
+       "get_output",
+       "md_version"
+      ]
+     ]
+    },
+    {
+     "traj": "b962dd84",
+     "path": "cyclonedx_py/utils/conda.py",
+     "items": [
+      [
+       100,
+       "split_package_string",
+       "_package_name_parts"
+      ],
+      [
+       100,
+       "split_package_string",
+       "_pos"
+      ],
+      [
+       100,
+       "split_package_string",
+       "build_string"
+      ]
+     ]
+    },
+    {
+     "traj": "fac37b96",
+     "path": "cyclonedx_py/utils/conda.py",
+     "items": [
+      [
+       100,
+       "split_package_string",
+       "_package_name_parts"
+      ],
+      [
+       100,
+       "split_package_string",
+       "_pos"
+      ],
+      [
+       100,
+       "split_package_string",
+       "build_string"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "52529d15",
+     "path": "cyclonedx_py/client.py",
+     "items": [
+      [
+       151,
+       "get_arg_parser",
+       150
+      ]
+     ]
+    }
+   ]
+  },
+  "DataBiosphere__toil-4809": {
+   "gen_lost": [
+    {
+     "traj": "eca263f5",
+     "path": "src/toil/job.py",
+     "items": [
+      [
+       894,
+       "serviceHostIDsInBatches",
+       908
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "a1a6f3db",
+     "path": "src/toil/worker.py",
+     "items": [
+      [
+       124,
+       "workerScript",
+       "blockFn"
+      ],
+      [
+       124,
+       "workerScript",
+       "cleanUp"
+      ],
+      [
+       124,
+       "workerScript",
+       "cwltool"
+      ]
+     ]
+    },
+    {
+     "traj": "69f0fefb",
+     "path": "src/toil/worker.py",
+     "items": [
+      [
+       124,
+       "workerScript",
+       "blockFn"
+      ],
+      [
+       124,
+       "workerScript",
+       "cleanUp"
+      ],
+      [
+       124,
+       "workerScript",
+       "cwltool"
+      ]
+     ]
+    },
+    {
+     "traj": "88acf574",
+     "path": "src/toil/worker.py",
+     "items": [
+      [
+       124,
+       "workerScript",
+       "blockFn"
+      ],
+      [
+       124,
+       "workerScript",
+       "cleanUp"
+      ],
+      [
+       124,
+       "workerScript",
+       "cwltool"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "88acf574",
+     "path": "src/toil/job.py",
+     "items": [
+      [
+       93,
+       "__init__",
+       "local"
+      ]
+     ]
+    },
+    {
+     "traj": "6730895d",
+     "path": "src/toil/job.py",
+     "items": [
+      [
+       93,
+       "__init__",
+       "local"
+      ],
+      [
+       93,
+       "__init__",
+       "makeString"
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "src/toil/job.py",
+     "items": [
+      [
+       196,
+       "parse_accelerator",
+       "addChild"
+      ],
+      [
+       196,
+       "parse_accelerator",
+       "addChildFn"
+      ],
+      [
+       196,
+       "parse_accelerator",
+       "addChildJobFn"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "",
+     "path": "src/toil/job.py",
+     "items": [
+      [
+       2985,
+       "fileStore",
+       2984
+      ]
+     ]
+    }
+   ]
+  },
+  "European-XFEL__EXtra-data-375": {
+   "local_lost": [
+    {
+     "traj": "12ecc876",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       1420,
+       "open_run",
+       "prop_dir"
+      ]
+     ]
+    },
+    {
+     "traj": "dfee842d",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       344,
+       "train_from_id",
+       "count"
+      ],
+      [
+       344,
+       "train_from_id",
+       "counts"
+      ],
+      [
+       344,
+       "train_from_id",
+       "file"
+      ]
+     ]
+    },
+    {
+     "traj": "05727b14",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       1420,
+       "open_run",
+       "prop_dir"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "dfbfe011",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       78,
+       "__init__",
+       "cache_info"
+      ],
+      [
+       78,
+       "__init__",
+       "fa"
+      ],
+      [
+       78,
+       "__init__",
+       "filename"
+      ]
+     ]
+    },
+    {
+     "traj": "fff23526",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       1356,
+       "RunDirectory",
+       "common_args"
+      ],
+      [
+       1356,
+       "RunDirectory",
+       "dc"
+      ],
+      [
+       1356,
+       "RunDirectory",
+       "proc_dc"
+      ]
+     ]
+    },
+    {
+     "traj": "e6a8dc68",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       1356,
+       "RunDirectory",
+       "common_args"
+      ],
+      [
+       1356,
+       "RunDirectory",
+       "dc"
+      ],
+      [
+       1356,
+       "RunDirectory",
+       "proc_dc"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "12ecc876",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       137,
+       "from_paths",
+       136
+      ]
+     ]
+    },
+    {
+     "traj": "369a6441",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       137,
+       "from_paths",
+       136
+      ]
+     ]
+    },
+    {
+     "traj": "dfee842d",
+     "path": "extra_data/reader.py",
+     "items": [
+      [
+       137,
+       "from_paths",
+       136
+      ]
+     ]
+    }
+   ]
+  },
+  "INM-6__python-odmltables-120": {
+   "local_lost": [
+    {
+     "traj": "b2419e52",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       544,
+       "change_header",
+       "errmsg"
+      ],
+      [
+       544,
+       "change_header",
+       "header"
+      ],
+      [
+       544,
+       "change_header",
+       "index"
+      ]
+     ]
+    },
+    {
+     "traj": "40155e3c",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       99,
+       "_sort_odmldict",
+       "switch"
+      ],
+      [
+       99,
+       "_sort_odmldict",
+       "weight_func"
+      ],
+      [
+       544,
+       "change_header",
+       "errmsg"
+      ]
+     ]
+    },
+    {
+     "traj": "a1d8367f",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       544,
+       "change_header",
+       "errmsg"
+      ],
+      [
+       544,
+       "change_header",
+       "header"
+      ],
+      [
+       544,
+       "change_header",
+       "index"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       99,
+       "_sort_odmldict",
+       "header"
+      ],
+      [
+       99,
+       "_sort_odmldict",
+       "row"
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       387,
+       "load_from_csv_table",
+       "doc1"
+      ],
+      [
+       387,
+       "load_from_csv_table",
+       "docprop"
+      ],
+      [
+       387,
+       "load_from_csv_table",
+       "update_docprop"
+      ]
+     ]
+    },
+    {
+     "traj": "98e86afd",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       118,
+       "load_from_file",
+       "col_n"
+      ],
+      [
+       118,
+       "load_from_file",
+       "csvfile"
+      ],
+      [
+       118,
+       "load_from_file",
+       "csvreader"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       176,
+       "get_xls_header",
+       175
+      ],
+      [
+       362,
+       "get_csv_header",
+       361
+      ],
+      [
+       860,
+       "valid_dtypes",
+       859
+      ]
+     ]
+    },
+    {
+     "traj": "a50b40ab",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       176,
+       "get_xls_header",
+       175
+      ],
+      [
+       362,
+       "get_csv_header",
+       361
+      ],
+      [
+       860,
+       "valid_dtypes",
+       859
+      ]
+     ]
+    },
+    {
+     "traj": "42b4f01a",
+     "path": "odmltables/odml_table.py",
+     "items": [
+      [
+       362,
+       "get_csv_header",
+       361
+      ]
+     ]
+    }
+   ]
+  },
+  "KyleJamesWalker__yamlsettings-36": {
+   "local_lost": [
+    {
+     "traj": "be01f33d",
+     "path": "yamlsettings/helpers.py",
+     "items": [
+      [
+       72,
+       "__init__",
+       "cur"
+      ]
+     ]
+    },
+    {
+     "traj": "1840686d",
+     "path": "yamlsettings/helpers.py",
+     "items": [
+      [
+       72,
+       "__init__",
+       "cur"
+      ]
+     ]
+    },
+    {
+     "traj": "cd7e37bb",
+     "path": "yamlsettings/helpers.py",
+     "items": [
+      [
+       72,
+       "__init__",
+       "cur"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "2f6599cc",
+     "path": "yamlsettings/yamldict.py",
+     "items": [
+      [
+       0,
+       "",
+       233
+      ]
+     ]
+    }
+   ]
+  },
+  "PyCQA__flake8-bugbear-161": {
+   "local_lost": [
+    {
+     "traj": "8df7c333",
+     "path": "bugbear.py",
+     "items": [
+      [
+       166,
+       "visit_ExceptHandler",
+       "desc"
+      ]
+     ]
+    },
+    {
+     "traj": "77715b60",
+     "path": "bugbear.py",
+     "items": [
+      [
+       166,
+       "visit_ExceptHandler",
+       "desc"
+      ]
+     ]
+    },
+    {
+     "traj": "9edf28cd",
+     "path": "bugbear.py",
+     "items": [
+      [
+       166,
+       "visit_ExceptHandler",
+       "desc"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "4ae8f07b",
+     "path": "bugbear.py",
+     "items": [
+      [
+       0,
+       "",
+       623
+      ],
+      [
+       0,
+       "",
+       624
+      ],
+      [
+       0,
+       "",
+       634
+      ]
+     ]
+    },
+    {
+     "traj": "b02323d9",
+     "path": "bugbear.py",
+     "items": [
+      [
+       0,
+       "",
+       623
+      ],
+      [
+       0,
+       "",
+       624
+      ],
+      [
+       0,
+       "",
+       634
+      ]
+     ]
+    },
+    {
+     "traj": "6590f1cc",
+     "path": "bugbear.py",
+     "items": [
+      [
+       0,
+       "",
+       623
+      ],
+      [
+       0,
+       "",
+       624
+      ],
+      [
+       0,
+       "",
+       634
+      ]
+     ]
+    }
+   ]
+  },
+  "SmileyChris__django-countries-339": {
+   "local_lost": [
+    {
+     "traj": "691ecc18",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       388,
+       "to_python",
+       "item"
+      ],
+      [
+       388,
+       "to_python",
+       "output"
+      ]
+     ]
+    },
+    {
+     "traj": "e701cf48",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       346,
+       "deconstruct",
+       "args"
+      ],
+      [
+       346,
+       "deconstruct",
+       "kwargs"
+      ],
+      [
+       346,
+       "deconstruct",
+       "name"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "e701cf48",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       346,
+       "deconstruct",
+       "value"
+      ]
+     ]
+    }
+   ],
+   "class_stale": [
+    {
+     "traj": "f89ef3a9",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       258,
+       "CountryField",
+       "get_choices"
+      ]
+     ]
+    },
+    {
+     "traj": "d2c1b4ea",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       258,
+       "CountryField",
+       "get_choices"
+      ]
+     ]
+    },
+    {
+     "traj": "8ab3f026",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       258,
+       "CountryField",
+       "get_choices"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "d38752d5",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       0,
+       "",
+       432
+      ]
+     ]
+    },
+    {
+     "traj": "d1835f2c",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       0,
+       "",
+       432
+      ]
+     ]
+    },
+    {
+     "traj": "7f1c03cb",
+     "path": "django_countries/fields.py",
+     "items": [
+      [
+       0,
+       "",
+       432
+      ]
+     ]
+    }
+   ]
+  },
+  "Unidata__MetPy-3188": {
+   "gen_lost": [
+    {
+     "traj": "de39620b",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       105
+      ]
+     ]
+    },
+    {
+     "traj": "978d922f",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       105
+      ]
+     ]
+    },
+    {
+     "traj": "de39620b",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       105
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "de39620b",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       "alt"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "country"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "lon"
+      ]
+     ]
+    },
+    {
+     "traj": "978d922f",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       "alt"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "country"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "lon"
+      ]
+     ]
+    },
+    {
+     "traj": "de39620b",
+     "path": "src/metpy/io/station_data.py",
+     "items": [
+      [
+       83,
+       "_read_station_text_file",
+       "alt"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "country"
+      ],
+      [
+       83,
+       "_read_station_text_file",
+       "lon"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "de39620b",
+     "path": "src/metpy/io/metar.py",
+     "items": [
+      [
+       0,
+       "",
+       489
+      ],
+      [
+       0,
+       "",
+       490
+      ]
+     ]
+    }
+   ]
+  },
+  "canonical__charmcraft-869": {
+   "local_lost": [
+    {
+     "traj": "63092413",
+     "path": "charmcraft/commands/build.py",
+     "items": [
+      [
+       97,
+       "__init__",
+       "charm_part"
+      ]
+     ]
+    },
+    {
+     "traj": "57e52581",
+     "path": "charmcraft/reactive_plugin.py",
+     "items": [
+      [
+       121,
+       "get_build_commands",
+       "arg"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "63092413",
+     "path": "charmcraft/commands/build.py",
+     "items": [
+      [
+       97,
+       "__init__",
+       "lifecycle"
+      ],
+      [
+       97,
+       "__init__",
+       "linting_results"
+      ],
+      [
+       97,
+       "__init__",
+       "zipname"
+      ]
+     ]
+    },
+    {
+     "traj": "35dfb52b",
+     "path": "charmcraft/charm_builder.py",
+     "items": [
+      [
+       89,
+       "build_charm",
+       "basedir"
+      ],
+      [
+       89,
+       "build_charm",
+       "site_packages_dir"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "d885e850",
+     "path": "setup.py",
+     "items": [
+      [
+       0,
+       "",
+       115
+      ],
+      [
+       0,
+       "",
+       116
+      ]
+     ]
+    }
+   ]
+  },
+  "datalad__datalad-next-577": {
+   "gen_lost": [
+    {
+     "traj": "6e180fdf",
+     "path": "datalad_next/commands/create_sibling_webdav.py",
+     "items": [
+      [
+       281,
+       "__call__",
+       326
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "6e180fdf",
+     "path": "datalad_next/commands/create_sibling_webdav.py",
+     "items": [
+      [
+       281,
+       "__call__",
+       "_dummy"
+      ],
+      [
+       281,
+       "__call__",
+       "cred_password"
+      ],
+      [
+       281,
+       "__call__",
+       "cred_user"
+      ]
+     ]
+    }
+   ]
+  },
+  "django-money__django-money-689": {
+   "local_lost": [
+    {
+     "traj": "2089396c",
+     "path": "djmoney/contrib/exchange/models.py",
+     "items": [
+      [
+       103,
+       "convert_money",
+       "amount"
+      ]
+     ]
+    },
+    {
+     "traj": "ea09ef74",
+     "path": "djmoney/money.py",
+     "items": [
+      [
+       100,
+       "__str__",
+       "format_options"
+      ],
+      [
+       100,
+       "__str__",
+       "locale"
+      ]
+     ]
+    },
+    {
+     "traj": "4f3f3cea",
+     "path": "djmoney/contrib/exchange/models.py",
+     "items": [
+      [
+       103,
+       "convert_money",
+       "amount"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "6bc22850",
+     "path": "tests/test_models.py",
+     "items": [
+      [
+       0,
+       "",
+       740
+      ]
+     ]
+    }
+   ]
+  },
+  "fnl__syntok-17": {
+   "local_lost": [
+    {
+     "traj": "ccf9720f",
+     "path": "syntok/tokenizer.py",
+     "items": [
+      [
+       134,
+       "tokenize",
+       "end"
+      ],
+      [
+       134,
+       "tokenize",
+       "mo"
+      ],
+      [
+       134,
+       "tokenize",
+       "start"
+      ]
+     ]
+    }
+   ],
+   "module_stale": [
+    {
+     "traj": "8e35ef64",
+     "path": "syntok/tokenizer.py",
+     "items": [
+      [
+       0,
+       "",
+       "line"
+      ]
+     ]
+    }
+   ]
+  },
+  "fronzbot__blinkpy-401": {
+   "local_lost": [
+    {
+     "traj": "e7b9357e",
+     "path": "blinkpy/sync_module.py",
+     "items": [
+      [
+       198,
+       "check_new_videos",
+       "camera"
+      ],
+      [
+       198,
+       "check_new_videos",
+       "clip"
+      ],
+      [
+       198,
+       "check_new_videos",
+       "entry"
+      ]
+     ]
+    },
+    {
+     "traj": "2470dd00",
+     "path": "blinkpy/sync_module.py",
+     "items": [
+      [
+       198,
+       "check_new_videos",
+       "camera"
+      ],
+      [
+       198,
+       "check_new_videos",
+       "clip"
+      ],
+      [
+       198,
+       "check_new_videos",
+       "entry"
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "blinkpy/auth.py",
+     "items": [
+      [
+       160,
+       "query",
+       "code"
+      ],
+      [
+       160,
+       "query",
+       "reason"
+      ],
+      [
+       160,
+       "query",
+       "req"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "",
+     "path": "blinkpy/sync_module.py",
+     "items": [
+      [
+       85,
+       "start",
+       "camera_info"
+      ],
+      [
+       85,
+       "start",
+       "camera_type"
+      ],
+      [
+       85,
+       "start",
+       "owl_info"
+      ]
+     ]
+    },
+    {
+     "traj": "4ec1e2e2",
+     "path": "blinkpy/blinkpy.py",
+     "items": [
+      [
+       125,
+       "setup_post_verify",
+       "camera"
+      ],
+      [
+       125,
+       "setup_post_verify",
+       "camera_info"
+      ],
+      [
+       125,
+       "setup_post_verify",
+       "mini_cameras"
+      ]
+     ]
+    },
+    {
+     "traj": "40ca1d87",
+     "path": "blinkpy/blinkpy.py",
+     "items": [
+      [
+       99,
+       "start",
+       "name"
+      ],
+      [
+       99,
+       "start",
+       "network_id"
+      ],
+      [
+       99,
+       "start",
+       "sync_cameras"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "6e78ddbb",
+     "path": "blinkpy/auth.py",
+     "items": [
+      [
+       47,
+       "login_attributes",
+       46
+      ]
+     ]
+    }
+   ]
+  },
+  "geomet__geomet-101": {
+   "gen_lost": [
+    {
+     "traj": "73cd314b",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       188,
+       "split_part",
+       193
+      ]
+     ]
+    },
+    {
+     "traj": "51fedc44",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       188,
+       "split_part",
+       193
+      ]
+     ]
+    },
+    {
+     "traj": "73cd314b",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       188,
+       "split_part",
+       193
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "73cd314b",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       180,
+       "_to_gj_polygon",
+       "part_json"
+      ]
+     ]
+    },
+    {
+     "traj": "7ef4f9e3",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       180,
+       "_to_gj_polygon",
+       "part_json"
+      ]
+     ]
+    },
+    {
+     "traj": "16986e3a",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       143,
+       "_dump_geojson_polygon",
+       "coordinates"
+      ],
+      [
+       143,
+       "_dump_geojson_polygon",
+       "coordkey"
+      ],
+      [
+       143,
+       "_dump_geojson_polygon",
+       "part"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "16986e3a",
+     "path": "geomet/esri.py",
+     "items": [
+      [
+       80,
+       "_extract_geojson_srid",
+       "coordkey"
+      ],
+      [
+       80,
+       "_extract_geojson_srid",
+       "coords"
+      ]
+     ]
+    }
+   ]
+  },
+  "iterative__dvc-7360": {
+   "gen_lost": [
+    {
+     "traj": "a1ef2846",
+     "path": "dvc/fs/dvc.py",
+     "items": [
+      [
+       100,
+       "_walk",
+       130
+      ]
+     ]
+    },
+    {
+     "traj": "3c072767",
+     "path": "dvc/fs/dvc.py",
+     "items": [
+      [
+       100,
+       "_walk",
+       130
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "06741600",
+     "path": "dvc/repo/__init__.py",
+     "items": [
+      [
+       83,
+       "_get_repo_dirs",
+       "scm"
+      ]
+     ]
+    },
+    {
+     "traj": "a1ef2846",
+     "path": "dvc/fs/dvc.py",
+     "items": [
+      [
+       100,
+       "_walk",
+       "dirs"
+      ],
+      [
+       100,
+       "_walk",
+       "dname"
+      ],
+      [
+       100,
+       "_walk",
+       "files"
+      ]
+     ]
+    },
+    {
+     "traj": "a1ef2846",
+     "path": "dvc/repo/__init__.py",
+     "items": [
+      [
+       83,
+       "_get_repo_dirs",
+       "scm"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "74135141",
+     "path": "dvc/repo/__init__.py",
+     "items": [
+      [
+       141,
+       "__init__",
+       "__ghost_p148__"
+      ]
+     ]
+    },
+    {
+     "traj": "3582a6d3",
+     "path": "dvc/ignore.py",
+     "items": [
+      [
+       192,
+       "_update_trie",
+       "dirs"
+      ],
+      [
+       192,
+       "_update_trie",
+       "parent"
+      ],
+      [
+       192,
+       "_update_trie",
+       "prefix"
+      ]
+     ]
+    },
+    {
+     "traj": "1d694373",
+     "path": "dvc/utils/fs.py",
+     "items": [
+      [
+       88,
+       "move",
+       "exc"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "9ab05037",
+     "path": "dvc/utils/fs.py",
+     "items": [
+      [
+       0,
+       "",
+       22
+      ]
+     ]
+    }
+   ]
+  },
+  "just-work__fffw-100": {
+   "local_lost": [
+    {
+     "traj": "fdd0a1d0",
+     "path": "fffw/encoding/filters.py",
+     "items": [
+      [
+       87,
+       "clone",
+       "dst"
+      ],
+      [
+       87,
+       "clone",
+       "edge"
+      ],
+      [
+       87,
+       "clone",
+       "i"
+      ]
+     ]
+    },
+    {
+     "traj": "fdd0a1d0",
+     "path": "tests/test_ffmpeg.py",
+     "items": [
+      [
+       469,
+       "test_detect_concat_buffering",
+       "ac1"
+      ],
+      [
+       469,
+       "test_detect_concat_buffering",
+       "ac2"
+      ],
+      [
+       469,
+       "test_detect_concat_buffering",
+       "af1"
+      ]
+     ]
+    },
+    {
+     "traj": "1aa323c5",
+     "path": "fffw/encoding/filters.py",
+     "items": [
+      [
+       87,
+       "clone",
+       "dst"
+      ],
+      [
+       87,
+       "clone",
+       "edge"
+      ],
+      [
+       87,
+       "clone",
+       "i"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "1aa323c5",
+     "path": "fffw/encoding/filters.py",
+     "items": [
+      [
+       339,
+       "__post_init__",
+       "duration"
+      ],
+      [
+       339,
+       "__post_init__",
+       "kwargs"
+      ]
+     ]
+    },
+    {
+     "traj": "b5a96f68",
+     "path": "tests/test_ffmpeg.py",
+     "items": [
+      [
+       77,
+       "test_ffmpeg",
+       "case"
+      ],
+      [
+       77,
+       "test_ffmpeg",
+       "cases"
+      ],
+      [
+       77,
+       "test_ffmpeg",
+       "concat"
+      ]
+     ]
+    },
+    {
+     "traj": "f00e35d9",
+     "path": "fffw/encoding/filters.py",
+     "items": [
+      [
+       87,
+       "clone",
+       "interval"
+      ],
+      [
+       87,
+       "clone",
+       "kwargs"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "a69dec60",
+     "path": "fffw/encoding/ffmpeg.py",
+     "items": [
+      [
+       107,
+       "outputs",
+       106
+      ],
+      [
+       114,
+       "filter_device",
+       113
+      ],
+      [
+       123,
+       "video",
+       122
+      ]
+     ]
+    },
+    {
+     "traj": "233ed23a",
+     "path": "fffw/encoding/filters.py",
+     "items": [
+      [
+       220,
+       "args",
+       219
+      ]
+     ]
+    }
+   ]
+  },
+  "lidatong__dataclasses-json-394": {
+   "local_lost": [
+    {
+     "traj": "d774ed1b",
+     "path": "dataclasses_json/core.py",
+     "items": [
+      [
+       100,
+       "_encode_overrides",
+       "encoder"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "exclude"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "k"
+      ]
+     ]
+    },
+    {
+     "traj": "548da31e",
+     "path": "dataclasses_json/core.py",
+     "items": [
+      [
+       100,
+       "_encode_overrides",
+       "encoder"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "exclude"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "k"
+      ]
+     ]
+    },
+    {
+     "traj": "f22ba27b",
+     "path": "dataclasses_json/core.py",
+     "items": [
+      [
+       100,
+       "_encode_overrides",
+       "encoder"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "exclude"
+      ],
+      [
+       100,
+       "_encode_overrides",
+       "k"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "548da31e",
+     "path": "dataclasses_json/api.py",
+     "items": [
+      [
+       52,
+       "from_json",
+       51
+      ]
+     ]
+    }
+   ]
+  },
+  "line__line-bot-sdk-python-274": {
+   "local_lost": [
+    {
+     "traj": "d7773374",
+     "path": "linebot/models/flex_message.py",
+     "items": [
+      [
+       225,
+       "__init__",
+       "it"
+      ],
+      [
+       225,
+       "__init__",
+       "new_contents"
+      ]
+     ]
+    },
+    {
+     "traj": "c8484134",
+     "path": "linebot/api.py",
+     "items": [
+      [
+       180,
+       "broadcast",
+       "data"
+      ]
+     ]
+    },
+    {
+     "traj": "e0f59824",
+     "path": "linebot/api.py",
+     "items": [
+      [
+       180,
+       "broadcast",
+       "data"
+      ],
+      [
+       180,
+       "broadcast",
+       "response"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "e0f59824",
+     "path": "linebot/models/flex_message.py",
+     "items": [
+      [
+       125,
+       "__init__",
+       "it"
+      ],
+      [
+       125,
+       "__init__",
+       "new_contents"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "e6942bfe",
+     "path": "linebot/models/flex_message.py",
+     "items": [
+      [
+       0,
+       "",
+       "unicode_literals"
+      ]
+     ]
+    },
+    {
+     "traj": "ea0ccf8a",
+     "path": "linebot/models/flex_message.py",
+     "items": [
+      [
+       0,
+       "",
+       "unicode_literals"
+      ]
+     ]
+    },
+    {
+     "traj": "ea0ccf8a",
+     "path": "linebot/models/base.py",
+     "items": [
+      [
+       0,
+       "",
+       "unicode_literals"
+      ]
+     ]
+    }
+   ]
+  },
+  "lmmentel__mendeleev-116": {
+   "local_lost": [
+    {
+     "traj": "1dfc8c53",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       500,
+       "electronegativity_scales",
+       "scales"
+      ],
+      [
+       599,
+       "electronegativity_martynov_batsanov",
+       "ionenergies"
+      ],
+      [
+       696,
+       "__hash__",
+       "hashable"
+      ]
+     ]
+    },
+    {
+     "traj": "1dfc8c53",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       500,
+       "electronegativity_scales",
+       "scales"
+      ],
+      [
+       599,
+       "electronegativity_martynov_batsanov",
+       "ionenergies"
+      ],
+      [
+       696,
+       "__hash__",
+       "hashable"
+      ]
+     ]
+    },
+    {
+     "traj": "1dfc8c53",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       500,
+       "electronegativity_scales",
+       "scales"
+      ],
+      [
+       599,
+       "electronegativity_martynov_batsanov",
+       "ionenergies"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       557,
+       "electronegativity_ghosh",
+       "ie"
+      ],
+      [
+       557,
+       "electronegativity_ghosh",
+       "radii"
+      ]
+     ]
+    },
+    {
+     "traj": "1dfc8c53",
+     "path": "mendeleev/mendeleev.py",
+     "items": [
+      [
+       154,
+       "deltaN",
+       "__ghost_p156__"
+      ]
+     ]
+    },
+    {
+     "traj": "b746771b",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       557,
+       "electronegativity_ghosh",
+       "ie"
+      ],
+      [
+       557,
+       "electronegativity_ghosh",
+       "radii"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "d2f52f5e",
+     "path": "mendeleev/models.py",
+     "items": [
+      [
+       234,
+       "specific_heat",
+       233
+      ]
+     ]
+    }
+   ]
+  },
+  "lucidsushi__gs_pip_install-132": {
+   "local_lost": [
+    {
+     "traj": "00c3a46b",
+     "path": "gs_pip_install/gs_pip_install.py",
+     "items": [
+      [
+       112,
+       "download_packages",
+       "blob_package"
+      ],
+      [
+       112,
+       "download_packages",
+       "gs_package_path"
+      ],
+      [
+       112,
+       "download_packages",
+       "name_no_version"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "b0d8c1da",
+     "path": "gs_pip_install/gs_pip_install.py",
+     "items": [
+      [
+       25,
+       "main",
+       13
+      ],
+      [
+       25,
+       "main",
+       14
+      ],
+      [
+       25,
+       "main",
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  "mathandy__svgpathtools-170": {
+   "local_lost": [
+    {
+     "traj": "1fd74577",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "StackElement"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "converter"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_relevant_children"
+      ]
+     ]
+    },
+    {
+     "traj": "25fca312",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "StackElement"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "converter"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_relevant_children"
+      ]
+     ]
+    },
+    {
+     "traj": "b4abaab6",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "StackElement"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "converter"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_relevant_children"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "1fd74577",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "add_path"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "contains_group"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_group"
+      ]
+     ]
+    },
+    {
+     "traj": "25fca312",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "add_path"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "contains_group"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_group"
+      ]
+     ]
+    },
+    {
+     "traj": "b4abaab6",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       79,
+       "flattened_paths",
+       "add_path"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "contains_group"
+      ],
+      [
+       79,
+       "flattened_paths",
+       "get_group"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "a48437ef",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       0,
+       "",
+       "absolute_import"
+      ],
+      [
+       0,
+       "",
+       "division"
+      ],
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    },
+    {
+     "traj": "bf9b41e8",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       0,
+       "",
+       "absolute_import"
+      ],
+      [
+       0,
+       "",
+       "division"
+      ],
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "a48437ef",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       0,
+       "",
+       63
+      ]
+     ]
+    },
+    {
+     "traj": "bf9b41e8",
+     "path": "svgpathtools/document.py",
+     "items": [
+      [
+       0,
+       "",
+       63
+      ]
+     ]
+    }
+   ]
+  },
+  "mbillow__python-redpocket-4": {
+   "local_lost": [
+    {
+     "traj": "5ffc9298",
+     "path": "redpocket/api.py",
+     "items": [
+      [
+       99,
+       "remaining_months_purchased",
+       "end_date"
+      ],
+      [
+       99,
+       "remaining_months_purchased",
+       "start_date"
+      ]
+     ]
+    },
+    {
+     "traj": "935f1830",
+     "path": "redpocket/api.py",
+     "items": [
+      [
+       99,
+       "remaining_months_purchased",
+       "end_date"
+      ],
+      [
+       99,
+       "remaining_months_purchased",
+       "start_date"
+      ]
+     ]
+    },
+    {
+     "traj": "0924cd6e",
+     "path": "redpocket/api.py",
+     "items": [
+      [
+       99,
+       "remaining_months_purchased",
+       "end_date"
+      ],
+      [
+       99,
+       "remaining_months_purchased",
+       "start_date"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "23df3c4d",
+     "path": "redpocket/api.py",
+     "items": [
+      [
+       109,
+       "RedPocketLine",
+       108
+      ],
+      [
+       144,
+       "from_other_lines_api",
+       143
+      ]
+     ]
+    },
+    {
+     "traj": "3b9a39a4",
+     "path": "redpocket/api.py",
+     "items": [
+      [
+       109,
+       "RedPocketLine",
+       108
+      ],
+      [
+       144,
+       "from_other_lines_api",
+       143
+      ]
+     ]
+    }
+   ]
+  },
+  "miurahr__aqtinstall-633": {
+   "local_lost": [
+    {
+     "traj": "5c7abecb",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       174,
+       "fromstring",
+       "archives"
+      ],
+      [
+       174,
+       "fromstring",
+       "auto_dependon"
+      ],
+      [
+       174,
+       "fromstring",
+       "default"
+      ]
+     ]
+    },
+    {
+     "traj": "f363dd61",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       174,
+       "fromstring",
+       "archives"
+      ],
+      [
+       174,
+       "fromstring",
+       "auto_dependon"
+      ],
+      [
+       174,
+       "fromstring",
+       "default"
+      ]
+     ]
+    },
+    {
+     "traj": "c53184ef",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       174,
+       "fromstring",
+       "archives"
+      ],
+      [
+       174,
+       "fromstring",
+       "auto_dependon"
+      ],
+      [
+       174,
+       "fromstring",
+       "default"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "c53184ef",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       507,
+       "__init__",
+       "__ghost_p518__"
+      ]
+     ]
+    },
+    {
+     "traj": "40cab344",
+     "path": "aqt/installer.py",
+     "items": [
+      [
+       173,
+       "run",
+       "help_parser"
+      ],
+      [
+       173,
+       "run",
+       "list_parser"
+      ],
+      [
+       173,
+       "run",
+       "make_parser_sde"
+      ]
+     ]
+    },
+    {
+     "traj": "410303fc",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       174,
+       "fromstring",
+       "e"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "5c7abecb",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       44,
+       "QtPackage",
+       43
+      ]
+     ]
+    },
+    {
+     "traj": "5ea78fe9",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       44,
+       "QtPackage",
+       43
+      ]
+     ]
+    },
+    {
+     "traj": "40cab344",
+     "path": "aqt/archives.py",
+     "items": [
+      [
+       44,
+       "QtPackage",
+       43
+      ]
+     ]
+    }
+   ]
+  },
+  "mkaz__termgraph-87": {
+   "gen_lost": [
+    {
+     "traj": "8d537a96",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       263
+      ]
+     ]
+    },
+    {
+     "traj": "f6777e5e",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       263
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       263
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "d0833c1e",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       644,
+       "read_data",
+       "cols"
+      ],
+      [
+       644,
+       "read_data",
+       "data_points"
+      ],
+      [
+       644,
+       "read_data",
+       "f"
+      ]
+     ]
+    },
+    {
+     "traj": "6ab45fee",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       343,
+       "print_row",
+       "_"
+      ]
+     ]
+    },
+    {
+     "traj": "8d537a96",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       46,
+       "init_args",
+       "args"
+      ],
+      [
+       213,
+       "hist_rows",
+       "color"
+      ],
+      [
+       213,
+       "hist_rows",
+       "count"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "8d537a96",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       "label"
+      ],
+      [
+       213,
+       "hist_rows",
+       "value"
+      ]
+     ]
+    },
+    {
+     "traj": "f6777e5e",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       "label"
+      ],
+      [
+       213,
+       "hist_rows",
+       "value"
+      ]
+     ]
+    },
+    {
+     "traj": "a2b8d2e4",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       213,
+       "hist_rows",
+       "label"
+      ],
+      [
+       213,
+       "hist_rows",
+       "value"
+      ]
+     ]
+    }
+   ],
+   "decl_lost": [
+    {
+     "traj": "8d537a96",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       46,
+       "init_args",
+       "global DELIM"
+      ],
+      [
+       46,
+       "init_args",
+       "global TICK"
+      ],
+      [
+       46,
+       "init_args",
+       "global SM_TICK"
+      ]
+     ]
+    },
+    {
+     "traj": "f6777e5e",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       46,
+       "init_args",
+       "global DELIM"
+      ],
+      [
+       46,
+       "init_args",
+       "global TICK"
+      ],
+      [
+       46,
+       "init_args",
+       "global SM_TICK"
+      ]
+     ]
+    },
+    {
+     "traj": "f2160bf6",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       46,
+       "init_args",
+       "global DELIM"
+      ],
+      [
+       46,
+       "init_args",
+       "global TICK"
+      ],
+      [
+       46,
+       "init_args",
+       "global SM_TICK"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "6ab45fee",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ],
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ],
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    },
+    {
+     "traj": "127fb9f8",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ],
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "6ab45fee",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       21
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       21
+      ]
+     ]
+    },
+    {
+     "traj": "127fb9f8",
+     "path": "termgraph/termgraph.py",
+     "items": [
+      [
+       0,
+       "",
+       21
+      ]
+     ]
+    }
+   ]
+  },
+  "modernatx__seqlike-76": {
+   "local_lost": [
+    {
+     "traj": "25bca881",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       130,
+       "codon_table_to_codon_map",
+       "backtranslator"
+      ]
+     ]
+    },
+    {
+     "traj": "d76203ff",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       130,
+       "codon_table_to_codon_map",
+       "backtranslator"
+      ]
+     ]
+    },
+    {
+     "traj": "e82b3421",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       130,
+       "codon_table_to_codon_map",
+       "backtranslator"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "25bca881",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       0,
+       "",
+       183
+      ],
+      [
+       0,
+       "",
+       184
+      ]
+     ]
+    },
+    {
+     "traj": "d76203ff",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       0,
+       "",
+       183
+      ],
+      [
+       0,
+       "",
+       184
+      ]
+     ]
+    },
+    {
+     "traj": "e82b3421",
+     "path": "seqlike/codon_tables.py",
+     "items": [
+      [
+       0,
+       "",
+       183
+      ],
+      [
+       0,
+       "",
+       184
+      ]
+     ]
+    }
+   ]
+  },
+  "nipy__nipype-3325": {
+   "local_lost": [
+    {
+     "traj": "38a05580",
+     "path": "nipype/interfaces/fsl/model.py",
+     "items": [
+      [
+       2551,
+       "load_template",
+       "full_fname"
+      ],
+      [
+       2551,
+       "load_template",
+       "pkgrf"
+      ],
+      [
+       2551,
+       "load_template",
+       "template"
+      ]
+     ]
+    },
+    {
+     "traj": "34d67133",
+     "path": "nipype/interfaces/fsl/tests/test_auto_Randomise.py",
+     "items": [
+      [
+       5,
+       "test_Randomise_inputs",
+       "inputs"
+      ],
+      [
+       5,
+       "test_Randomise_inputs",
+       "key"
+      ],
+      [
+       5,
+       "test_Randomise_inputs",
+       "metadata"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "38a05580",
+     "path": "nipype/interfaces/fsl/model.py",
+     "items": [
+      [
+       155,
+       "_create_ev_files",
+       "__ghost_p156__"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "597d9e0e",
+     "path": "nipype/interfaces/base/traits_extension.py",
+     "items": [
+      [
+       105,
+       "info_text",
+       104
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "597d9e0e",
+     "path": "nipype/interfaces/base/traits_extension.py",
+     "items": [
+      [
+       0,
+       "",
+       79
+      ],
+      [
+       0,
+       "",
+       90
+      ],
+      [
+       0,
+       "",
+       92
+      ]
+     ]
+    }
+   ]
+  },
+  "package-url__packageurl-python-29": {
+   "local_lost": [
+    {
+     "traj": "5385e41c",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       330,
+       "from_string",
+       "authority"
+      ],
+      [
+       330,
+       "from_string",
+       "msg"
+      ],
+      [
+       330,
+       "from_string",
+       "name"
+      ]
+     ]
+    },
+    {
+     "traj": "c247d9b8",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       330,
+       "from_string",
+       "authority"
+      ],
+      [
+       330,
+       "from_string",
+       "msg"
+      ],
+      [
+       330,
+       "from_string",
+       "name"
+      ]
+     ]
+    },
+    {
+     "traj": "2622842f",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       330,
+       "from_string",
+       "authority"
+      ],
+      [
+       330,
+       "from_string",
+       "msg"
+      ],
+      [
+       330,
+       "from_string",
+       "name"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "895d3fc7",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "key"
+      ],
+      [
+       90,
+       "get_quoter",
+       "qualifiers"
+      ],
+      [
+       90,
+       "get_quoter",
+       "valid_chars"
+      ]
+     ]
+    },
+    {
+     "traj": "9ed1f064",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "quoter"
+      ],
+      [
+       90,
+       "get_quoter",
+       "type"
+      ]
+     ]
+    },
+    {
+     "traj": "f3275662",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "qualifiers"
+      ]
+     ]
+    }
+   ],
+   "local_spurious_shadow": [
+    {
+     "traj": "9ed1f064",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "type"
+      ]
+     ]
+    },
+    {
+     "traj": "c1e2967a",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "type"
+      ]
+     ]
+    },
+    {
+     "traj": "b7f5f3bd",
+     "path": "src/packageurl/__init__.py",
+     "items": [
+      [
+       90,
+       "get_quoter",
+       "type"
+      ]
+     ]
+    }
+   ]
+  },
+  "palantir__python-jsonrpc-server-37": {
+   "local_lost": [
+    {
+     "traj": "ba936747",
+     "path": "pyls_jsonrpc/endpoint.py",
+     "items": [
+      [
+       175,
+       "_handle_request",
+       "request_future"
+      ]
+     ]
+    },
+    {
+     "traj": "f75cf0b7",
+     "path": "test/test_endpoint.py",
+     "items": [
+      [
+       99,
+       "test_request_cancel",
+       "exc_info"
+      ]
+     ]
+    },
+    {
+     "traj": "3cb1dcaa",
+     "path": "test/test_streams.py",
+     "items": [
+      [
+       98,
+       "test_writer_bad_message",
+       "datetime"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "27e16c14",
+     "path": "test/test_endpoint.py",
+     "items": [
+      [
+       99,
+       "test_request_cancel",
+       "handler"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "",
+     "path": "versioneer.py",
+     "items": [
+      [
+       0,
+       "",
+       "print_function"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "",
+     "path": "versioneer.py",
+     "items": [
+      [
+       0,
+       "",
+       421
+      ]
+     ]
+    }
+   ]
+  },
+  "ppizarror__pygame-menu-357": {
+   "local_lost": [
+    {
+     "traj": "120c7be1",
+     "path": "pygame_menu/widgets/widget/rangeslider.py",
+     "items": [
+      [
+       896,
+       "_left_right",
+       "current_val_idx"
+      ],
+      [
+       896,
+       "_left_right",
+       "delta"
+      ],
+      [
+       896,
+       "_left_right",
+       "keys_pressed"
+      ]
+     ]
+    },
+    {
+     "traj": "9af127e4",
+     "path": "pygame_menu/_widgetmanager.py",
+     "items": [
+      [
+       110,
+       "_filter_widget_attributes",
+       "align"
+      ],
+      [
+       110,
+       "_filter_widget_attributes",
+       "attributes"
+      ],
+      [
+       110,
+       "_filter_widget_attributes",
+       "background_color"
+      ]
+     ]
+    },
+    {
+     "traj": "9af127e4",
+     "path": "pygame_menu/menu.py",
+     "items": [
+      [
+       982,
+       "select_widget",
+       "index"
+      ],
+      [
+       982,
+       "select_widget",
+       "w"
+      ],
+      [
+       1016,
+       "remove_widget",
+       "frame"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "9af127e4",
+     "path": "pygame_menu/_widgetmanager.py",
+     "items": [
+      [
+       2946,
+       "generic_widget",
+       "__ghost_p2947__"
+      ]
+     ]
+    },
+    {
+     "traj": "ca3c0866",
+     "path": "pygame_menu/_widgetmanager.py",
+     "items": [
+      [
+       90,
+       "_add_submenu",
+       "widget"
+      ]
+     ]
+    },
+    {
+     "traj": "eccfbb21",
+     "path": "pygame_menu/sound.py",
+     "items": [
+      [
+       308,
+       "set_sound",
+       "__ghost_p311__"
+      ]
+     ]
+    }
+   ],
+   "decl_lost": [
+    {
+     "traj": "cf952ae1",
+     "path": "pygame_menu/examples/multi_input.py",
+     "items": [
+      [
+       91,
+       "main",
+       "global surface"
+      ],
+      [
+       91,
+       "main",
+       "global sound"
+      ],
+      [
+       91,
+       "main",
+       "global main_menu"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "9af127e4",
+     "path": "pygame_menu/_widgetmanager.py",
+     "items": [
+      [
+       344,
+       "_check_kwargs",
+       343
+      ]
+     ]
+    },
+    {
+     "traj": "9af127e4",
+     "path": "pygame_menu/menu.py",
+     "items": [
+      [
+       3798,
+       "throw",
+       3797
+      ]
+     ]
+    },
+    {
+     "traj": "d9b1ea50",
+     "path": "pygame_menu/menu.py",
+     "items": [
+      [
+       3798,
+       "throw",
+       3797
+      ]
+     ]
+    }
+   ],
+   "module_stale": [
+    {
+     "traj": "fdea2bd8",
+     "path": "pygame_menu/__init__.py",
+     "items": [
+      [
+       0,
+       "",
+       "pygame_menu"
+      ]
+     ]
+    },
+    {
+     "traj": "46e51754",
+     "path": "pygame_menu/__init__.py",
+     "items": [
+      [
+       0,
+       "",
+       "pygame_menu"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "fdea2bd8",
+     "path": "pygame_menu/__init__.py",
+     "items": [
+      [
+       0,
+       "",
+       160
+      ]
+     ]
+    },
+    {
+     "traj": "46e51754",
+     "path": "pygame_menu/__init__.py",
+     "items": [
+      [
+       0,
+       "",
+       160
+      ]
+     ]
+    }
+   ]
+  },
+  "python-visualization__folium-1633": {
+   "local_lost": [
+    {
+     "traj": "b85996bb",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       157,
+       "write_png",
+       "png_pack"
+      ],
+      [
+       157,
+       "write_png",
+       "raw_data"
+      ]
+     ]
+    },
+    {
+     "traj": "e8369fb1",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       399,
+       "_parse_size",
+       "msg"
+      ]
+     ]
+    },
+    {
+     "traj": "b90fe89f",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       447,
+       "deep_copy",
+       "subitem"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "26c7732a",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "array"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height_out"
+      ]
+     ]
+    },
+    {
+     "traj": "e8369fb1",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "array"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height_out"
+      ]
+     ]
+    },
+    {
+     "traj": "aa2b421c",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "array"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height"
+      ],
+      [
+       99,
+       "if_pandas_df_convert_to_numpy",
+       "height_out"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "307cb34a",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       0,
+       "",
+       24
+      ],
+      [
+       0,
+       "",
+       25
+      ]
+     ]
+    },
+    {
+     "traj": "b90fe89f",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       0,
+       "",
+       24
+      ],
+      [
+       0,
+       "",
+       25
+      ]
+     ]
+    },
+    {
+     "traj": "a1c92823",
+     "path": "folium/utilities.py",
+     "items": [
+      [
+       0,
+       "",
+       24
+      ],
+      [
+       0,
+       "",
+       25
+      ]
+     ]
+    }
+   ]
+  },
+  "qiboteam__qibo-642": {
+   "gen_spurious": [
+    {
+     "traj": "95032c40",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       198,
+       "__add__",
+       296
+      ]
+     ]
+    },
+    {
+     "traj": "08fc2080",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       152,
+       "_distributed_init",
+       296
+      ]
+     ]
+    },
+    {
+     "traj": "e4b9f433",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       152,
+       "_distributed_init",
+       296
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "0dd8bb2f",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       779,
+       "get_parameters",
+       "gate"
+      ],
+      [
+       779,
+       "get_parameters",
+       "gparams"
+      ],
+      [
+       779,
+       "get_parameters",
+       "parametrized_gates"
+      ]
+     ]
+    },
+    {
+     "traj": "9d2ccdae",
+     "path": "src/qibo/gates/gates.py",
+     "items": [
+      [
+       94,
+       "decompose",
+       "controls"
+      ],
+      [
+       94,
+       "decompose",
+       "controls2"
+      ],
+      [
+       94,
+       "decompose",
+       "decomp_gates"
+      ]
+     ]
+    },
+    {
+     "traj": "95032c40",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       198,
+       "__add__",
+       "k"
+      ],
+      [
+       198,
+       "__add__",
+       "kwarg1"
+      ],
+      [
+       198,
+       "__add__",
+       "kwarg2"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "95032c40",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       198,
+       "__add__",
+       "qubit_map"
+      ]
+     ]
+    },
+    {
+     "traj": "08fc2080",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       152,
+       "_distributed_init",
+       "gate"
+      ],
+      [
+       152,
+       "_distributed_init",
+       "qubit_map"
+      ]
+     ]
+    },
+    {
+     "traj": "df270723",
+     "path": "src/qibo/models/circuit.py",
+     "items": [
+      [
+       346,
+       "copy",
+       "c"
+      ],
+      [
+       346,
+       "copy",
+       "chunks"
+      ],
+      [
+       346,
+       "copy",
+       "chunkstring"
+      ]
+     ]
+    }
+   ]
+  },
+  "redis__redis-py-2583": {
+   "local_lost": [
+    {
+     "traj": "d6a70224",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       190,
+       "_read_from_socket",
+       "allowed"
+      ],
+      [
+       190,
+       "_read_from_socket",
+       "buf"
+      ],
+      [
+       190,
+       "_read_from_socket",
+       "current_pos"
+      ]
+     ]
+    },
+    {
+     "traj": "904304a2",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       99,
+       "encode",
+       "typename"
+      ]
+     ]
+    },
+    {
+     "traj": "f44ac513",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       99,
+       "encode",
+       "typename"
+      ],
+      [
+       743,
+       "_connect",
+       "_"
+      ],
+      [
+       743,
+       "_connect",
+       "k"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "d6a70224",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       743,
+       "_connect",
+       "OCSPVerifier"
+      ],
+      [
+       743,
+       "_connect",
+       "o"
+      ]
+     ]
+    },
+    {
+     "traj": "904304a2",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       676,
+       "repr_pieces",
+       "e"
+      ],
+      [
+       676,
+       "repr_pieces",
+       "errmsg"
+      ],
+      [
+       676,
+       "repr_pieces",
+       "errno"
+      ]
+     ]
+    },
+    {
+     "traj": "f44ac513",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       743,
+       "_connect",
+       "OCSPVerifier"
+      ],
+      [
+       743,
+       "_connect",
+       "OpenSSL"
+      ],
+      [
+       743,
+       "_connect",
+       "con"
+      ]
+     ]
+    }
+   ],
+   "local_spurious_shadow": [
+    {
+     "traj": "904304a2",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       676,
+       "repr_pieces",
+       "errno"
+      ]
+     ]
+    },
+    {
+     "traj": "c0f29f1a",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       743,
+       "_connect",
+       "errno"
+      ]
+     ]
+    },
+    {
+     "traj": "47d44db8",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       743,
+       "_connect",
+       "errno"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "8497e08e",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       0,
+       "",
+       54
+      ],
+      [
+       0,
+       "",
+       55
+      ],
+      [
+       0,
+       "",
+       57
+      ]
+     ]
+    },
+    {
+     "traj": "8b837b77",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       0,
+       "",
+       54
+      ],
+      [
+       0,
+       "",
+       55
+      ],
+      [
+       0,
+       "",
+       57
+      ]
+     ]
+    },
+    {
+     "traj": "a69f9389",
+     "path": "redis/connection.py",
+     "items": [
+      [
+       0,
+       "",
+       54
+      ],
+      [
+       0,
+       "",
+       55
+      ],
+      [
+       0,
+       "",
+       57
+      ]
+     ]
+    }
+   ]
+  },
+  "rigetti__pyquil-1694": {
+   "local_lost": [
+    {
+     "traj": "e642e98b",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       202,
+       "get_result",
+       "data"
+      ],
+      [
+       202,
+       "get_result",
+       "duration"
+      ],
+      [
+       202,
+       "get_result",
+       "mappings"
+      ]
+     ]
+    },
+    {
+     "traj": "ed249c30",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       202,
+       "get_result",
+       "data"
+      ],
+      [
+       202,
+       "get_result",
+       "duration"
+      ],
+      [
+       202,
+       "get_result",
+       "mappings"
+      ]
+     ]
+    },
+    {
+     "traj": "e642e98b",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       202,
+       "get_result",
+       "data"
+      ],
+      [
+       202,
+       "get_result",
+       "duration"
+      ],
+      [
+       202,
+       "get_result",
+       "mappings"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       58,
+       "_extract_memory_regions",
+       "execute"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "get_result"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "quantum_processor_id"
+      ]
+     ]
+    },
+    {
+     "traj": "d8137c10",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       58,
+       "_extract_memory_regions",
+       "execute"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "get_result"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "quantum_processor_id"
+      ]
+     ]
+    },
+    {
+     "traj": "81ede9b4",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       58,
+       "_extract_memory_regions",
+       "execute"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "get_result"
+      ],
+      [
+       58,
+       "_extract_memory_regions",
+       "quantum_processor_id"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "9d256b11",
+     "path": "pyquil/api/_qpu.py",
+     "items": [
+      [
+       111,
+       "QPUExecuteResponse",
+       110
+      ]
+     ]
+    }
+   ]
+  },
+  "scikit-hep__cabinetry-398": {
+   "local_lost": [
+    {
+     "traj": "4131bf35",
+     "path": "src/cabinetry/workspace.py",
+     "items": [
+      [
+       95,
+       "normalization_modifier",
+       "modifier"
+      ],
+      [
+       256,
+       "channels",
+       "gammas"
+      ],
+      [
+       256,
+       "channels",
+       "nf_modifier_list"
+      ]
+     ]
+    },
+    {
+     "traj": "1ea38685",
+     "path": "src/cabinetry/workspace.py",
+     "items": [
+      [
+       95,
+       "normalization_modifier",
+       "modifier"
+      ],
+      [
+       95,
+       "normalization_modifier",
+       "modifier_name"
+      ],
+      [
+       256,
+       "channels",
+       "gammas"
+      ]
+     ]
+    },
+    {
+     "traj": "8fafb2dc",
+     "path": "src/cabinetry/workspace.py",
+     "items": [
+      [
+       95,
+       "normalization_modifier",
+       "modifier"
+      ],
+      [
+       256,
+       "channels",
+       "gammas"
+      ],
+      [
+       256,
+       "channels",
+       "modifiers"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "4131bf35",
+     "path": "src/cabinetry/workspace.py",
+     "items": [
+      [
+       95,
+       "normalization_modifier",
+       "histo_yield_down"
+      ],
+      [
+       95,
+       "normalization_modifier",
+       "histo_yield_up"
+      ],
+      [
+       95,
+       "normalization_modifier",
+       "histogram_down"
+      ]
+     ]
+    },
+    {
+     "traj": "8fafb2dc",
+     "path": "src/cabinetry/workspace.py",
+     "items": [
+      [
+       95,
+       "normalization_modifier",
+       "histo_yield_down"
+      ],
+      [
+       95,
+       "normalization_modifier",
+       "histo_yield_up"
+      ],
+      [
+       95,
+       "normalization_modifier",
+       "histogram_down"
+      ]
+     ]
+    },
+    {
+     "traj": "8fafb2dc",
+     "path": "src/cabinetry/histo.py",
+     "items": [
+      [
+       97,
+       "from_config",
+       "__ghost_p101__"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "7bbc69fb",
+     "path": "src/cabinetry/histo.py",
+     "items": [
+      [
+       132,
+       "yields",
+       131
+      ],
+      [
+       141,
+       "yields",
+       140
+      ],
+      [
+       150,
+       "stdev",
+       149
+      ]
+     ]
+    }
+   ],
+   "class_stale": [
+    {
+     "traj": "1ea38685",
+     "path": "src/cabinetry/histo.py",
+     "items": [
+      [
+       21,
+       "Histogram",
+       "stdev"
+      ]
+     ]
+    }
+   ]
+  },
+  "scikit-hep__vector-444": {
+   "local_lost": [
+    {
+     "traj": "997c523b",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       3078,
+       "obj",
+       "generic_coordinates"
+      ],
+      [
+       3078,
+       "obj",
+       "is_momentum"
+      ],
+      [
+       3078,
+       "obj",
+       "x"
+      ]
+     ]
+    },
+    {
+     "traj": "c6fb8f35",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       395,
+       "__array_ufunc__",
+       "output"
+      ],
+      [
+       395,
+       "__array_ufunc__",
+       "result"
+      ]
+     ]
+    },
+    {
+     "traj": "73b7552d",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       2097,
+       "_is_type_safe",
+       "_"
+      ],
+      [
+       2097,
+       "_is_type_safe",
+       "value"
+      ],
+      [
+       3078,
+       "obj",
+       "x"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "71a5a9ac",
+     "path": "src/vector/backends/_numba_object.py",
+     "items": [
+      [
+       100,
+       "is_azimuthaltype",
+       "numpy_cbrt_impl"
+      ]
+     ]
+    },
+    {
+     "traj": "73b7552d",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       300,
+       "_replace_data",
+       "E"
+      ],
+      [
+       300,
+       "_replace_data",
+       "M"
+      ],
+      [
+       300,
+       "_replace_data",
+       "__abs__"
+      ]
+     ]
+    },
+    {
+     "traj": "6662eb72",
+     "path": "src/vector/backends/numpy.py",
+     "items": [
+      [
+       66,
+       "_reduce_sum",
+       "__repr__"
+      ],
+      [
+       66,
+       "_reduce_sum",
+       "__setitem__"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "b09b3d73",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       2191,
+       "obj",
+       2190
+      ],
+      [
+       2195,
+       "obj",
+       2194
+      ],
+      [
+       2199,
+       "obj",
+       2198
+      ]
+     ]
+    },
+    {
+     "traj": "997c523b",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       2191,
+       "obj",
+       2190
+      ],
+      [
+       2195,
+       "obj",
+       2194
+      ],
+      [
+       2199,
+       "obj",
+       2198
+      ]
+     ]
+    },
+    {
+     "traj": "c6fb8f35",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       2089,
+       "mass",
+       2088
+      ]
+     ]
+    }
+   ],
+   "class_stale": [
+    {
+     "traj": "c6fb8f35",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       1958,
+       "MomentumObject4D",
+       "pz"
+      ]
+     ]
+    },
+    {
+     "traj": "3dd6774b",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       1958,
+       "MomentumObject4D",
+       "pz"
+      ]
+     ]
+    },
+    {
+     "traj": "403d5b2e",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       1958,
+       "MomentumObject4D",
+       "pz"
+      ]
+     ]
+    }
+   ],
+   "module_stale": [
+    {
+     "traj": "f3a99948",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       0,
+       "",
+       "obj"
+      ]
+     ]
+    },
+    {
+     "traj": "8dca5b4a",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       0,
+       "",
+       "obj"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "49dcc550",
+     "path": "src/vector/_methods.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ]
+     ]
+    },
+    {
+     "traj": "8dca5b4a",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "71a5a9ac",
+     "path": "src/vector/backends/object.py",
+     "items": [
+      [
+       0,
+       "",
+       3203
+      ],
+      [
+       0,
+       "",
+       3204
+      ],
+      [
+       0,
+       "",
+       3205
+      ]
+     ]
+    },
+    {
+     "traj": "71a5a9ac",
+     "path": "src/vector/backends/_numba_object.py",
+     "items": [
+      [
+       0,
+       "",
+       176
+      ],
+      [
+       0,
+       "",
+       177
+      ],
+      [
+       0,
+       "",
+       286
+      ]
+     ]
+    },
+    {
+     "traj": "71a5a9ac",
+     "path": "src/vector/backends/numpy.py",
+     "items": [
+      [
+       0,
+       "",
+       1925
+      ],
+      [
+       0,
+       "",
+       1926
+      ],
+      [
+       0,
+       "",
+       1927
+      ]
+     ]
+    }
+   ]
+  },
+  "scitokens__scitokens-193": {
+   "gen_lost": [
+    {
+     "traj": "079aef34",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       101
+      ]
+     ]
+    },
+    {
+     "traj": "b0386ca9",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       101
+      ]
+     ]
+    },
+    {
+     "traj": "3d807242",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       101
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "6e1a7a96",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       399,
+       "add_validator",
+       "validator_list"
+      ]
+     ]
+    },
+    {
+     "traj": "3d41ce0c",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       416,
+       "validate",
+       "claim"
+      ],
+      [
+       416,
+       "validate",
+       "validator"
+      ],
+      [
+       416,
+       "validate",
+       "validator_list"
+      ]
+     ]
+    },
+    {
+     "traj": "f1d2c4d8",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       31,
+       "__init__",
+       "derived_alg"
+      ],
+      [
+       31,
+       "__init__",
+       "error_str"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "079aef34",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       "validation_failure"
+      ]
+     ]
+    },
+    {
+     "traj": "3d807242",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       "validation_failure"
+      ]
+     ]
+    },
+    {
+     "traj": "3d41ce0c",
+     "path": "src/scitokens/scitokens.py",
+     "items": [
+      [
+       94,
+       "claims",
+       "validation_failure"
+      ]
+     ]
+    }
+   ]
+  },
+  "sciunto-org__python-bibtexparser-442": {
+   "local_lost": [
+    {
+     "traj": "2497201f",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       394,
+       "__init__",
+       "duplicate_block"
+      ],
+      [
+       394,
+       "__init__",
+       "key"
+      ],
+      [
+       394,
+       "__init__",
+       "previous_block"
+      ]
+     ]
+    },
+    {
+     "traj": "",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       348,
+       "__init__",
+       "ignore_error_block"
+      ],
+      [
+       348,
+       "__init__",
+       "raw"
+      ]
+     ]
+    },
+    {
+     "traj": "fe275cc0",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       331,
+       "__str__",
+       "lines"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "d24f943f",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       348,
+       "__init__",
+       "__ghost_p354__"
+      ]
+     ]
+    },
+    {
+     "traj": "d9a0b461",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       348,
+       "__init__",
+       "__ghost_p354__"
+      ]
+     ]
+    },
+    {
+     "traj": "2497201f",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       394,
+       "__init__",
+       "__ghost_p395__"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "8df70c58",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       271,
+       "entry_type",
+       270
+      ]
+     ]
+    }
+   ],
+   "class_stale": [
+    {
+     "traj": "d88cdd7a",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       74,
+       "String",
+       "value"
+      ]
+     ]
+    },
+    {
+     "traj": "cfa40581",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       74,
+       "String",
+       "value"
+      ]
+     ]
+    },
+    {
+     "traj": "c30cbbd6",
+     "path": "bibtexparser/model.py",
+     "items": [
+      [
+       74,
+       "String",
+       "value"
+      ]
+     ]
+    }
+   ]
+  },
+  "sdispater__pendulum-726": {
+   "gen_lost": [
+    {
+     "traj": "c3b9d521",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       302,
+       "range",
+       315
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "f3fd18fd",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       52,
+       "__new__",
+       "delta"
+      ],
+      [
+       52,
+       "__new__",
+       "offset"
+      ]
+     ]
+    },
+    {
+     "traj": "11573fd3",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       52,
+       "__new__",
+       "delta"
+      ],
+      [
+       52,
+       "__new__",
+       "offset"
+      ]
+     ]
+    },
+    {
+     "traj": "1bad8001",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       52,
+       "__new__",
+       "delta"
+      ],
+      [
+       52,
+       "__new__",
+       "offset"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "dd212934",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       52,
+       "__new__",
+       "sign"
+      ]
+     ]
+    },
+    {
+     "traj": "90df49fc",
+     "path": "pendulum/duration.py",
+     "items": [
+      [
+       71,
+       "__new__",
+       "rep"
+      ]
+     ]
+    },
+    {
+     "traj": "afc0e2c6",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       427,
+       "__reduce_ex__",
+       "__ghost_p428__"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "9ed9cf3f",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       200,
+       "years",
+       199
+      ]
+     ]
+    },
+    {
+     "traj": "6dc69261",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       352,
+       "__floordiv__",
+       351
+      ]
+     ]
+    },
+    {
+     "traj": "1bad8001",
+     "path": "pendulum/interval.py",
+     "items": [
+      [
+       200,
+       "years",
+       199
+      ],
+      [
+       204,
+       "months",
+       203
+      ],
+      [
+       208,
+       "weeks",
+       207
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "c8da75b3",
+     "path": "pendulum/duration.py",
+     "items": [
+      [
+       0,
+       "",
+       450
+      ],
+      [
+       0,
+       "",
+       451
+      ],
+      [
+       0,
+       "",
+       454
+      ]
+     ]
+    },
+    {
+     "traj": "99818160",
+     "path": "pendulum/datetime.py",
+     "items": [
+      [
+       0,
+       "",
+       1368
+      ],
+      [
+       0,
+       "",
+       1369
+      ],
+      [
+       0,
+       "",
+       1370
+      ]
+     ]
+    },
+    {
+     "traj": "1fb26d80",
+     "path": "pendulum/duration.py",
+     "items": [
+      [
+       0,
+       "",
+       450
+      ],
+      [
+       0,
+       "",
+       451
+      ],
+      [
+       0,
+       "",
+       454
+      ]
+     ]
+    }
+   ]
+  },
+  "stephantul__reach-23": {
+   "local_lost": [
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       235,
+       "_load",
+       "diff"
+      ],
+      [
+       666,
+       "normalize",
+       "n"
+      ],
+      [
+       666,
+       "normalize",
+       "nonzero"
+      ]
+     ]
+    },
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       326,
+       "vectorize",
+       "index"
+      ]
+     ]
+    },
+    {
+     "traj": "0a8cd975",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       235,
+       "_load",
+       "diff"
+      ],
+      [
+       235,
+       "_load",
+       "e"
+      ],
+      [
+       235,
+       "_load",
+       "idx"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       133,
+       "norm_vectors",
+       "e"
+      ],
+      [
+       133,
+       "norm_vectors",
+       "items"
+      ],
+      [
+       133,
+       "norm_vectors",
+       "unk_index"
+      ]
+     ]
+    },
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       326,
+       "vectorize",
+       "__ghost_p331__"
+      ],
+      [
+       326,
+       "vectorize",
+       "__ghost_p879__"
+      ],
+      [
+       326,
+       "vectorize",
+       "vectors"
+      ]
+     ]
+    },
+    {
+     "traj": "0a8cd975",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       100,
+       "indices",
+       "e"
+      ],
+      [
+       100,
+       "indices",
+       "items"
+      ],
+      [
+       100,
+       "indices",
+       "unk_index"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       115,
+       "vectors",
+       114
+      ],
+      [
+       133,
+       "norm_vectors",
+       132
+      ],
+      [
+       666,
+       "normalize",
+       665
+      ]
+     ]
+    },
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       133,
+       "norm_vectors",
+       132
+      ]
+     ]
+    },
+    {
+     "traj": "c126396e",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       853,
+       "load_fast_format",
+       852
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "5c6d4363",
+     "path": "reach/reach.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ]
+     ]
+    }
+   ]
+  },
+  "streamlink__streamlink-2765": {
+   "local_lost": [
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       239,
+       "_open_subprocess",
+       "fargs"
+      ]
+     ]
+    },
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       135,
+       "_mpv_title_escape",
+       "dollars"
+      ],
+      [
+       135,
+       "_mpv_title_escape",
+       "double_dollars"
+      ],
+      [
+       135,
+       "_mpv_title_escape",
+       "i"
+      ]
+     ]
+    },
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       239,
+       "_open_subprocess",
+       "fargs"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       81,
+       "__init__",
+       "player"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmd"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmds"
+      ]
+     ]
+    },
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       81,
+       "__init__",
+       "player"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmd"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmds"
+      ]
+     ]
+    },
+    {
+     "traj": "757d554a",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       81,
+       "__init__",
+       "player"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmd"
+      ],
+      [
+       81,
+       "__init__",
+       "possiblecmds"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       135,
+       "_mpv_title_escape",
+       134
+      ]
+     ]
+    },
+    {
+     "traj": "cbab01e7",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       116,
+       "supported_player",
+       115
+      ]
+     ]
+    },
+    {
+     "traj": "ee81cb5e",
+     "path": "src/streamlink_cli/output.py",
+     "items": [
+      [
+       135,
+       "_mpv_title_escape",
+       134
+      ]
+     ]
+    }
+   ]
+  },
+  "tcalmant__ipopo-120": {
+   "gen_lost": [
+    {
+     "traj": "23a5d562",
+     "path": "pelix/ipopo/constants.py",
+     "items": [
+      [
+       219,
+       "use_ipopo",
+       237
+      ]
+     ]
+    }
+   ],
+   "local_lost": [
+    {
+     "traj": "23a5d562",
+     "path": "pelix/ipopo/constants.py",
+     "items": [
+      [
+       192,
+       "get_ipopo_svc_ref",
+       "ref"
+      ],
+      [
+       192,
+       "get_ipopo_svc_ref",
+       "svc"
+      ]
+     ]
+    },
+    {
+     "traj": "f32d2791",
+     "path": "pelix/ipopo/handlers/requires.py",
+     "items": [
+      [
+       90,
+       "get_handlers",
+       "field"
+      ],
+      [
+       90,
+       "get_handlers",
+       "handlers"
+      ],
+      [
+       90,
+       "get_handlers",
+       "requirement"
+      ]
+     ]
+    },
+    {
+     "traj": "a64d1fac",
+     "path": "pelix/ipopo/decorators.py",
+     "items": [
+      [
+       96,
+       "get_factory_context",
+       "context"
+      ]
+     ]
+    }
+   ],
+   "deco_lost": [
+    {
+     "traj": "23a5d562",
+     "path": "pelix/ipopo/constants.py",
+     "items": [
+      [
+       219,
+       "use_ipopo",
+       218
+      ]
+     ]
+    },
+    {
+     "traj": "cc8a6c5f",
+     "path": "pelix/ipopo/handlers/requiresvarfilter.py",
+     "items": [
+      [
+       97,
+       "_Activator",
+       96
+      ]
+     ]
+    },
+    {
+     "traj": "a64d1fac",
+     "path": "pelix/ipopo/core.py",
+     "items": [
+      [
+       1265,
+       "_IPopoActivator",
+       1264
+      ]
+     ]
+    }
+   ]
+  },
+  "tobymao__sqlglot-2063": {
+   "local_lost": [
+    {
+     "traj": "3e571043",
+     "path": "sqlglot/expressions.py",
+     "items": [
+      [
+       5947,
+       "replace_tables",
+       "_replace_tables"
+      ]
+     ]
+    }
+   ],
+   "local_spurious": [
+    {
+     "traj": "3e571043",
+     "path": "sqlglot/expressions.py",
+     "items": [
+      [
+       89,
+       "__init__",
+       "_"
+      ],
+      [
+       89,
+       "__init__",
+       "copy"
+      ],
+      [
+       89,
+       "__init__",
+       "node"
+      ]
+     ]
+    }
+   ],
+   "future_lost": [
+    {
+     "traj": "1d707771",
+     "path": "sqlglot/parser.py",
+     "items": [
+      [
+       0,
+       "",
+       "annotations"
+      ]
+     ]
+    }
+   ]
+  },
+  "twu__skjold-149": {
+   "local_spurious": [
+    {
+     "traj": "db7b2f4b",
+     "path": "src/skjold/sources/pyup.py",
+     "items": [
+      [
+       99,
+       "last_updated_at",
+       "candidate"
+      ]
+     ]
+    }
+   ],
+   "effect_hidden": [
+    {
+     "traj": "7e87e86f",
+     "path": "src/skjold/sources/pyup.py",
+     "items": [
+      [
+       0,
+       "",
+       146
+      ]
+     ]
+    },
+    {
+     "traj": "b264b2a1",
+     "path": "src/skjold/sources/pyup.py",
+     "items": [
+      [
+       0,
+       "",
+       146
+      ]
+     ]
+    },
+    {
+     "traj": "b264b2a1",
+     "path": "src/skjold/sources/gemnasium.py",
+     "items": [
+      [
+       0,
+       "",
+       161
+      ]
+     ]
+    }
+   ]
+  },
+  "y0-causal-inference__y0-51": {
+   "local_lost": [
+    {
+     "traj": "79f91e4f",
+     "path": "src/y0/mutate/canonicalize_expr.py",
+     "items": [
+      [
+       96,
+       "_nonatomic_key",
+       "inner_keys"
+      ]
+     ]
+    },
+    {
+     "traj": "ec6d8a13",
+     "path": "src/y0/mutate/canonicalize_expr.py",
+     "items": [
+      [
+       96,
+       "_nonatomic_key",
+       "inner_keys"
+      ]
+     ]
+    }
+   ],
+   "module_stale": [
+    {
+     "traj": "",
+     "path": "src/y0/dsl.py",
+     "items": [
+      [
+       0,
+       "",
+       "X"
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

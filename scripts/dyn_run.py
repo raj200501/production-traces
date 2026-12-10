@@ -37,6 +37,7 @@ from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritt
                              write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
+from ghostrepo.scope import scope_facts
 
 WORK = os.environ.get("GHOST_WORK", "/tmp/claude-0/s/682167816027/scratchpad/dyn/work")
 TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
@@ -116,7 +117,9 @@ def union_worlds(ws: list[dict]) -> dict:
     lengths: dict[str, int] = {}
     exists: set[str] = set()
     facts: dict[str, set] = {k: set() for k in TREE_FACTS}
+    static: dict = {}
     for w in ws:
+        static.update(w.get("facts") or {})
         for p, d in w["lines"].items():
             tgt = lines.setdefault(p, {})
             for k, v in d.items():
@@ -126,7 +129,7 @@ def union_worlds(ws: list[dict]) -> dict:
         exists.update(w["exists"])
         for k in TREE_FACTS:
             facts[k].update(w.get(k, ()))
-    return {"lines": lines, "lengths": lengths, "exists": exists, **facts}
+    return {"lines": lines, "lengths": lengths, "exists": exists, **facts, "facts": static or None}
 
 
 def world_part(w: dict, keep) -> dict:
@@ -137,13 +140,14 @@ def world_part(w: dict, keep) -> dict:
         "files_exist": {p for p in w.get("files_exist", ()) if keep(p)},
         "dirs_exist": set(w.get("dirs_exist", ())),
         "complete_dirs": set(w.get("complete_dirs", ())),
+        "facts": {p: f for p, f in (w.get("facts") or {}).items() if keep(p)} or None,
     }
 
 
 def ghost_from_world(world: dict) -> GhostRepo:
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
                                 files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
-                                complete_dirs=world.get("complete_dirs", ()))
+                                complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"))
 
 
 def pick_sources(iid: str, trajs: list[dict]) -> tuple[random.Random, dict]:
@@ -225,6 +229,13 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
     W_bytes = {p: os.path.getsize(os.path.join(tree, p)) for p in W_text}
     W_bin_set = set(W_bin)
+    # the static facts of every Python file (names and line numbers, no code: ghostrepo.scope)
+    static_facts = {}
+    for p in W_text:
+        if p.endswith(".py"):
+            f = scope_facts("\n".join(real_lines[p]) + "\n")
+            if f is not None:
+                static_facts[p] = f
     res.update(n_files=len(manifest), n_W_text=len(W_text), W_bytes=sum(W_bytes.values()),
                W_py_bytes=sum(n for p, n in W_bytes.items() if p.endswith(".py")),
                n_V=len(V), n_W_bin=len(W_bin))
@@ -424,6 +435,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 "lengths": {p: len(real_lines[p]) for p in lines},
                 "exists": set(lines),
                 "files": sorted(set(lines)),
+                "facts": {p: static_facts[p] for p in lines if p in static_facts},
                 "files_exist": {p for p in facts["files_exist"] if p not in lines},
                 "dirs_exist": set(facts["dirs_exist"]),
                 "complete_dirs": set(facts["complete_dirs"]),
@@ -452,6 +464,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         if k == "f0":  # the same knowledge, with every file the trace saw disclosed whole
             regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])),
                                          {p for p in w["lines"] if p in W_set})
+            # the same lines, with the static facts of the files they come from
+            regimes["trace_f0_facts"] = (dict(w, facts={p: static_facts[p] for p in w["lines"] if p in static_facts}),
+                                         set())
     stitched = world_part(union_worlds([{"lines": t["lines"], "lengths": t["lengths"],
                                          "exists": set(t["exists"])} for t in trajs]), keepW)
     regimes["stitch_all"] = (stitched, set())
@@ -464,6 +479,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     regimes["fp_both"] = (union_worlds([footprints["base"], footprints["gold"]]), set())
     regimes["fp_base_funcs"] = (footprints["base_funcs"], set())
     regimes["fp_both_funcs"] = (union_worlds([footprints["base_funcs"], footprints["gold_funcs"]]), set())
+    # the same lines without the static facts: what the facts (names, lines, indentation) buy
+    regimes["fp_both_funcs_nofacts"] = (dict(regimes["fp_both_funcs"][0], facts=None), set())
     regimes["fp_base_files"] = (empty, set(footprints["base"]["files"]))
     regimes["fp_gold_files"] = (empty, set(footprints["gold"]["files"]))
 
@@ -512,7 +529,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         kinds = g.summary()
         wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
         kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))
-        return dst, {"kinds": kinds, "py_witnessed": wit, "py_kept": kept, "whole_files": len(whole_files)}
+        # static facts disclosed: those of the files reconstructed in part (names and lines only)
+        fx = {p: g.facts[p] for p, gf in g.files.items() if gf.module_gap and gf.kind == "filled" and p in g.facts}
+        return dst, {"kinds": kinds, "py_witnessed": wit, "py_kept": kept, "whole_files": len(whole_files),
+                     "facts_files": len(fx), "facts_bytes": len(json.dumps(fx)) if fx else 0}
 
     res["regimes"] = {}
     for name, (world, whole_files) in regimes.items():
