@@ -45,8 +45,9 @@ in the real checkout and in each reconstruction.
    (472 of 4,245 with a partially seen Python file), a hidden line changes a static property of the
    visible code: a hidden `yield` makes a function a generator, a hidden `@property` line changes what
    an attribute is, a hidden rebinding changes a module's final value. No gap runs, so nothing would be
-   logged. *Static facts*, which list names and line numbers but no code, close this hole and can be
-   disclosed by an owner who will not disclose code.
+   logged. *Static facts* close this hole without showing code: the names each line binds, every
+   scope's extent, each line's indentation. They are still a disclosure, at a median 51% of the size
+   of the source they describe ([details](#3-static-facts-what-hidden-lines-change-without-running)).
 
 ## What this gives a trace-to-environment pipeline
 
@@ -123,6 +124,12 @@ a function with a hidden `yield` is a generator, a hidden decorator raises when 
 a name whose binding is hidden is treated as stale, and a hidden binding or side effect inside a
 witnessed branch logs when that branch runs. With facts, a lookup miss in a partial module is logged
 only for names a hidden line binds, so a `NameError` that real code also raises is not a signal.
+
+Facts hold no code text, but they are not small: per file, the names each line binds, each scope's
+kind, extent, decorators and local names with their lines, and the indentation of every line. Stored as
+JSON they come to a median 51% of the size of the file's source (quartiles 37% and 77%; 5,339 non-test
+files of the 120 audit repositories, `scripts/facts_size.py`). An owner who will not show code can
+disclose them, but they reveal the code's shape.
 
 ### 4. Regimes
 
@@ -278,6 +285,7 @@ python scripts/dyn_extract.py eligible.json TASKS/ 120
 python scripts/dyn_run.py TASKS/ OUT/ --workers 4 --timeout-scale 2
 python scripts/analyze_dyn.py OUT/ results.json
 python scripts/static_departures.py TASKS/ results/static_departures.json
+python scripts/facts_size.py TASKS/ results/facts_size.json
 python scripts/ask_run.py TASKS/ OUT/ ASK_OUT/        # disclosure on demand
 
 # LLM completion
