@@ -54,6 +54,8 @@ def summarize(results: list[dict]) -> dict:
             "asked_frac_bytes_median": med([s["final_frac_bytes"] - s["start"]["frac_bytes"] for s in rows]),
             "rounds_median": med([s["rounds"] for s in rows]),
             "facts_files_total": sum(s.get("facts_files", 0) for s in rows),
+            "facts_frac_of_repo_median": med([r["starts"][name].get("facts_bytes", 0) / max(1, r.get("W_bytes", 0))
+                                              for r in results if name in r.get("starts", {})]),
         }
     pairs = [r["starts"] for r in results if all(k in r.get("starts", {}) for k in ("empty", "trace_f0"))]
     full = [p for p in pairs if not p["empty"]["unresolved"] and not p["trace_f0"]["unresolved"]]

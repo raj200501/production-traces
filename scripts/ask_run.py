@@ -274,6 +274,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             "unresolved": pending,
             "coverage": len(given) / max(1, len(patches)),
             "facts_files": len(world["facts"]),
+            # static facts disclosed with the code: names and line numbers, no code, but disclosure
+            "facts_bytes": len(json.dumps(world["facts"], sort_keys=True)) if world["facts"] else 0,
             "silent": sum(1 for v in given if v["verdict"] != v["real"]),
             "final_frac_bytes": max([v["frac_bytes"] for v in given], default=rounds[0]["frac_bytes"] if rounds else 0.0),
         }

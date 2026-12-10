@@ -31,3 +31,11 @@ def test_coverage_silent_errors_and_what_the_trace_saves():
     tv = s["trace_vs_empty"]
     assert tv["tasks_both_full"] == 1 and abs(tv["asked_bytes_saved_median"] - 0.17) < 1e-12
     assert tv["rounds_saved_median"] == 4 and s["real_disagrees_with_audit"] == ["b"]
+
+
+def test_static_facts_disclosed_count_against_the_repository():
+    st = _start(0.0, {"base": (False, False, 0.1)}, [], 2, 0.1)
+    res = [{"instance_id": "a", "W_bytes": 1000, "starts": {"empty": dict(st, facts_bytes=50)}},
+           {"instance_id": "b", "W_bytes": 4000, "starts": {"empty": dict(st, facts_bytes=40)}},
+           {"instance_id": "c", "W_bytes": 2000, "starts": {"empty": st}}]  # a run from before facts bytes
+    assert summarize(res)["empty"]["facts_frac_of_repo_median"] == 0.01
