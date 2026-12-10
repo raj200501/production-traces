@@ -516,9 +516,9 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
                 fill.append(_trap(g, first[2], lineno + len(fill)))
             else:
                 fill.append(f"{_ind(g)}raise {GAP_EXC}({lineno + len(fill)})")
-            if len(fill) > n:
+            if len(fill) > n and not unlimited:  # at the end of the file nothing follows to shift
                 return None
-            return fill + [""] * (n - len(fill))
+            return fill + [""] * max(0, n - len(fill))
         if region and region[0][1] > b0:
             fill += _chain(region, b0, lineno + len(fill))
         elif region:

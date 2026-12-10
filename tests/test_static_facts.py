@@ -316,3 +316,28 @@ def test_a_class_body_name_a_hidden_line_binds_is_still_logged(tmp_path, py):
     r = _run(py, root, env, "from pkg import m\n")
     assert "NameError" in r.stderr
     assert [_tail(h) for h in _hits(log)] == ["undef m.py:a"], _hits(log)
+
+
+FIRST_INT = ("def first_int(items):\n"           # 1
+             "    if items:\n"                   # 2
+             "        for s in items:\n"         # 3
+             "            try:\n"                # 4
+             "                v = int(s)\n"      # 5
+             "            except ValueError:\n"  # 6
+             "                continue\n"        # 7
+             "            else:\n"               # 8
+             "                return v\n"        # 9
+             "        return -1\n")              # 10 hidden: the file's last line
+
+
+def test_a_hidden_last_line_inside_nested_blocks_builds_and_raises(tmp_path, py):
+    # the audit's EXtra-data task: with the indentation profile known, a one-line gap at the end of
+    # the file that sits deeper than the function body needs more lines than it has, and at the end
+    # of the file there is no witnessed line to widen it over
+    root, log, env = _ghost(tmp_path, FIRST_INT, {10})
+    r = _run(py, root, env, "from pkg.m import first_int\n"
+                            "print(first_int(['a', '2']), first_int([]))\n"
+                            "first_int(['a'])\n")
+    assert r.stdout.split("\n")[0] == "2 None"
+    assert "__GhostGap__" in r.stderr
+    assert any(h.startswith("gap ") for h in _hits(log))
