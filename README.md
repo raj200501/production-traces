@@ -4,7 +4,9 @@
 reproducible training environments. When a trace comes from a customer, the repository behind it is
 private: the trace is all there is, and a coding agent's trace shows about **1% of the repository**.
 This project measures, against ground truth, what an environment built from that 1% is worth as a
-grader, and builds one that does not lie about what it does not know.
+grader, and builds one that does not lie about what it does not know. It is an independent study on
+public data (SWE-agent trajectories on open-source repositories, whose real code stands in for the
+private repository), not affiliated with SF Data.
 
 Two ways to turn a trace into an environment:
 
@@ -23,7 +25,8 @@ in the real checkout and in each reconstruction.
 1. **A trace is a keyhole.** Over 43,920 SWE-agent trajectories on 1,372 tasks (714 repositories), the
    median trajectory sees **1.0% of the repository's bytes** and 1.2% of its files. Every hunk of the
    real fix is visible in 53% of resolved trajectories and 34% of failed ones; pooling every trajectory
-   of a task raises the bytes seen to 12% on average.
+   of a task raises the bytes seen to 12% on average
+   ([by outcome](results/figures/observability_gap.png), [stitching](results/figures/stitching.png)).
 2. **What a trace shows is exact.** Replaying file views, search hits and the agent's own edits back to
    base-commit line numbers, 10,611,764 witnessed lines contain 421 that differ from the real line
    (99.996%).
@@ -259,6 +262,14 @@ repository with nothing logged. Every repro they left was re-run on Python 3.9 a
   are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Paths an
   `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but are not created.
 
+The audit itself found a third class:
+
+* **Code consumed without running.** numba compiles a function from its bytecode, so a function it
+  compiles never runs as Python. The coverage-based footprint therefore lacks the parts of it the
+  tests did not run in Python, and the compiler rejects the filler's `raise` without running it
+  (vector, under [Reward fidelity](#reward-fidelity)). The same holds for any tool that reads a
+  function's code instead of running it.
+
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
 measure how much.
@@ -288,6 +299,8 @@ the commit messages give the details.
 | rehearsing the post-audit analysis on partial results | the analysis crashed on the footprint key of the facts ablation | fixed before the full results existed (`3c6cd32`) |
 | first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
 | silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and nothing was logged | after the audit, the audit script gives them the footprint's tree facts; the numbers above for these two regimes use the old construction |
+| the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs. The change alters only builds that crashed, so the task was re-run alone; regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises` |
+| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in five more tasks: pytest's probe for `__init__.py` (submitit), a missed class attribute (yamlsettings), numba compiling functions that never ran as Python (vector), a module no trace mentioned (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
 | red team after the audit (agents; every repro re-run on Python 3.9 and 3.13) | class-level hidden code changes behaviour without a missed lookup (overrides, dunders, dataclass and Enum fields, `hasattr`); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/`, prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
 
 ## Reproduce
@@ -311,7 +324,9 @@ python scripts/fidelity.py 150                        # witnessed lines vs real 
 python scripts/dyn_eligible.py eligible.json
 python scripts/dyn_extract.py eligible.json TASKS/ 120
 python scripts/dyn_run.py TASKS/ OUT/ --workers 4 --timeout-scale 2
-python scripts/analyze_dyn.py OUT/ results.json
+python scripts/analyze_dyn.py OUT/ results.json --fig FIG/
+python scripts/dyn_table.py results.json              # the table under Reward fidelity
+python scripts/dyn_silent.py OUT/                     # every silent error, by task and regime
 python scripts/static_departures.py TASKS/ results/static_departures.json
 python scripts/facts_size.py TASKS/ results/facts_size.json
 python scripts/ask_run.py TASKS/ OUT/ ASK_OUT/        # disclosure on demand
