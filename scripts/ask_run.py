@@ -14,7 +14,7 @@ Starting worlds: ``empty`` (only the verifier, which every regime has whole), ``
 lines one failed trace witnessed) and ``stitch_all`` (all traces of the task). The difference
 between them is what the traces are worth to an environment builder: code nobody has to ask for.
 
-Usage: python scripts/ask_run.py TASKS_DIR AUDIT_OUT ASK_OUT [--only IID ...] [--workers N]
+Usage: python scripts/ask_run.py TASKS_DIR AUDIT_OUT ASK_OUT [--only IID ...] [--workers N] [--shuffle SEED]
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import pickle
+import random
 import re
 import shutil
 import sys
@@ -323,11 +324,16 @@ def main() -> None:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--timeout-scale", type=float, default=2.0)
+    ap.add_argument("--shuffle", type=int, default=None,
+                    help="take the tasks in a random order drawn with this seed, so that a run stopped "
+                         "early has done a random sample of them (the default order favours some tasks)")
     a = ap.parse_args()
     os.makedirs(a.out_dir, exist_ok=True)
     order = json.load(open(os.path.join(a.tasks_dir, "order.json")))
     if a.only:
         order = [i for i in order if i in set(a.only)]
+    if a.shuffle is not None:
+        random.Random(a.shuffle).shuffle(order)
     jobs = [(os.path.join(a.tasks_dir, i + ".pkl"), a.audit_dir, a.out_dir, a.timeout_scale) for i in order]
     if a.workers <= 1:
         for j in jobs:
