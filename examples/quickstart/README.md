@@ -48,8 +48,31 @@ python -m ghostrepo grade /tmp/qs/ghost --patch fix.diff
 `test_median` calls `median`, whose body the trace never showed. The run reached the gap, so the
 grader abstains (exit status 3) instead of reporting `test_median`'s failure, and names what a
 verdict needs, in the base file's line numbers: `"needs": ["calc/stats.py:13"]`. The fix added two
-lines above it, so in the patched copy the gap sat at line 15. `ghostrepo/ask.py` answers such
-requests from the real repository, one disclosure at a time, and `scripts/ask_run.py` runs that loop
-over the audit.
+lines above it, so in the patched copy the gap sat at line 15.
+
+The repository's owner answers that from the real checkout, `repo/`:
+
+```bash
+python -m ghostrepo grade /tmp/qs/ghost --patch fix.diff > /tmp/qs/grade.json
+```
+
+```bash
+python -m ghostrepo disclose repo /tmp/qs/world.json --needs /tmp/qs/grade.json -o /tmp/qs/world2.json
+```
+
+prints `"disclosed": {"calc/stats.py": "11,13-21"}`: the body of `median` and one blank separator
+line, nothing else. The file's static facts (names and line numbers, no code) go with it. Rebuild and
+grade every test again:
+
+```bash
+python -m ghostrepo build /tmp/qs/world2.json /tmp/qs/ghost2 --verifier-from repo
+```
+
+```bash
+python -m ghostrepo grade /tmp/qs/ghost2 --patch fix.diff
+```
+
+The fix now passes all three tests, and `wrong.diff` fails `test_mean_empty`: the real repository's
+verdicts. `disclose` is the step the audit's disclosure-on-demand loop runs (`scripts/ask_run.py`).
 
 `tests/test_quickstart.py` runs these steps.

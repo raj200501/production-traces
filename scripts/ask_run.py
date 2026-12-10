@@ -37,10 +37,9 @@ from common import REPOS  # noqa: E402
 from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, patch_paths,  # noqa: E402
                      pick_sources, read_lines, restore_from, union_worlds, world_part)
 
-from ghostrepo.ask import Oracle, map_hits, requests_from_run  # noqa: E402
+from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
-from ghostrepo.runner import SIGNAL_MAIN, TaskEnv, copytree, python_text, unresolved  # noqa: E402
-from ghostrepo.scope import scope_facts  # noqa: E402
+from ghostrepo.runner import TaskEnv, copytree, python_text, unresolved  # noqa: E402
 
 WORK = os.environ.get("GHOST_ASK_WORK", "/tmp/claude-0/s/682167816027/scratchpad/ask/work")
 MAX_ROUNDS = int(os.environ.get("GHOST_ASK_ROUNDS", "12"))
@@ -216,15 +215,13 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
         world = {"lines": {p: dict(ls) for p, ls in w0["lines"].items()}, "lengths": dict(w0["lengths"]),
                  "exists": set(w0["exists"]), "files_exist": set(w0.get("files_exist", ())),
                  "dirs_exist": set(w0.get("dirs_exist", ())), "complete_dirs": set(w0.get("complete_dirs", ())),
-                 "facts": {}}
-        absent: set[str] = set()
-        gone: set[str] = set()  # names and modules the oracle says the repository does not have
+                 "facts": {}, "absent": set(), "gone": set()}
         pending = list(patches)
         labels: dict[str, dict] = {}
         rounds = []
         for rnd in range(1, MAX_ROUNDS + 1):
             t1 = time.time()
-            dst = build(world, absent, f"{name}_{rnd}")
+            dst = build(world, world["absent"], f"{name}_{rnd}")
             before = python_text(dst)
             disc = disclosed(world)
             reqs: list[tuple] = []
@@ -234,18 +231,15 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 r = run(dst, patches[lab], "edits", timeout)
                 hits = dict(r["hits"])
                 un = unresolved(run_dir, r["missing_names"], local_tops, before) if r["missing_names"] else []
-                un = [e for e in un if e.split(":")[-1] not in gone and ("mod:" + e.split(":")[-1]) not in gone]
+                # a name or module the oracle says the repository does not have is no gap
+                hit_lines, un = drop_answered(r.get("hit_lines", []), un, world["gone"])
                 hits.pop("undef_out", None)
                 if un:
                     hits["undef_out"] = len(un)
-                # a stub or missing module the oracle says the repository does not have is no gap
-                hit_lines = [h for h in r.get("hit_lines", [])
-                             if not (h.startswith(("stub ", "nomodule ")) and "mod:" + h.split(" ", 1)[1] in gone)]
                 if DEBUG:
                     print(f"[{iid} {name} r{rnd}] {lab[:8]} hits={hits} missing={r['missing_names'][:6]} "
                           f"un={un[:6]} lines={hit_lines[:6]}", file=sys.stderr, flush=True)
-                if not any(hits.get(k) for k in SIGNAL_MAIN if k != "stub") and not any(
-                        h.startswith("stub ") for h in hit_lines):
+                if not blocks_verdict(hits, hit_lines):
                     v = verdict(r["status"])
                     labels[lab] = {"round": rnd, "verdict": v, "real": real[lab], "frac_bytes": disc["frac_bytes"],
                                    "hits": hits}
@@ -256,43 +250,12 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                     reqs.extend(rq)
                     for q in rq:
                         kinds[q[0]] = kinds.get(q[0], 0) + 1
-            new_lines = 0
-            new_facts = 0
+            new_lines = new_facts = 0
             new_absent: set[str] = set()
             if pending:
-                answer = oracle.texts(oracle.answer(reqs))
-                for p, ls in answer.items():
-                    if is_verifier(p) or p not in real_lines:
-                        continue
-                    # with its code, a file's static facts (names and line numbers): which hidden
-                    # lines bind which names, where each definition ends. Without them a module
-                    # whose import-time code is all disclosed still counts as partial (a hidden
-                    # line after a def header might be dedented), and every lookup of a name it
-                    # does not have stays a signal no further disclosure can answer
-                    if p.endswith(".py") and p not in world["facts"]:
-                        if p not in facts_cache:
-                            facts_cache[p] = scope_facts("\n".join(real_lines[p]) + "\n")
-                        if facts_cache[p] is not None:
-                            world["facts"][p] = facts_cache[p]
-                            new_facts += 1
-                    cur = world["lines"].setdefault(p, {})
-                    for k, v in ls.items():
-                        if k not in cur:  # what the traces witnessed stays as witnessed
-                            cur[k] = v
-                            new_lines += 1
-                    world["lengths"][p] = len(real_lines[p])
-                    world["exists"].add(p)
-                # a directory listing: every file in it exists (contents still unknown)
-                for d, fs in oracle.listings(reqs).items():
-                    if d not in world["complete_dirs"]:
-                        world["complete_dirs"].add(d)
-                        new_lines += 1
-                    world["files_exist"].update(f for f in fs if not is_verifier(f))
-                new_absent = oracle.absent_inits(reqs) - absent
-                absent |= new_absent
-                new_gone = oracle.absent_names(reqs) - gone
-                gone |= new_gone
-                new_absent |= new_gone
+                got = disclose(world, oracle, reqs, real_lines, is_verifier, facts_cache)
+                new_lines, new_facts = got["lines"], got["facts"]
+                new_absent = got["absent"] | got["gone"]
             rounds.append({"round": rnd, "frac_bytes": disc["frac_bytes"], "lines": disc["lines"],
                            "files": disc["files"], "ran": n_ran, "resolved": n_ran - len(pending),
                            "pending": len(pending), "requests": len(set(reqs)), "request_kinds": kinds,

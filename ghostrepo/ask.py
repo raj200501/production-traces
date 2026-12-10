@@ -515,3 +515,80 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
         elif parts[0] in ("type", "obj") and len(parts) >= 3:
             reqs.append(("name", parts[2], None))
     return reqs
+
+
+# -- one round of the protocol: what still blocks a verdict, and the owner's answer ------------
+
+def drop_answered(hit_lines: Iterable[str], unresolved_names: Iterable[str],
+                  gone: Iterable[str]) -> tuple[list[str], list[str]]:
+    """A run's records and unresolved names without those the owner has already answered with
+    "the repository has no such thing" (``gone``: names it defines nowhere, and ``mod:NAME`` for
+    modules it does not have). Such a lookup fails in the real repository too."""
+    gone = set(gone)
+    un = [e for e in unresolved_names
+          if e.split(":")[-1] not in gone and ("mod:" + e.split(":")[-1]) not in gone]
+    hits = [h for h in hit_lines
+            if not (h.startswith(("stub ", "nomodule ")) and "mod:" + h.split(" ", 1)[1] in gone)]
+    return hits, un
+
+
+def blocks_verdict(hits: dict, hit_lines: Iterable[str]) -> bool:
+    """Whether a run must abstain: it logged a main signal (``runner.SIGNAL_MAIN``), where a stub
+    module counts by the records left after ``drop_answered``."""
+    from .runner import SIGNAL_MAIN
+
+    return any(hits.get(k) for k in SIGNAL_MAIN if k != "stub") or any(h.startswith("stub ") for h in hit_lines)
+
+
+def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines, is_verifier,
+             facts_cache: Optional[dict] = None) -> dict:
+    """The owner's answer to ``requests``, added to ``world`` in place.
+
+    ``world`` holds ``lines`` ({path: {n: text}}), ``lengths``, ``exists`` and, created if missing,
+    ``facts``, ``complete_dirs``, ``files_exist``, ``absent`` (directories with no ``__init__.py``)
+    and ``gone`` (see ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
+    disclose; ``is_verifier``: paths every reconstruction already has whole. Lines a world already
+    has keep their text (what a trace witnessed stays as witnessed). With its code, a Python file's
+    static facts are disclosed (``ghostrepo.scope``: names and line numbers): without them a module
+    whose import-time code is all disclosed still counts as partial, since a hidden line after a
+    def header might be dedented, and every lookup of a name it lacks stays a signal no further
+    disclosure can answer. Returns what is new: counts of lines and facts, the sets of absent
+    directories and gone names, and the disclosed line numbers per file."""
+    from .scope import scope_facts
+
+    facts_cache = {} if facts_cache is None else facts_cache
+    for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("absent", set),
+                       ("gone", set)):
+        world.setdefault(key, empty())
+    requests = list(requests)
+    new_lines = new_facts = 0
+    shown: dict[str, list[int]] = {}
+    for p, ls in oracle.texts(oracle.answer(requests)).items():
+        if is_verifier(p) or p not in real_lines:
+            continue
+        if p.endswith(".py") and p not in world["facts"]:
+            if p not in facts_cache:
+                facts_cache[p] = scope_facts("\n".join(real_lines[p]) + "\n")
+            if facts_cache[p] is not None:
+                world["facts"][p] = facts_cache[p]
+                new_facts += 1
+        cur = world["lines"].setdefault(p, {})
+        for k, v in ls.items():
+            if k not in cur:
+                cur[k] = v
+                new_lines += 1
+                shown.setdefault(p, []).append(k)
+        world["lengths"][p] = len(real_lines[p])
+        world["exists"].add(p)
+    # a directory listing: every file in it exists (contents still unknown)
+    for d, fs in oracle.listings(requests).items():
+        if d not in world["complete_dirs"]:
+            world["complete_dirs"].add(d)
+            new_lines += 1
+        world["files_exist"].update(f for f in fs if not is_verifier(f))
+    new_absent = oracle.absent_inits(requests) - world["absent"]
+    world["absent"] |= new_absent
+    new_gone = oracle.absent_names(requests) - world["gone"]
+    world["gone"] |= new_gone
+    return {"lines": new_lines, "facts": new_facts, "absent": new_absent, "gone": new_gone,
+            "shown": {p: sorted(ks) for p, ks in sorted(shown.items())}}

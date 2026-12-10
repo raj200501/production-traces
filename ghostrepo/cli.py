@@ -1,11 +1,13 @@
 """Command line: rebuild a repository from what traces witnessed, measure what tests execute, and
-grade patches with a grader that abstains when the reconstruction is at fault.
+grade patches with a grader that abstains when the reconstruction is at fault, and name what it
+would need for a verdict.
 
     python -m ghostrepo world TRAJ.json [TRAJ.json ...] [--root /repo] -o WORLD.json
     python -m ghostrepo build WORLD.json OUT_DIR [--verifier-from REPO_DIR]
     python -m ghostrepo footprint REPO_DIR -o WORLD.json [--grain line|function|file]
                                   [--python PY] -- PYTEST_ARGS...
-    python -m ghostrepo grade GHOST_DIR --patch P.diff [--python PY] -- PYTEST_ARGS...
+    python -m ghostrepo grade GHOST_DIR --patch P.diff [--python PY] -- PYTEST_ARGS... > G.json
+    python -m ghostrepo disclose REPO_DIR WORLD.json --needs G.json [G.json ...] -o WORLD2.json
 
 A *world* is JSON: {"lines": {path: {lineno: text}}, "lengths": {path: n}, "exists": [path]}.
 ``world`` reads SWE-agent trajectories (lists of {"role", "text"} messages); several are stitched
@@ -13,8 +15,11 @@ into one world. ``footprint`` runs the tests of a real checkout under a line tra
 world a repository owner would disclose for the tests to run as they do there. ``build`` writes a
 loud reconstruction: every unknown line raises when executed, unknown modules raise on import,
 and lookups of names a partial module may lack are logged. ``grade`` applies a patch to what the
-reconstruction knows, runs the tests, and answers pass, fail, or abstain (the run failed after
-touching something the reconstruction does not know).
+reconstruction knows, runs the tests, and answers pass, fail, or abstain (the run reached
+something the reconstruction does not know); an abstention lists what it needs (``needs``, and the
+same as ``requests`` for ``disclose``). ``disclose`` is the repository owner's side: from the real
+checkout it answers those requests with exactly the code they name (``ghostrepo.ask``), and writes
+the world grown by that much; ``build`` and ``grade`` again.
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
-from .runner import SIGNAL_MAIN, SITE_EXTRA, TaskEnv, missing_names, python_text, unresolved
+from .runner import SITE_EXTRA, TaskEnv, missing_names, python_text, unresolved
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -43,21 +48,33 @@ def is_verifier(path: str) -> bool:
             or (name.startswith("test_") and name.endswith(".py")) or name.endswith("_test.py"))
 
 
-def _world_json(lines: dict, lengths: dict, exists) -> dict:
-    return {"lines": {p: {str(k): v for k, v in sorted(d.items())} for p, d in sorted(lines.items())},
-            "lengths": dict(sorted(lengths.items())), "exists": sorted(exists)}
+def _world_json(lines: dict, lengths: dict, exists, extra: Optional[dict] = None) -> dict:
+    w = {"lines": {p: {str(k): v for k, v in sorted(d.items())} for p, d in sorted(lines.items())},
+         "lengths": dict(sorted(lengths.items())), "exists": sorted(exists)}
+    for k, v in sorted((extra or {}).items()):
+        if v:
+            w[k] = dict(sorted(v.items())) if isinstance(v, dict) else sorted(v)
+    return w
 
 
 def _ensure_parent(path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
 
+WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "absent", "gone")
+GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the repository lacks
+
+
 def load_world_extra(path: str) -> dict:
-    """The optional existence facts of a world file (``files_exist``, ``dirs_exist``,
-    ``complete_dirs``; see ``footprint.access_facts``)."""
+    """The optional parts of a world file: existence facts (``files_exist``, ``dirs_exist``,
+    ``complete_dirs``; see ``footprint.access_facts``), static facts per file (``facts``; see
+    ``ghostrepo.scope``), and what the owner said the repository does not have (``absent``:
+    directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``)."""
     with open(path) as fh:
         w = json.load(fh)
-    return {k: set(w.get(k, [])) for k in ("files_exist", "dirs_exist", "complete_dirs")}
+    out: dict = {k: set(w.get(k, [])) for k in WORLD_SETS}
+    out["facts"] = dict(w.get("facts", {}))
+    return out
 
 
 def load_world(path: str) -> tuple[dict, dict, set]:
@@ -127,10 +144,17 @@ def cmd_build(a: argparse.Namespace) -> int:
     g = GhostRepo.from_world({p: d for p, d in lines.items() if not is_verifier(p)}, lengths,
                              {p for p in exists if not is_verifier(p)},
                              files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
-                             dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"])
+                             dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"],
+                             facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)})
     g.write(a.out_dir)
-    write_unknown_inits(a.out_dir)
+    write_unknown_inits(a.out_dir, extra["absent"])
     write_site(a.out_dir)
+    gone = os.path.join(a.out_dir, GONE_FILE)
+    if extra["gone"]:
+        with open(gone, "w") as fh:
+            json.dump(sorted(extra["gone"]), fh)
+    elif os.path.exists(gone):
+        os.remove(gone)
     print(json.dumps({"files": g.summary(), "py_witnessed": sum(f.witnessed for f in g.files.values()),
                       "py_kept": sum(f.kept for f in g.files.values() if f.path.endswith(".py"))}))
     return 0
@@ -248,36 +272,85 @@ def cmd_grade(a: argparse.Namespace) -> int:
         apply_patch_edits(tree, patch)
     hit_log = os.path.join(tmp, "hits.log")
     rc, out = run_pytest(tree, a.python, a.pytest_args, a.timeout, {"GHOST_HIT_LOG": hit_log})
+    from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run
+
+    hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
+    tops = {p.split(os.sep)[0].removesuffix(".py") for p in os.listdir(tree)}
+    un = unresolved(tree, missing_names(out), tops, before)
+    gone_path = os.path.join(a.ghost_dir, GONE_FILE)
+    if os.path.exists(gone_path):  # a name or module the owner said the repository lacks is no gap
+        with open(gone_path) as fh:
+            hit_lines, un = drop_answered(hit_lines, un, json.load(fh))
     hits: dict[str, int] = {}
     examples = []
-    hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
     for ln in hit_lines:
         kind = ln.split(" ", 1)[0]
         hits[kind] = hits.get(kind, 0) + 1
         if len(examples) < 5:
             examples.append(ln.strip()[:200])
-    tops = {p.split(os.sep)[0].removesuffix(".py") for p in os.listdir(tree)}
-    un = unresolved(tree, missing_names(out), tops, before)
     if un:
         hits["undef_out"] = len(un)
         examples += [f"undef_out {x}" for x in un[:3]]
     # what the reconstruction would need for a verdict, in base line numbers (the patch may have
     # moved lines of the copy the tests ran in): the requests ghostrepo.ask answers
-    from .ask import map_hits, requests_from_run
-
-    needs = sorted({_need(r) for r in requests_from_run(map_hits(hit_lines, tree, a.ghost_dir, patch), un,
-                                                           a.ghost_dir)})
+    reqs = sorted(set(requests_from_run(map_hits(hit_lines, tree, a.ghost_dir, patch), un, a.ghost_dir)), key=str)
     res = summarize(out)
     shutil.rmtree(tmp, ignore_errors=True)
     failed = bool(res["failed"] or res["errors"]) or rc not in (0, 5)
     # abstain whenever the run reached what the reconstruction does not know, whatever the
     # outcome: a run that swallowed a stub's ImportError can pass where the real one fails
-    signal = any(hits.get(k) for k in SIGNAL_MAIN)
-    verdict = "abstain" if signal else ("pass" if not failed else "fail")
+    verdict = "abstain" if blocks_verdict(hits, hit_lines) else ("pass" if not failed else "fail")
     print(json.dumps({"verdict": verdict, "passed": len(res["passed"]), "failed": res["failed"][:20],
-                      "errors": res["errors"][:20], "needs": needs[:20], "hits": hits,
-                      "hit_examples": examples}, indent=1))
+                      "errors": res["errors"][:20], "needs": sorted({_need(r) for r in reqs})[:20],
+                      "hits": hits, "hit_examples": examples,
+                      "requests": [list(r) for r in reqs] if verdict == "abstain" else []}, indent=1))
     return {"pass": 0, "fail": 1, "abstain": 3}[verdict]
+
+
+# -- disclose ----------------------------------------------------------------------------------
+
+def _ranges(ks: list[int]) -> str:
+    out: list[str] = []
+    for k in sorted(ks):
+        if out and int(out[-1].split("-")[-1]) == k - 1:
+            out[-1] = out[-1].split("-")[0] + f"-{k}"
+        else:
+            out.append(str(k))
+    return ",".join(out)
+
+
+def cmd_disclose(a: argparse.Namespace) -> int:
+    from .ask import Oracle, disclose
+    from .gitrepo import is_text_path, split_lines
+
+    lines, lengths, exists = load_world(a.world)
+    world = {"lines": lines, "lengths": lengths, "exists": exists, **load_world_extra(a.world)}
+    real_lines: dict[str, list[str]] = {}  # what the owner may disclose: text files, not the verifier
+    for dp, dns, fns in os.walk(a.repo):
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
+        for fn in fns:
+            full = os.path.join(dp, fn)
+            rel = os.path.relpath(full, a.repo).replace(os.sep, "/")
+            if is_verifier(rel) or not is_text_path(rel) or os.path.islink(full):
+                continue
+            with open(full, "rb") as fh:
+                b = fh.read()
+            if b"\0" not in b[:8192]:
+                real_lines[rel] = split_lines(b)
+    requests: set = set()
+    for path in a.needs:
+        with open(path) as fh:
+            requests |= {tuple(r) for r in json.load(fh).get("requests", [])}
+    oracle = Oracle(a.repo, real_lines, roots=["", "src"] + list(a.import_root or []))
+    got = disclose(world, oracle, sorted(requests, key=str), real_lines, is_verifier)
+    _ensure_parent(a.output)
+    with open(a.output, "w") as fh:
+        json.dump(_world_json(world["lines"], world["lengths"], world["exists"],
+                              {k: world[k] for k in (*WORLD_SETS, "facts")}), fh)
+    print(json.dumps({"requests": len(requests), "disclosed": {p: _ranges(ks) for p, ks in got["shown"].items()},
+                      "lines": got["lines"], "facts_files": got["facts"], "absent": sorted(got["absent"]),
+                      "gone": sorted(got["gone"])}, indent=1))
+    return 0
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -307,9 +380,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     g.add_argument("--patch")
     g.add_argument("--python", default=sys.executable)
     g.add_argument("--timeout", type=float, default=1800)
+    d = sub.add_parser("disclose", help="the owner's side: answer what grade asked for from the real checkout")
+    d.add_argument("repo", help="the real checkout")
+    d.add_argument("world", help="the world the reconstruction was built from")
+    d.add_argument("--needs", nargs="+", required=True, help="outputs of grade (JSON) whose requests to answer")
+    d.add_argument("--import-root", action="append", help="a directory modules are imported from, besides . and src")
+    d.add_argument("-o", "--output", required=True, help="the world with the answer added")
     a = ap.parse_args(argv)
     a.pytest_args = rest
-    return {"world": cmd_world, "build": cmd_build, "footprint": cmd_footprint, "grade": cmd_grade}[a.cmd](a)
+    return {"world": cmd_world, "build": cmd_build, "footprint": cmd_footprint, "grade": cmd_grade,
+            "disclose": cmd_disclose}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from ghostrepo.ask import Oracle, map_hits, requests_from_run
+from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run
 from ghostrepo.ghost import GhostRepo, write_unknown_inits
 from ghostrepo.runner import TaskEnv, missing_names, unresolved
 
@@ -193,3 +193,36 @@ def test_hits_in_a_patched_copy_map_to_base_lines(tmp_path):
     assert ("line", "pkg/m.py", 3) in reqs and ("line", "pkg/other.py", 7) in reqs
     # without the mapping every one of these locations is outside the reconstruction: no request
     assert not [r for r in requests_from_run(hits, [], str(recon)) if r[0] == "line"]
+
+
+def test_one_round_of_disclosure_grows_the_world_by_the_answer_only(tmp_path):
+    real, o = _repo(tmp_path)
+    (real / "pkg" / "sub").mkdir()
+    (real / "pkg" / "sub" / "data.txt").write_text("x\n")
+    o = Oracle(str(real), ["pkg/__init__.py", "pkg/core.py", "pkg/util.py", "pkg/sub/data.txt"])
+    real_lines = {p: (real / p).read_text().split("\n")[:-1] for p in o.files}
+    k = _line(UTIL, "return x * 3")
+    # the trace witnessed the line with other text (a later edit, say): it stays as witnessed
+    world = {"lines": {"pkg/util.py": {k: "    return x * 3  # seen"}}, "lengths": {"pkg/util.py": 6},
+             "exists": {"pkg/util.py"}}
+    reqs = [("line", "pkg/util.py", k), ("name", "nowhere", None), ("module", "pkg.extra"),
+            ("init", "pkg/sub"), ("dir", "pkg/sub"), ("line", "tests/test_x.py", 1)]
+    got = disclose(world, o, reqs, real_lines, lambda p: p.startswith("tests/"))
+    # the function, and the file's separator lines, blank; and one directory listing
+    assert got["shown"] == {"pkg/util.py": [1, 3, 4]} and got["lines"] == 3 + 1
+    assert world["lines"]["pkg/util.py"] == {1: "def helper(x):", k: "    return x * 3  # seen", 3: "", 4: ""}
+    assert set(world["facts"]) == {"pkg/util.py"} and got["facts"] == 1
+    assert world["gone"] == {"nowhere", "mod:pkg.extra"} and world["absent"] == {"pkg/sub"}
+    assert world["complete_dirs"] == {"pkg/sub"} and world["files_exist"] == {"pkg/sub/data.txt"}
+    again = disclose(world, o, reqs, real_lines, lambda p: p.startswith("tests/"))
+    assert (again["lines"], again["facts"], again["absent"], again["gone"]) == (0, 0, set(), set())
+
+
+def test_what_the_owner_said_is_missing_no_longer_blocks_a_verdict():
+    hits = ["stub pkg.extra", "nomodule ujson", "gap /r/pkg/m.py:3"]
+    un = ["name:nowhere", "mod:pkg.util:helper", "nomod:pkg.extra"]
+    h2, un2 = drop_answered(hits, un, {"nowhere", "mod:pkg.extra", "mod:ujson"})
+    assert h2 == ["gap /r/pkg/m.py:3"] and un2 == ["mod:pkg.util:helper"]
+    assert blocks_verdict({"stub": 1}, ["stub pkg.extra"])
+    assert not blocks_verdict({"stub": 1}, [])  # the stub's module was answered: gone
+    assert blocks_verdict({"gap": 1}, []) and not blocks_verdict({"nomodule": 2, "extproc": 1}, [])

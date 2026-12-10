@@ -64,7 +64,8 @@ in the real checkout and in each reconstruction.
 
 [`examples/quickstart`](examples/quickstart) runs the command-line tool on a ten-message trace: a
 correct fix passes, a wrong one fails, and a run that reaches code the trace never showed abstains
-with `"needs": ["calc/stats.py:13"]`.
+with `"needs": ["calc/stats.py:13"]`; the owner's `disclose` answers with that function, and the
+rebuilt reconstruction gives every test the real repository's verdict.
 
 ## Data
 
@@ -289,8 +290,9 @@ python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 ```
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
-`build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute) and
-`grade` (pass, fail or abstain on a patch in a reconstruction).
+`build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute),
+`grade` (pass, fail or abstain on a patch in a reconstruction, with what an abstention needs) and
+`disclose` (the owner's answer to those needs, from the real checkout).
 
 ## Limitations
 
