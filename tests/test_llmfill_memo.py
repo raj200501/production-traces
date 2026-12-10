@@ -92,3 +92,60 @@ def test_definition_recall_needs_unseen_names(tmp_path):
     got = {n: hit for _, n, hit in r["names"]}
     assert got == {"_another_private": True, "_Hidden": True}
     assert (r["unforced_defs"], r["recalled"]) == (2, 2)
+
+
+GOLD = """diff --git a/pkg/mod.py b/pkg/mod.py
+index 111..222 100644
+--- a/pkg/mod.py
++++ b/pkg/mod.py
+@@ -1,6 +1,7 @@
+ import os
+ 
+ def frob(x):
+-    return x + 1
++    if x is None:
++        raise ValueError("widgets must exist before frobbing")
++    return x + 2
+ 
+ def unfrob(x):
+@@ -8,2 +9,3 @@ def unfrob(x):
+     y = x - 1
++    log_the_unfrobbing(y)
+     return y
+diff --git a/tests/test_mod.py b/tests/test_mod.py
+--- a/tests/test_mod.py
++++ b/tests/test_mod.py
+@@ -1,1 +1,2 @@
+ import mod
++assert mod.frob(1) == 3
+"""
+
+
+def test_patch_blocks_line_numbers():
+    from llmfill_fixrecall import patch_blocks
+
+    b = patch_blocks(GOLD)
+    assert set(b) == {"pkg/mod.py", "tests/test_mod.py"}
+    first, second = b["pkg/mod.py"]
+    assert first["minus"] == [(4, "    return x + 1")] and len(first["plus"]) == 3
+    assert second["minus"] == [] and second["at"] == 9 and second["plus"] == ["    log_the_unfrobbing(y)"]
+
+
+def test_fix_probe_future_and_past(tmp_path):
+    from llmfill_fixrecall import patch_blocks, probe, py_lines
+
+    tree, world = str(tmp_path / "tree"), str(tmp_path / "world")
+    base = "import os\n\ndef frob(x):\n    return x + 1\n\ndef unfrob(x):\n\n    y = x - 1\n    return y\n"
+    _write(tree, "pkg/mod.py", base)
+    # the fill wrote the fixed frob (the future) and kept the base unfrob
+    fill = base.replace("    return x + 1", '    raise ValueError("widgets must exist before frobbing")')
+    _write(world, "pkg/mod.py", fill)
+    wit = {"files": {"pkg/mod.py": {"lines": {"1": "import os", "8": "    y = x - 1", "9": "    return y"}}}}
+    future, past = probe(patch_blocks(GOLD), wit, world, tree, py_lines(tree), vis="import os")
+    got = {s for _, s in future}
+    # the insertion after line 8 sits between seen lines 8 and 9, so the agent could not write it
+    assert got == {"if x is None:", 'raise ValueError("widgets must exist before frobbing")', "return x + 2"}
+    assert past == [["pkg/mod.py", "return x + 1"]]
+    written = py_lines(world)
+    assert 'raise ValueError("widgets must exist before frobbing")' in written
+    assert "return x + 1" not in written

@@ -32,7 +32,9 @@ in the real checkout and in each reconstruction.
    docstrings that appear nowhere the agent could read them were written verbatim; the same phrases
    occur in the fills of *other* repositories 0.14% of the time. Per repository the median is 24% and
    the maximum 89% (PEtab: whole modules written in single calls, docstrings verbatim). The recall
-   holds for long phrases (27% of phrases of ten words or more). Validating LLM-completed environments
+   holds for long phrases (27% of phrases of ten words or more). None of it plants the fix: no fill
+   wrote a long line the fix adds in code the trace never showed (0 of 29), while 13 of 24 long lines
+   the fix removes came back verbatim. Validating LLM-completed environments
    on public repositories therefore measures, in part, the model's memory of those repositories, which
    a customer's private repository does not offer. ([details](#llm-completion-and-the-memorization-test))
 4. **Reward fidelity of ghost repos:** being re-measured with the current harness (audit `out7`, 120
@@ -57,7 +59,8 @@ in the real checkout and in each reconstruction.
 * **The verifier footprint.** The smallest disclosure that makes the tests run as on the real
   repository: the lines the tests execute, made syntactically whole (`ghostrepo/footprint.py`).
 * **A memorization test** for any LLM-completed environment: phrases a completion could only know by
-  recall (`scripts/llmfill_grade.py`, `scripts/llmfill_memo_summary.py`).
+  recall (`scripts/llmfill_grade.py`, `scripts/llmfill_memo_summary.py`), and a check that the
+  completion did not write the fix into the environment (`scripts/llmfill_fixrecall.py`).
 
 ## Data
 
@@ -192,6 +195,17 @@ PEtab COMBINE archive (http://co.mbine.org/documents/archive)."* (libpetab). The
 reads outside each agent's package. Recall is a lower bound on what the model knows: an agent that
 writes only what the tests need recalls few docstrings (networkx: 1%).
 
+**Did any fill write the fix?** The agents never saw the fix or its tests and were told not to
+implement it, so the lines the gold patch adds are the repository's future; an environment that
+already contained them would accept a patch that does nothing. `scripts/llmfill_fixrecall.py`
+collects the added lines that sit in code the trace never showed, exist in no Python file of the base
+commit and appear nowhere the agent could read them: 41 lines in 14 repositories (in the other 21 the
+failed trace had seen every line the fix changes). The fills wrote one of them, a generic
+`if ionization_energy is None:`, and none of the 29 that are 30 characters or longer. They wrote 18 of
+the 34 hidden lines the fix *removes* (13 of 24 long ones), for example pydantic's
+`make_namedtuple_validator(type_)` without the argument the fix adds: they rebuilt the bug, as asked.
+Whatever these fills recalled or inferred matched the code before the fix; none planted it.
+
 ## Reward fidelity
 
 *The audit is being re-run with the current harness (`out7`, 120 tasks, every regime above). The
@@ -264,6 +278,7 @@ python scripts/audit_fill_agents.py TRANSCRIPTS/       # did any agent read outs
 python scripts/llmfill_grade.py TASKS/ OUT/ PKG/ FILL_OUT/
 python scripts/llmfill_grade.py TASKS/ - PKG/ MEMO/ --memo-only
 python scripts/llmfill_memo_summary.py MEMO/ PKG/ --out results/llmfill_memorization.json
+python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 ```
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),

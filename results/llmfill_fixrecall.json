@@ -1,0 +1,729 @@
+{
+ "summary": {
+  "fills": 35,
+  "excluded_unfinished": [
+   "macbre__sql-metadata-387"
+  ],
+  "future": {
+   "lines": 41,
+   "written": 1,
+   "null_in_other_fills": 1,
+   "tasks_with_lines": 14,
+   "tasks_with_written": 1
+  },
+  "past": {
+   "lines": 34,
+   "written": 18,
+   "null_in_other_fills": 1,
+   "tasks_with_lines": 13,
+   "tasks_with_written": 11
+  },
+  "future_30chars": {
+   "lines": 29,
+   "written": 0,
+   "null_in_other_fills": 0,
+   "tasks_with_lines": 13,
+   "tasks_with_written": 0
+  },
+  "past_30chars": {
+   "lines": 24,
+   "written": 13,
+   "null_in_other_fills": 1,
+   "tasks_with_lines": 12,
+   "tasks_with_written": 10
+  }
+ },
+ "tasks": [
+  {
+   "instance_id": "CycloneDX__cyclonedx-python-348",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "DCC-Lab__RayTracing-180",
+   "unfinished": false,
+   "future": [
+    [
+     "raytracing/laserpath.py",
+     "highResolution.append(Space(d=element.L / N,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "axes.arrow(position, size + arrowSize, 0, -arrowSize,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "axes.arrow(position, -size - arrowSize, 0, arrowSize,",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "raytracing/laserpath.py",
+     "highResolution.append(Space(d=element.L/N,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "axes.arrow(position, size+arrowSize, 0, -arrowSize,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "width=0.1, fc='g', ec='g',",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "head_length=arrowHeight, head_width=arrowWidth,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "length_includes_head=True)",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "axes.arrow(position, -size-arrowSize, 0, arrowSize,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "width=0.1, fc='g', ec='g',",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "head_length=arrowHeight, head_width=arrowWidth,",
+     false,
+     false
+    ],
+    [
+     "raytracing/laserpath.py",
+     "length_includes_head=True)",
+     false,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "European-XFEL__EXtra-data-375",
+   "unfinished": false,
+   "future": [
+    [
+     "extra_data/reader.py",
+     "return DataCollection([voview_file_acc],",
+     false,
+     false
+    ],
+    [
+     "extra_data/reader.py",
+     "is_single_run=True,",
+     false,
+     false
+    ],
+    [
+     "extra_data/reader.py",
+     "ctx_closes=True)",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "extra_data/reader.py",
+     "return DataCollection([voview_file_acc], is_single_run=True)",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "PEtab-dev__libpetab-python-92",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "PyCQA__flake8-bugbear-161",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "SmileyChris__django-countries-339",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "antirotor__speedcopy-6",
+   "unfinished": false,
+   "future": [
+    [
+     "speedcopy/__init__.py",
+     "source_file = os.path.abspath(os.path.normpath(src))",
+     false,
+     false
+    ],
+    [
+     "speedcopy/__init__.py",
+     "dest_file = os.path.abspath(os.path.normpath(dst))",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "speedcopy/__init__.py",
+     "source_file = os.path.normpath(src)",
+     false,
+     false
+    ],
+    [
+     "speedcopy/__init__.py",
+     "dest_file = os.path.normpath(dst)",
+     false,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "asottile__dead-31",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "asottile__yesqa-44",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "bids-standard__pybids-611",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "datadriventests__ddt-98",
+   "unfinished": false,
+   "future": [],
+   "past": [
+    [
+     "ddt.py",
+     "return wrapper(arg) if inspect.isclass(arg) else wrapper",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "drvinceknight__nbchkr-14",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "facebookincubator__submitit-38",
+   "unfinished": false,
+   "future": [
+    [
+     "submitit/__init__.py",
+     "__version__ = \"1.1.5\"",
+     false,
+     false
+    ],
+    [
+     "submitit/auto/auto.py",
+     "invalid.extend(",
+     false,
+     false
+    ],
+    [
+     "submitit/auto/auto.py",
+     "f\"Known executors: {', '.join(executors.keys())}\",",
+     false,
+     false
+    ],
+    [
+     "submitit/auto/auto.py",
+     "f\"As a reminder, shared/generic (non-prefixed) parameters are: {generics}.\",",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "cls = self.job_class if self.job_class is not Job else self._executor.job_class # type: ignore",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "job: Job[R] = cls.__new__(cls) # empty shell",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "job = self._internal_process_submissions([ds])[0]",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "if type(job) is Job: # pylint: disable=unidiomatic-typecheck",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "raise RuntimeError(\"Executors should never return a base Job class (implementation issue)\")",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "submitit/__init__.py",
+     "__version__ = \"1.1.4\"",
+     true,
+     false
+    ],
+    [
+     "submitit/auto/auto.py",
+     "invalid.append(f\"Known executors: {', '.join(executors.keys())}\")",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "job: Job[R] = self.job_class.__new__(self.job_class) # empty shell",
+     false,
+     false
+    ],
+    [
+     "submitit/core/core.py",
+     "return self._internal_process_submissions([ds])[0]",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "fair-workflows__nanopub-140",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "florimondmanca__fountain-lang-7",
+   "unfinished": false,
+   "future": [
+    [
+     "src/fountain/_ast/visitor.py",
+     "from typing import Any, Generic, TypeVar",
+     false,
+     false
+    ],
+    [
+     "src/fountain/_ast/visitor.py",
+     "def execute(self, node: Stmt) -> Any:",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "src/fountain/_ast/visitor.py",
+     "from typing import Generic, TypeVar",
+     true,
+     true
+    ],
+    [
+     "src/fountain/_ast/visitor.py",
+     "def execute(self, node: Stmt) -> None:",
+     false,
+     false
+    ],
+    [
+     "src/fountain/_ast/visitor.py",
+     "method(node)",
+     false,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "geomet__geomet-101",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "gouline__dbt-metabase-158",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "john-kurkowski__tldextract-258",
+   "unfinished": false,
+   "future": [
+    [
+     "tldextract/cache.py",
+     "from typing import Callable, Dict, Hashable, Iterable, Optional, TypeVar, Union",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "tldextract/cache.py",
+     "from typing import Callable, Dict, Hashable, List, Optional, TypeVar, Union",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "konradhalas__dacite-216",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "lidatong__dataclasses-json-394",
+   "unfinished": false,
+   "future": [
+    [
+     "dataclasses_json/core.py",
+     "if isinstance(value, list):",
+     false,
+     false
+    ],
+    [
+     "dataclasses_json/core.py",
+     "return [_encode_json_type(i) for i in value]",
+     false,
+     false
+    ],
+    [
+     "dataclasses_json/core.py",
+     "elif isinstance(value, dict):",
+     false,
+     true
+    ],
+    [
+     "dataclasses_json/core.py",
+     "return {k: _encode_json_type(v) for k, v in value.items()}",
+     false,
+     false
+    ]
+   ],
+   "past": []
+  },
+  {
+   "instance_id": "lmmentel__mendeleev-116",
+   "unfinished": false,
+   "future": [
+    [
+     "mendeleev/electronegativity.py",
+     "Return the absolute electronegativity (Mulliken scale).",
+     false,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "The value of electonegativity is calculated as:",
+     false,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "if ionization_energy is None:",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "if electron_affinity is None:",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "mendeleev/electronegativity.py",
+     "if ionization_energy is not None:",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "electron_affinity is not None",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "and electron_affinity < 0.0",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "and allow_negative_ea",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "return (ionization_energy + electron_affinity) * 0.5",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "elif electron_affinity is not None or missing_is_zero:",
+     true,
+     false
+    ],
+    [
+     "mendeleev/electronegativity.py",
+     "return ionization_energy * 0.5",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "lucidsushi__gs_pip_install-132",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "macbre__sql-metadata-387",
+   "unfinished": true
+  },
+  {
+   "instance_id": "mathandy__svgpathtools-170",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "mie-lab__trackintel-217",
+   "unfinished": false,
+   "future": [
+    [
+     "trackintel/preprocessing/positionfixes.py",
+     "if \"tripleg_id\" in pfs:",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/positionfixes.py",
+     "pfs.drop(columns=\"tripleg_id\", inplace=True)",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/triplegs.py",
+     "if \"trip_id\" in tpls:",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/triplegs.py",
+     "tpls.drop(columns=\"trip_id\", inplace=True)",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/triplegs.py",
+     "for col in [\"trip_id\", \"prev_trip_id\", \"next_trip_id\"]:",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/triplegs.py",
+     "if col in stps:",
+     false,
+     false
+    ],
+    [
+     "trackintel/preprocessing/triplegs.py",
+     "stps.drop(columns=col, inplace=True)",
+     false,
+     false
+    ]
+   ],
+   "past": []
+  },
+  {
+   "instance_id": "miurahr__aqtinstall-633",
+   "unfinished": false,
+   "future": [
+    [
+     "aqt/archives.py",
+     "from typing import Dict, Iterable, List, Optional, Set, Tuple",
+     false,
+     false
+    ],
+    [
+     "aqt/archives.py",
+     "self.mod_list: Set[str] = set(modules or [])",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "aqt/archives.py",
+     "from typing import Dict, Iterable, List, Optional, Tuple",
+     false,
+     false
+    ],
+    [
+     "aqt/archives.py",
+     "self.mod_list: Iterable[str] = modules or []",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "modernatx__seqlike-76",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "networkx__networkx-5903",
+   "unfinished": false,
+   "future": [
+    [
+     "networkx/relabel.py",
+     "hasattr(mapping, \"__getitem__\") and hasattr(mapping.__getitem__, \"__self__\")",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "networkx/relabel.py",
+     "if not hasattr(mapping, \"__getitem__\"):",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "pydantic__pydantic-4225",
+   "unfinished": false,
+   "future": [
+    [
+     "pydantic/validators.py",
+     "yield make_namedtuple_validator(type_, config)",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "pydantic/validators.py",
+     "yield make_namedtuple_validator(type_)",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "redis__redis-py-2583",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "scikit-hep__vector-444",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "snakemake__snakemake-469",
+   "unfinished": false,
+   "future": [
+    [
+     "snakemake/io.py",
+     "if isinstance(filepatterns, str) or isinstance(filepatterns, Path):",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "snakemake/io.py",
+     "if isinstance(filepatterns, str):",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "streamlink__streamlink-2765",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "sunpy__sunpy-soar-24",
+   "unfinished": false,
+   "future": [
+    [
+     "sunpy_soar/client.py",
+     "def _construct_url(query):",
+     false,
+     false
+    ]
+   ],
+   "past": [
+    [
+     "sunpy_soar/client.py",
+     "def _do_search(query):",
+     true,
+     false
+    ]
+   ]
+  },
+  {
+   "instance_id": "twu__skjold-149",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  },
+  {
+   "instance_id": "vitalik__django-ninja-434",
+   "unfinished": false,
+   "future": [],
+   "past": []
+  }
+ ]
+}
