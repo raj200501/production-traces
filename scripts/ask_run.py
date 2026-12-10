@@ -36,9 +36,10 @@ from common import REPOS  # noqa: E402
 from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, patch_paths,  # noqa: E402
                      pick_sources, read_lines, restore_from, union_worlds, world_part)
 
-from ghostrepo.ask import Oracle, requests_from_run  # noqa: E402
+from ghostrepo.ask import Oracle, map_hits, requests_from_run  # noqa: E402
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
 from ghostrepo.runner import SIGNAL_MAIN, TaskEnv, copytree, python_text, unresolved  # noqa: E402
+from ghostrepo.scope import scope_facts  # noqa: E402
 
 WORK = os.environ.get("GHOST_ASK_WORK", "/tmp/claude-0/s/682167816027/scratchpad/ask/work")
 MAX_ROUNDS = int(os.environ.get("GHOST_ASK_ROUNDS", "12"))
@@ -206,13 +207,15 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
 
     res["W_bytes"] = W_bytes
     res["starts"] = {}
+    facts_cache: dict = {}
     for name in STARTS:
         if name not in starts:
             continue
         w0 = starts[name]
         world = {"lines": {p: dict(ls) for p, ls in w0["lines"].items()}, "lengths": dict(w0["lengths"]),
                  "exists": set(w0["exists"]), "files_exist": set(w0.get("files_exist", ())),
-                 "dirs_exist": set(w0.get("dirs_exist", ())), "complete_dirs": set(w0.get("complete_dirs", ()))}
+                 "dirs_exist": set(w0.get("dirs_exist", ())), "complete_dirs": set(w0.get("complete_dirs", ())),
+                 "facts": {}}
         absent: set[str] = set()
         gone: set[str] = set()  # names and modules the oracle says the repository does not have
         pending = list(patches)
@@ -247,17 +250,30 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                                    "hits": hits}
                     pending.remove(lab)
                 else:
-                    rq = requests_from_run(hit_lines, un, dst)
+                    # the run's gap locations are lines of the patched copy it ran in
+                    rq = requests_from_run(map_hits(hit_lines, run_dir, dst), un, dst)
                     reqs.extend(rq)
                     for q in rq:
                         kinds[q[0]] = kinds.get(q[0], 0) + 1
             new_lines = 0
+            new_facts = 0
             new_absent: set[str] = set()
             if pending:
                 answer = oracle.texts(oracle.answer(reqs))
                 for p, ls in answer.items():
                     if is_verifier(p) or p not in real_lines:
                         continue
+                    # with its code, a file's static facts (names and line numbers): which hidden
+                    # lines bind which names, where each definition ends. Without them a module
+                    # whose import-time code is all disclosed still counts as partial (a hidden
+                    # line after a def header might be dedented), and every lookup of a name it
+                    # does not have stays a signal no further disclosure can answer
+                    if p.endswith(".py") and p not in world["facts"]:
+                        if p not in facts_cache:
+                            facts_cache[p] = scope_facts("\n".join(real_lines[p]) + "\n")
+                        if facts_cache[p] is not None:
+                            world["facts"][p] = facts_cache[p]
+                            new_facts += 1
                     cur = world["lines"].setdefault(p, {})
                     for k, v in ls.items():
                         if k not in cur:  # what the traces witnessed stays as witnessed
@@ -280,10 +296,10 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                            "files": disc["files"], "ran": n_ran, "resolved": n_ran - len(pending),
                            "pending": len(pending), "requests": len(set(reqs)), "request_kinds": kinds,
                            "request_sample": sorted({str(q) for q in reqs})[:8],
-                           "new_lines": new_lines, "new_absent": len(new_absent),
+                           "new_lines": new_lines, "new_absent": len(new_absent), "new_facts": new_facts,
                            "secs": round(time.time() - t1, 1)})
             shutil.rmtree(dst, ignore_errors=True)
-            if not pending or (new_lines == 0 and not new_absent):
+            if not pending or (new_lines == 0 and not new_absent and not new_facts):
                 break
         given = [v for v in labels.values()]
         res["starts"][name] = {
@@ -293,6 +309,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             "labels": labels,
             "unresolved": pending,
             "coverage": len(given) / max(1, len(patches)),
+            "facts_files": len(world["facts"]),
             "silent": sum(1 for v in given if v["verdict"] != v["real"]),
             "final_frac_bytes": max([v["frac_bytes"] for v in given], default=rounds[0]["frac_bytes"] if rounds else 0.0),
         }

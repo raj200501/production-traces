@@ -22,6 +22,7 @@ auditable.
 from __future__ import annotations
 
 import ast
+import difflib
 import os
 import re
 from typing import Iterable, Optional
@@ -400,6 +401,69 @@ class Oracle:
             out[p] = {k: ("" if (k not in inside and _SEPARATOR.match(ls[k - 1])) else ls[k - 1])
                       for k in ks}
         return out
+
+
+# a line the builder wrote in place of unwitnessed code, and the base line number it carries
+_MARKER = re.compile(r"(?:__GhostGap__|__ghost_gap__|__ghost_datagap__|__ghost_tryexit__|__ghost_reraise__|__ghost_fn_)"
+                     r"\(?(\d+)")
+
+
+def _line_map(a_path: str, b_path: str) -> dict[int, int]:
+    """Line numbers of file ``b`` that sit in blocks it shares with file ``a`` -> the line in ``a``."""
+    try:
+        with open(a_path, encoding="utf-8", errors="replace") as fh:
+            a = fh.read().splitlines()
+        with open(b_path, encoding="utf-8", errors="replace") as fh:
+            b = fh.read().splitlines()
+    except OSError:
+        return {}
+    out: dict[int, int] = {}
+    for blk in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        for i in range(blk.size):
+            out[blk.b + i + 1] = blk.a + i + 1
+    return out
+
+
+def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str) -> list[str]:
+    """Hits of a run in a patched copy of a reconstruction, with every gap, data-gap and try-exit
+    location moved to the reconstruction itself, whose lines keep base line numbers.
+
+    A run executes in a copy with the candidate patch applied, so a gap logged at line ``n`` of the
+    copy can sit at another line of the base file. The line the builder wrote for a gap names the
+    base line it stands for (``raise __GhostGap__(k)``); otherwise the copy is aligned with the
+    reconstruction line by line. A location that is not a builder's line (a stand-in disclosed facts
+    placed, which names its base line already) is kept; one in code only the patch has is dropped,
+    and its run simply stays without a verdict."""
+    run_root = os.path.realpath(run_root)
+    maps: dict[str, dict[int, int]] = {}
+    out: list[str] = []
+    for h in hit_lines:
+        kind, _, what = h.strip().partition(" ")
+        m = re.match(r"^(.*):(\d+)$", what) if kind in ("gap", "datagap", "tryexit") else None
+        rp = os.path.realpath(m.group(1)) if m else ""
+        if not m or not rp.startswith(run_root + os.sep):
+            out.append(h)
+            continue
+        rel = os.path.relpath(rp, run_root)
+        n = int(m.group(2))
+        try:
+            with open(rp, encoding="utf-8", errors="replace") as fh:
+                text = fh.read().splitlines()
+        except OSError:
+            continue
+        line = text[n - 1] if 1 <= n <= len(text) else ""
+        mk = _MARKER.search(line)
+        if mk and int(mk.group(1)) > 0:
+            k: Optional[int] = int(mk.group(1))
+        elif mk:
+            if rel not in maps:
+                maps[rel] = _line_map(os.path.join(recon_root, rel), rp)
+            k = maps[rel].get(n)
+        else:
+            k = n  # a stand-in placed from disclosed facts: already a base line
+        if k is not None:
+            out.append(f"{kind} {os.path.join(recon_root, rel)}:{k}")
+    return out
 
 
 def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str], regime_dir: str) -> list[tuple]:
