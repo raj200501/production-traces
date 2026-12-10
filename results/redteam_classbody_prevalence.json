@@ -1,0 +1,654 @@
+{
+ "summary": {
+  "tasks": 120,
+  "trajectories": 5811,
+  "trajectories_with_partial_nonverifier_py": 4178,
+  "trajectories_with": {
+   "F1_dataclass_like": [
+    24,
+    0.0057
+   ],
+   "F1_decorated_class_hidden_binding": [
+    178,
+    0.0426
+   ],
+   "F1_enum": [
+    1,
+    0.0002
+   ],
+   "F1_enumerating_class_hidden_field": [
+    35,
+    0.0084
+   ],
+   "F1_hidden_bare_annotation": [
+    19,
+    0.0045
+   ],
+   "F1_hidden_post_init_or_validator": [
+    15,
+    0.0036
+   ],
+   "F1_metaclass_kw": [
+    5,
+    0.0012
+   ],
+   "F1_model_base": [
+    1,
+    0.0002
+   ],
+   "F1_namedtuple_typeddict": [
+    4,
+    0.001
+   ],
+   "F2_hidden___init__": [
+    270,
+    0.0646
+   ],
+   "F2_hidden_abstractmethod": [
+    12,
+    0.0029
+   ],
+   "F2_hidden_dunder": [
+    488,
+    0.1168
+   ],
+   "F2_hidden_dunder_not_init": [
+    352,
+    0.0843
+   ],
+   "F2_hidden_override_samefile_base": [
+    165,
+    0.0395
+   ],
+   "F3_hidden___getattr__": [
+    34,
+    0.0081
+   ],
+   "F4_hidden_subclass_of_samefile_hooked_base": [
+    3,
+    0.0007
+   ],
+   "F4_hidden_toplevel_decorated_def_or_class": [
+    209,
+    0.05
+   ],
+   "class_hidden_binding_any": [
+    1667,
+    0.399
+   ]
+  },
+  "tasks_with": {
+   "F1_dataclass_like": 3,
+   "F1_decorated_class_hidden_binding": 11,
+   "F1_enum": 1,
+   "F1_enumerating_class_hidden_field": 9,
+   "F1_hidden_bare_annotation": 5,
+   "F1_hidden_post_init_or_validator": 2,
+   "F1_metaclass_kw": 3,
+   "F1_model_base": 1,
+   "F1_namedtuple_typeddict": 1,
+   "F2_hidden___init__": 27,
+   "F2_hidden_abstractmethod": 4,
+   "F2_hidden_dunder": 40,
+   "F2_hidden_dunder_not_init": 33,
+   "F2_hidden_override_samefile_base": 21,
+   "F3_hidden___getattr__": 2,
+   "F4_hidden_subclass_of_samefile_hooked_base": 2,
+   "F4_hidden_toplevel_decorated_def_or_class": 16,
+   "class_hidden_binding_any": 81
+  },
+  "distinct_instances": {
+   "F1_dataclass_like": 7,
+   "F1_decorated_class_hidden_binding": 20,
+   "F1_enum": 1,
+   "F1_enumerating_class_hidden_field": 13,
+   "F1_hidden_bare_annotation": 6,
+   "F1_hidden_post_init_or_validator": 3,
+   "F1_metaclass_kw": 3,
+   "F1_model_base": 1,
+   "F1_namedtuple_typeddict": 1,
+   "F2_hidden___init__": 67,
+   "F2_hidden_abstractmethod": 5,
+   "F2_hidden_dunder": 111,
+   "F2_hidden_dunder_not_init": 58,
+   "F2_hidden_override_samefile_base": 298,
+   "F3_hidden___getattr__": 2,
+   "F4_hidden_subclass_of_samefile_hooked_base": 6,
+   "F4_hidden_toplevel_decorated_def_or_class": 193,
+   "class_hidden_binding_any": 543
+  }
+ },
+ "examples": {
+  "class_hidden_binding_any": [
+   [
+    "Bachmann1234__diff_cover-210",
+    "diff_cover/report_generator.py",
+    37
+   ],
+   [
+    "Bachmann1234__diff_cover-210",
+    "diff_cover/report_generator.py",
+    231
+   ],
+   [
+    "CycloneDX__cyclonedx-python-348",
+    "cyclonedx_py/client.py",
+    64
+   ],
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/laserpath.py",
+    4
+   ],
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/matrix.py",
+    22
+   ],
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/matrixgroup.py",
+    6
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    380
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    714
+   ]
+  ],
+  "F3_hidden___getattr__": [
+   [
+    "SmileyChris__django-countries-339",
+    "django_countries/fields.py",
+    47
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/config.py",
+    23
+   ]
+  ],
+  "F2_hidden_dunder_not_init": [
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/matrix.py",
+    22
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    380
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    714
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    1408
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    3474
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/file_access.py",
+    112
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/reader.py",
+    69
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/reader.py",
+    1241
+   ]
+  ],
+  "F2_hidden_dunder": [
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/matrix.py",
+    22
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    380
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    714
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    1408
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2868
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2875
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    3474
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/file_access.py",
+    112
+   ]
+  ],
+  "F2_hidden___init__": [
+   [
+    "DCC-Lab__RayTracing-180",
+    "raytracing/matrix.py",
+    22
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2868
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2875
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/reader.py",
+    69
+   ],
+   [
+    "European-XFEL__EXtra-data-375",
+    "extra_data/reader.py",
+    1241
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/fields.py",
+    289
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/fields.py",
+    882
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/fields.py",
+    1119
+   ]
+  ],
+  "F1_decorated_class_hidden_binding": [
+   [
+    "PyCQA__flake8-bugbear-161",
+    "bugbear.py",
+    142
+   ],
+   [
+    "datalad__datalad-next-577",
+    "datalad_next/commands/create_sibling_webdav.py",
+    93
+   ],
+   [
+    "django-money__django-money-689",
+    "djmoney/money.py",
+    21
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/ffmpeg.py",
+    15
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    50
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    196
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    296
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    326
+   ]
+  ],
+  "F4_hidden_toplevel_decorated_def_or_class": [
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/wdl/wdltoil.py",
+    2798
+   ],
+   [
+    "PyCQA__flake8-bugbear-161",
+    "bugbear.py",
+    21
+   ],
+   [
+    "PyCQA__flake8-bugbear-161",
+    "bugbear.py",
+    555
+   ],
+   [
+    "ResearchObject__ro-crate-py-69",
+    "rocrate/cli.py",
+    113
+   ],
+   [
+    "ResearchObject__ro-crate-py-69",
+    "rocrate/cli.py",
+    128
+   ],
+   [
+    "Unidata__MetPy-3188",
+    "src/metpy/io/gempak.py",
+    912
+   ],
+   [
+    "Unidata__MetPy-3188",
+    "src/metpy/io/gempak.py",
+    1372
+   ],
+   [
+    "Unidata__MetPy-3188",
+    "src/metpy/io/gempak.py",
+    2274
+   ]
+  ],
+  "F2_hidden_override_samefile_base": [
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2875
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    2957
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/job.py",
+    3149
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/wdl/wdltoil.py",
+    1496
+   ],
+   [
+    "DataBiosphere__toil-4809",
+    "src/toil/wdl/wdltoil.py",
+    2568
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/abc.py",
+    272
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/encryption.py",
+    231
+   ],
+   [
+    "ameily__cincoconfig-26",
+    "cincoconfig/fields.py",
+    289
+   ]
+  ],
+  "F2_hidden_abstractmethod": [
+   [
+    "doccano__doccano-1557",
+    "backend/api/views/download/repositories.py",
+    74
+   ],
+   [
+    "facebookincubator__submitit-38",
+    "submitit/core/core.py",
+    532
+   ],
+   [
+    "facebookincubator__submitit-38",
+    "submitit/core/core.py",
+    673
+   ],
+   [
+    "sanic-org__sanic-2651",
+    "sanic/http/tls/creators.py",
+    89
+   ],
+   [
+    "twu__skjold-149",
+    "src/skjold/core.py",
+    100
+   ]
+  ],
+  "F1_model_base": [
+   [
+    "doccano__doccano-1557",
+    "backend/api/models.py",
+    97
+   ]
+  ],
+  "F1_enumerating_class_hidden_field": [
+   [
+    "Unidata__MetPy-3188",
+    "src/metpy/io/gempak.py",
+    98
+   ],
+   [
+    "doccano__doccano-1557",
+    "backend/api/models.py",
+    97
+   ],
+   [
+    "facebookincubator__submitit-38",
+    "submitit/core/core.py",
+    515
+   ],
+   [
+    "googleapis__python-api-core-546",
+    "google/api_core/operations_v1/abstract_operations_client.py",
+    73
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    196
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    296
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    326
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    390
+   ]
+  ],
+  "F4_hidden_subclass_of_samefile_hooked_base": [
+   [
+    "googleapis__python-api-core-546",
+    "google/api_core/exceptions.py",
+    226
+   ],
+   [
+    "googleapis__python-api-core-546",
+    "google/api_core/exceptions.py",
+    258
+   ],
+   [
+    "googleapis__python-api-core-546",
+    "google/api_core/exceptions.py",
+    382
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/graph/base.py",
+    106
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/graph/base.py",
+    218
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/graph/base.py",
+    415
+   ]
+  ],
+  "F1_metaclass_kw": [
+   [
+    "googleapis__python-api-core-546",
+    "google/api_core/operations_v1/abstract_operations_client.py",
+    73
+   ],
+   [
+    "tobymao__sqlglot-2063",
+    "sqlglot/parser.py",
+    59
+   ],
+   [
+    "twu__skjold-149",
+    "src/skjold/core.py",
+    100
+   ]
+  ],
+  "F1_dataclass_like": [
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    196
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    296
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    326
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    390
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    415
+   ],
+   [
+    "mbillow__python-redpocket-4",
+    "redpocket/api.py",
+    109
+   ],
+   [
+    "rigetti__pyquil-1694",
+    "pyquil/api/_qpu.py",
+    111
+   ]
+  ],
+  "F1_hidden_bare_annotation": [
+   [
+    "facebookincubator__submitit-38",
+    "submitit/core/core.py",
+    515
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    326
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    390
+   ],
+   [
+    "mbillow__python-redpocket-4",
+    "redpocket/api.py",
+    109
+   ],
+   [
+    "rigetti__pyquil-1694",
+    "pyquil/api/_qpu.py",
+    111
+   ],
+   [
+    "twu__skjold-149",
+    "src/skjold/core.py",
+    100
+   ]
+  ],
+  "F1_enum": [
+   [
+    "Unidata__MetPy-3188",
+    "src/metpy/io/gempak.py",
+    98
+   ]
+  ],
+  "F1_namedtuple_typeddict": [
+   [
+    "facebookincubator__submitit-38",
+    "submitit/core/core.py",
+    515
+   ]
+  ],
+  "F1_hidden_post_init_or_validator": [
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    196
+   ],
+   [
+    "just-work__fffw-100",
+    "fffw/encoding/filters.py",
+    326
+   ],
+   [
+    "mbillow__python-redpocket-4",
+    "redpocket/api.py",
+    109
+   ]
+  ]
+ }
+}

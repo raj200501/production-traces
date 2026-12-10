@@ -1,0 +1,79 @@
+# Red team: where the soundness contract leaks
+
+After the audit, agents were asked to break the soundness contract: find a run in which a
+reconstruction behaves unlike the real repository while the hit log holds no main-tier signal. Each
+file here is a self-contained reproduction. It does four things:
+
+1. writes a small real repository;
+2. builds its reconstruction the way the audit does (`GhostRepo.from_world` over the witnessed lines,
+   static facts on, unknown `__init__.py` files listed);
+3. runs the same driver in both trees;
+4. prints one JSON line with both outcomes and the signals logged.
+
+```
+python redteam/classbody/override_resolves_via_mro.py [INTERPRETER]
+```
+
+The agents ran out of budget before their findings were cross-examined. Every repro below was then
+re-run from this directory, on Python 3.13 and, where it needs no third-party package, on the tasks'
+Python 3.9. Each still shows a divergence with no main-tier signal (`"differs": true,
+"main_hits": []`).
+
+None of these holes is fixed in the harness that ran the audit, which is the harness in this
+repository.
+
+## Class level
+
+| repro | what diverges, with nothing logged | why | against the contract |
+|---|---|---|---|
+| `classbody/override_resolves_via_mro.py` | hidden methods that override an inherited name: `describe`, `__init__`, `__eq__`/`__hash__`, `__len__`, `__iter__`, `__enter__`/`__exit__`, an abstract method's implementation, `__init_subclass__`; a hidden `@abstractmethod` in a base | the lookup never misses: it finds the base class's definition or `object`'s | A1 promises that lookups of names a hidden line binds are logged; these lookups succeed |
+| `classbody/namespace_enumerated_not_looked_up.py` | hidden dataclass fields and `__post_init__`, Enum and Flag members, NamedTuple fields, `__slots__`, fields a metaclass collects, members of a runtime `Protocol` | the class machinery enumerates the namespace or its annotations; no name is looked up | as above |
+| `classbody/class_attribute_miss_unlogged.py` | `hasattr` and `getattr(obj, name, default)` on a hidden method or a hidden class `__getattr__`; `copy.deepcopy` probing a hidden `__deepcopy__` | a missed attribute lookup on a class or an instance has no hook; only module-level misses are logged | as above |
+| `classbody/hidden_definition_registers.py` | a hidden class or function whose creation registers it: `__init_subclass__` registries, `__subclasses__()` discovery, registering decorators, `singledispatchmethod.register` | creating a class or decorating a function is a side effect | an instance of A1 ("bind names and do nothing else"), and a frequent one |
+| `classbody/stale_standin_consumed.py` | the stand-in for a class attribute whose last binding is hidden becomes a NamedTuple default, or is iterated as `__slots__` | the stand-in raises only when read as an attribute | a harness bug |
+
+`scripts/redteam_classbody_prevalence.py` measures how often the shape occurs in the audit's 120
+tasks; the results are in `results/redteam_classbody_prevalence.json`. It compares each
+trajectory's witnessed lines with the real file.
+
+Of the 4,178 trajectories that show part of a non-test Python file, **40%** show a class's header
+line but hide a statement that binds a name at the top level of its body. That covers 81 of the 120
+tasks. By kind:
+
+| what the trajectory hides | share of those trajectories |
+|---|---:|
+| in a class whose header it shows: a dunder other than `__init__` | 8.4% |
+| in such a class: `__init__` | 6.5% |
+| in such a class: a name a base class in the same file also defines | 4.0% |
+| in such a class, if decorated: any binding | 4.3% |
+| in such a class, if its namespace is enumerated (Enum, dataclass-like, model bases, metaclass keyword): a field | 0.8% |
+| in such a class: `__getattr__` or `__getattribute__` | 0.8% |
+| at module level: a whole function or class with a decorator that may register it (one not on a list of pure ones such as `property` or `dataclass`) | 5.0% |
+
+These counts say how often the code shape occurs. They do not say how often it changes a verdict; the
+audit measures that, and it counts only verdict changes that went unsignalled.
+
+## Files and directories
+
+| repro | what diverges, with nothing logged | why | against the contract |
+|---|---|---|---|
+| `filesystem/absent_path_probes.py` | `os.path.exists`/`isdir`/`isfile`/`getsize`, `os.stat`, `pathlib`, `glob`, `importlib.resources` and jinja2's loaders, on a path the trace never saw; listings of a directory the reconstruction lacks | `stat` raises no audit event and is not wrapped; the listing hook ignores directories that do not exist | an instance of A2, but the README's "logged where the harness can see them" overstated it: a wrapper could see these. Only reads log (`nofile`, any tier) |
+| `filesystem/lsname_paths_dropped.py` | a path an `ls` showed whose name has no extension (`templates/`, `VERSION`) is known to exist but is not created | `from_world` creates only names with an extension, and nothing makes the rest directories | a harness bug: the path is known to exist |
+| `filesystem/nsinit_standin_no_file.py` | a package whose `__init__.py` is unknown has no `__file__`, and `importlib.resources` and `pkgutil.get_data` fail on it | the namespace stand-in logs missing names but not dunders | a harness bug |
+| `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |
+| `filesystem/pytest_init_probe.py` (needs pytest) | pytest imports a test in a package directory not named `tests/` as a top-level module when its `__init__.py` is unknown, and its relative import fails | pytest finds `__init__.py` with `Path.is_file`; the `nsinit` hook, fixed for nipype, sits in a meta-path finder that this import never reaches | a harness bug, a variant of a case the self-audit log lists as fixed |
+
+## Fixes, not yet made
+
+Each fix below costs coverage, and only a re-run of the audit can measure how much.
+
+* For every name a hidden class-level line binds (the static facts give the names), put a stand-in in
+  the class namespace that raises a gap on any use: attribute read, call, comparison, iteration,
+  hashing. This would make overrides, dunders, `hasattr` probes and consumed stand-ins loud.
+* A class that a decorator or a metaclass other than `type` builds from its namespace logs a gap when
+  it is created, if a hidden line binds a non-function name in it.
+* Wrap the `stat` family:
+  * a probe of a path the reconstruction lacks logs `nofile` (any tier);
+  * a probe of a path known to exist but not written logs at the main tier.
+* Give namespace stand-ins a `__file__` that logs when read. Log `__init__.py` probes of directories
+  whose `__init__.py` is unknown.

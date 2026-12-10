@@ -234,11 +234,34 @@ three assumptions; each is stated where it is enforced and measured where it is 
   witnessed code does not bind and do nothing else. Nothing may raise at import, so the fill cannot
   check this; lookups of the missing names are logged, and with static facts a hidden side effect or
   rebinding is logged where it would run.
-* **A2**: files and modules not known to exist do not exist. Imports of unknown modules, reads of
-  unknown files and directories with unknown entries are logged where the harness can see them.
+* **A2**: files and modules not known to exist do not exist. Imports of unknown modules and reads of
+  unknown files are logged at the any tier. Listings of directories with unknown entries are logged
+  at the main tier. Existence probes are not logged (see below).
 * **A3**: hidden lines do not change the static meaning of witnessed code. Measured on the real
   repositories (`scripts/static_departures.py`): it fails in 11.1% of trajectories; static facts make
   the loader enforce the real meaning.
+
+**Known holes.** After the audit, agents were asked to find runs that diverge from the real
+repository with nothing logged. Every repro they left was re-run on Python 3.9 and 3.13. They are in
+[`redteam/`](redteam/README.md), each a self-contained script, and fall into two classes.
+
+* **Class level.** A1's mechanism logs a lookup of a name that a hidden line binds. It misses every
+  use that does not go through such a lookup:
+  * a hidden method that overrides an inherited one resolves to the base class or to `object`
+    (`__init__`, `__eq__`, `__len__`, an abstract method's implementation);
+  * dataclass fields, Enum members, NamedTuple fields and `__slots__` are read by enumerating the
+    class, not by name;
+  * `hasattr` probes and a hidden class `__getattr__` are never logged.
+
+  A trajectory that shows a class's header line but hides a statement that binds a name in its body
+  occurs in 40% of the trajectories with a partly seen Python file.
+* **Files.** Existence probes on paths the reconstruction lacks are logged at no tier; only reads
+  are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Paths an
+  `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but are not created.
+
+The audited harness has these holes. The silent errors reported above are what they cost on the
+audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
+measure how much.
 
 ## Self-audit log
 
@@ -261,6 +284,11 @@ the commit messages give the details.
 | tracing why disclosure on demand stalled at 7% coverage from an empty start | gaps were logged in the patched copy the tests ran in but looked up in the reconstruction, so no gap was ever asked for; a module whose import-time code was all disclosed stayed partial, so a star import's lookup of `__all__` kept signalling | map hits back to the reconstruction; disclose a file's static facts with its code (`20e929c`) |
 | building the quickstart example | that mapping read base line numbers off the gap markers, which applying a patch renumbers: a run below an inserted line asked for the patched copy's line 15 instead of base line 13 | shift line numbers by the patch's hunks (`eec8040`) |
 | running the quickstart as its README writes it | `ghostrepo world -o` failed when the output directory did not exist | create it (`eec8040`) |
+| measuring what the static facts disclose | the facts were described as names and line numbers only | they hold no code text, but they are a median 51% of the size of the source they describe; the README now says so (`0c73e1a`) |
+| rehearsing the post-audit analysis on partial results | the analysis crashed on the footprint key of the facts ablation | fixed before the full results existed (`3c6cd32`) |
+| first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
+| silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and nothing was logged | after the audit, the audit script gives them the footprint's tree facts; the numbers above for these two regimes use the old construction |
+| red team after the audit (agents; every repro re-run on Python 3.9 and 3.13) | class-level hidden code changes behaviour without a missed lookup (overrides, dunders, dataclass and Enum fields, `hasattr`); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/`, prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
 
 ## Reproduce
 
@@ -287,6 +315,11 @@ python scripts/analyze_dyn.py OUT/ results.json
 python scripts/static_departures.py TASKS/ results/static_departures.json
 python scripts/facts_size.py TASKS/ results/facts_size.json
 python scripts/ask_run.py TASKS/ OUT/ ASK_OUT/        # disclosure on demand
+python scripts/analyze_ask.py ASK_OUT/ ask_results.json
+
+# red team: each repro prints the real run, the reconstruction's run and the signals it logged
+for f in redteam/*/*.py; do python "$f"; done
+python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_prevalence.json
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ OUT/ PKG/ 40  # then an agent fills each PKG/<task>/world
@@ -306,8 +339,12 @@ python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 
 * Python repositories and SWE-agent traces only; the parser is specific to SWE-agent's tools.
 * One task per repository in the dynamic audit; candidates come from the same agent family.
-* A1 and A2 are assumptions: hidden import-time side effects that do not bind names, and files nobody
-  mentioned, can still change a verdict without a signal.
+* A1 and A2 are assumptions, and they leak more than their wording suggests. Hidden import-time side
+  effects, hidden class-level code, files nobody mentioned and existence probes can change a verdict
+  without a signal ([Known holes](#soundness-contract), [`redteam/`](redteam/README.md)).
+* The self-audit log shows that every round of auditing so far has found something. The red team ran
+  out of budget before every surface had been attacked: introspection of hidden text, the import
+  system, control flow around gaps, patch application, and process boundaries were not reached.
 * The memorization test uses one model family as the filler, and string literals as the probe: it
   shows recall, it does not measure how much of a fill's *behaviour* depends on it.
 
