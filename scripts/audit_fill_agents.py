@@ -40,7 +40,7 @@ def main() -> None:
             calls = list(tool_calls(f))
             pkg = None
             for _, inp in calls:  # the package path from the agent's own first commands
-                m = re.search(r"(/tmp/[\w/.-]*/llmfill/pkg2?/[\w.-]+)", json.dumps(inp))
+                m = re.search(r"(/tmp/[\w/.-]*/llmfill/pkg\w*/[\w.-]+)", json.dumps(inp))
                 if m:
                     pkg = m.group(1)
                     break
