@@ -250,6 +250,9 @@ the commit messages give the details.
 | audit with static facts | facts cost coverage: datalad's `COPY_BUFSIZE`, whose last binding sits in an `except` clause that never runs, was deleted on every import; a comment-only run after a gap closed a `try` and broke django-countries' `except ImportError`; traps at function-body level fired in nearly every run | facts signal hidden code in the branch where it runs; comment-only runs join the gap; an indentation profile bounds fills (`5831ed6`) |
 | grading the LLM fills | fills were graded in a different dependency set than the audit; recall of the original code was unmeasured | grade in the audit's environment and check it reproduces the real verdicts; memorization test with a null (`3ebe475`) |
 | writing this README | 7 instances had trajectories in two parquet shards and were analysed as two partial instances each | merge trajectories per instance across shards; summary counts change, rates move by under 0.5% |
+| tracing why disclosure on demand stalled at 7% coverage from an empty start | gaps were logged in the patched copy the tests ran in but looked up in the reconstruction, so no gap was ever asked for; a module whose import-time code was all disclosed stayed partial, so a star import's lookup of `__all__` kept signalling | map hits back to the reconstruction; disclose a file's static facts with its code (`20e929c`) |
+| building the quickstart example | that mapping read base line numbers off the gap markers, which applying a patch renumbers: a run below an inserted line asked for the patched copy's line 15 instead of base line 13 | shift line numbers by the patch's hunks (`eec8040`) |
+| running the quickstart as its README writes it | `ghostrepo world -o` failed when the output directory did not exist | create it (`eec8040`) |
 
 ## Reproduce
 
