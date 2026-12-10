@@ -124,6 +124,14 @@ def grade(task: dict, reg: dict) -> dict:
     """Per-task counts for one regime."""
     req = task["REQ_F2P"] + task["REQ_P2P"]
     f2p = set(task["REQ_F2P"])
+    # in the control every file is present, so every directory is complete: a listing there is no
+    # gap. The audit did not mark them complete; the log only notes listings and changes no run,
+    # so leaving its "dirgap" notes out is what marking them would have given
+    not_gaps = {"dirgap"} if reg.get("_complete") else set()
+
+    def signal(hits: dict, tier) -> bool:
+        return any((hits or {}).get(k) for k in tier if k not in not_gaps)
+
     disc = set(task["discriminative"])
     runs = reg["runs"]
     gold = runs["gold"]["status"]
@@ -148,7 +156,7 @@ def grade(task: dict, reg: dict) -> dict:
     real_status = {"gold": task["real_gold"]["status"], "base": task["real_base"]["status"]}
     real_status.update({h: x["status"] for h, x in task.get("real_runs", {}).items()})
     for lab in ("gold", "base"):
-        sig = any((runs[lab].get("hits") or {}).get(k) for k in SIGNAL_MAIN)
+        sig = signal(runs[lab].get("hits"), SIGNAL_MAIN)
         if bool(runs[lab]["verdict"]) != all(real_status[lab].get(t) == "PASSED" for t in req):
             c[f"{lab}_wrong"] += 1
             c[f"{lab}_wrong_silent"] += int(not sig)
@@ -159,7 +167,7 @@ def grade(task: dict, reg: dict) -> dict:
         rs = real_status.get(h)
         if rs is None:
             continue
-        sig = any((x.get("hits") or {}).get(k) for k in SIGNAL_MAIN)
+        sig = signal(x.get("hits"), SIGNAL_MAIN)
         for t in req:
             flip = (x["status"].get(t) == "PASSED") != (rs.get(t) == "PASSED")
             c["tests_compared"] += 1
@@ -202,9 +210,9 @@ def grade(task: dict, reg: dict) -> dict:
         # tiers defined in ghostrepo.runner: core (gap, stub); main, the grader's signal (+ names
         # a partial module lacks, names defined nowhere that a failing run looked up, reads of
         # data known only in part); any (+ failed imports under known packages, missing files)
-        sig_core = any(hits.get(k) for k in SIGNAL_CORE)
-        sig = any(hits.get(k) for k in SIGNAL_MAIN)
-        sig_any = any(hits.get(k) for k in SIGNAL_ANY)
+        sig_core = signal(hits, SIGNAL_CORE)
+        sig = signal(hits, SIGNAL_MAIN)
+        sig_any = signal(hits, SIGNAL_ANY)
         if not v_strict:
             kind = "FR" if real else "TR"
             c[f"rej_sigany_{kind}"] += int(sig_any)
@@ -290,6 +298,8 @@ def main() -> None:
                 reg = dict(reg, _source=name.split("_")[1])
             elif name == "llm_fill_f0":
                 reg = dict(reg, _source="f0")
+            elif name == "control_full":
+                reg = dict(reg, _complete=True)
             per.append((t, reg, grade(t, reg)))
         if not per:
             continue

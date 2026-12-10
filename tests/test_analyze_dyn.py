@@ -69,3 +69,18 @@ def test_a_run_whose_only_record_is_a_missing_module_gets_a_main_tier_verdict_an
     c = grade(task, reg)
     assert (c["abst_P"], c["abst_FN"], c["abst_skip_N"]) == (1, 1, 1)  # a silent false reject (main tier)
     assert (c["absany_P"], c["absany_skip_P"], c["absany_skip_N"]) == (0, 1, 1)  # the any tier abstains
+
+
+def test_a_listing_in_the_complete_control_is_no_gap():
+    from analyze_dyn import grade
+
+    req = ["t::a"]
+    task = {"REQ_F2P": req, "REQ_P2P": [], "discriminative": req,
+            "real_gold": {"status": {"t::a": "PASSED"}}, "real_base": {"status": {"t::a": "FAILED"}},
+            "candidates": [{"hash": "c", "real": True}], "real_runs": {"c": {"status": {"t::a": "PASSED"}}}}
+    runs = {"gold": {"status": {"t::a": "PASSED"}, "verdict": True, "hits": {}},
+            "base": {"status": {"t::a": "FAILED"}, "verdict": False, "hits": {}},
+            "c": {"status": {"t::a": "PASSED"}, "verdict": True, "hits": {"dirgap": 1}}}
+    assert grade(task, {"runs": runs})["abst_skip_P"] == 1  # elsewhere a listing is a gap
+    c = grade(task, {"runs": runs, "_complete": True})
+    assert (c["abst_P"], c["abst_TP"], c["abst_skip_P"]) == (1, 1, 0)
