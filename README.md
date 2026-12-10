@@ -3,8 +3,8 @@
 [SF Data](https://sfdata.com) turns *production traces of agents pushed past their limits* into
 reproducible training environments. When a trace comes from a customer, the repository behind it is
 private: the trace is all there is, and a coding agent's trace shows about **1% of the repository**.
-This project measures, against ground truth, what an environment built from that 1% is worth as a
-grader, and builds one that does not lie about what it does not know. It is an independent study on
+This project measures, against ground truth, what an environment built from what a trace shows is
+worth as a grader, and builds one that does not lie about what it does not know. It is an independent study on
 public data (SWE-agent trajectories on open-source repositories, whose real code stands in for the
 private repository), not affiliated with SF Data.
 
@@ -13,80 +13,101 @@ Two ways to turn a trace into an environment:
 * **complete it**: have a language model write everything the trace did not show (the approach of
   Terminal-Universe and Trace2Eval; SWE-World goes further and has a model stand in for execution
   itself; see [Related work](#related-work));
-* **ghost it** (this repository): keep exactly the lines the trace witnessed, at their line numbers,
-  and make every unwitnessed line *loud*: running it raises or logs. A grader then gives a verdict
-  only on runs that touched nothing unknown, and abstains on the rest.
+* **ghost it** (this repository): keep the lines the trace witnessed, at their line numbers, and make
+  the rest *loud*: inside a function an unwitnessed line raises when it runs, and at module and class
+  level a lookup of a name that hidden code would bind is logged. A grader then gives a verdict only
+  on runs that logged nothing of this kind, and abstains on the rest.
 
-Ghost repos are checked against the real repositories by grading real agent patches (passing and
-failing) in the real checkout and in each reconstruction. LLM completions are checked for recall of
+Both are checked against the real repositories: real agent patches (passing and failing) are graded
+in the real checkout and in each reconstruction, and LLM completions are also checked for recall of
 the original code.
 
 ## Findings
 
 1. **A trace is a keyhole.** Over 43,920 SWE-agent trajectories on 1,372 tasks (714 repositories), the
    median trajectory sees **1.0% of the repository's bytes** and 1.2% of its files. Every hunk of the
-   real fix is visible in 53% of resolved trajectories and 34% of failed ones; pooling every trajectory
-   of a task raises the bytes seen to 12% on average
-   ([by outcome](results/figures/observability_gap.png), [stitching](results/figures/stitching.png)).
+   real fix is visible in 53% of resolved trajectories and 34% of failed ones (the sample holds every
+   task with both outcomes; within a task, resolved trajectories see every hunk 14 points more often).
+   Pooling every trajectory of a task raises the bytes seen from a mean of 3.7% to 12% (median 1.0%
+   to 5.9%) ([by outcome](results/figures/observability_gap.png), [stitching](results/figures/stitching.png)).
 2. **What a trace shows is exact.** Replaying file views, search hits and the agent's own edits back to
-   base-commit line numbers, 10,611,764 witnessed lines contain 421 that differ from the real line
-   (99.996%).
-3. **LLM completion of public repositories is partly recitation.** On 35 repositories where an agent
+   base-commit line numbers, 421 of 10,612,185 witnessed lines differ from the real line (99.996%
+   exact).
+3. **LLM completion grades public repositories well, and is partly recitation.** On 35 repositories where an agent
    filled in everything a failed trace did not show, **30.2%** of 15,967 phrases from messages and
    docstrings that appear nowhere the agent could read them were written verbatim; the same phrases
-   occur in the fills of *other* repositories 0.14% of the time. Per repository the median is 24% and
-   the maximum 89% (PEtab: whole modules written in single calls, docstrings verbatim). The recall
+   occur in the fills of *other* repositories 0.14% of the time. Among the 26 repositories with at least 20
+   such phrases, the median is 24% and the maximum 89% (PEtab: whole modules written in single calls, docstrings verbatim). The recall
    holds for long phrases (27% of phrases of ten words or more). None of it plants the fix: no fill
    wrote a long line the fix adds in code the trace never showed (0 of 29), while 13 of 24 long lines
-   the fix removes came back verbatim. Validating LLM-completed environments
+   the fix removes came back verbatim. As graders, the completed environments of 30 audit tasks
+   gave the real verdict for 93% of 360 candidate patches, with no false accepts, where
+   the ghost of the same trace answers 7%; and they erred less where the model recalled more
+   (Spearman ρ = −0.45, p = 0.03). Validating LLM-completed environments
    on public repositories therefore measures, in part, the model's memory of those repositories, which
-   a customer's private repository does not offer. ([details](#llm-completion-and-the-memorization-test))
+   a customer's private repository does not offer. ([details](#6-llm-completion-and-the-memorization-test))
 4. **A ghost repo grades what its owner disclosed, and abstains on the rest.** On 102 tasks, disclosing
-   the verifier footprint (what the tests execute, whole functions at a time: a median 43% of
-   the Python source) lets the abstaining grader answer 82% of candidate patches, with 8
-   silent errors in 1,009 verdicts. One failed trace leaves it answering 7%. Over every
-   regime it made 118 silent errors in 9,684 verdicts. Every one was a false reject. They come
-   from 8 tasks, and the cause is identified in all but one. A pipeline that instead validates its
+   the verifier footprint (what the tests execute on the base and the gold-patched repository, whole
+   functions at a time: a median 43% of the Python source) with its static facts lets the
+   abstaining grader answer 82% of candidate patches, with 8 silent errors in
+   1,009 verdicts; without the facts it answers 58%. One failed trace leaves it answering
+   7%. Over the 16 reconstruction regimes it made 118 silent errors in 8,460
+   verdicts. Every one was a false reject. They come from 8 tasks, and the cause is
+   identified in all but one. A pipeline that instead validates its
    environments on the gold patch keeps 12 of the 102 one-trace environments, and in those
    accepts 6% of wrong patches. ([details](#reward-fidelity))
-5. **Hidden code changes the meaning of visible code without running.** In 11.1% of trajectories
-   (472 of 4,245 with a partially seen Python file), a hidden line changes a static property of the
-   visible code: a hidden `yield` makes a function a generator, a hidden `@property` line changes what
-   an attribute is, a hidden rebinding changes a module's final value. No gap runs, so nothing would be
-   logged. *Static facts* close this hole without showing code: the names each line binds, every
-   scope's extent, each line's indentation. They are still a disclosure, at a median 51% of the size
-   of the source they describe ([details](#3-static-facts-what-hidden-lines-change-without-running)).
+5. **Hidden code changes the meaning of visible code without running.** In 7.5% of the trajectories
+   of the 120 audit tasks (317 of 4,245 with a partially seen Python file), a hidden line changes a
+   static property of the visible code: a hidden `yield` makes a function a generator, a hidden
+   `@property` line changes what an attribute is, a hidden rebinding changes a module's final value.
+   In another 155 (3.7%), a hidden module- or class-level statement has a side effect the
+   reconstruction skips. No gap runs, so nothing would be logged. *Static facts* (the names each line
+   binds, every scope's extent, each line's indentation) make the loader enforce these properties
+   without showing code. They do not cover hidden class-level definitions that change visible code
+   without a missed lookup, such as an overriding `__init__` ([Known holes](#soundness-contract)), and
+   they are still a disclosure, at a median 51% of the size of the source they describe
+   ([details](#3-static-facts-what-hidden-lines-change-without-running)).
 
 ## What this gives a trace-to-environment pipeline
 
-* **A grader that knows when it does not know.** Every unwitnessed line is executable and loud, so a
-  run either stays on witnessed code or names the exact file and line it needed. A run that logged
-  nothing gets the real repository's verdict under three stated assumptions. The assumptions leak
-  ([Known holes](#soundness-contract)), and the audit counts what the leaks cost: 118 silent errors
-  in 9,684 verdicts, all false rejects.
-* **Disclosure on demand.** An abstention names what it needs: a function, a module skeleton, a data
-  file. `ghostrepo/ask.py` answers it with exactly that code from the real repository, so an owner
-  discloses only what a verdict requires, and every disclosure is a set of line numbers you can audit.
-* **The verifier footprint.** The smallest disclosure that makes the tests run as on the real
-  repository: the lines the tests execute, made syntactically whole (`ghostrepo/footprint.py`).
+* **A grader that knows when it does not know.** Inside a function every unwitnessed line raises
+  when it runs; at module and class level, lookups of names the reconstruction lacks, imports of stub
+  modules and reads of partly known data are logged. A run that leaves witnessed code therefore
+  usually says what it needed: a file and line, a module or a name. A run that logged none of these
+  gets the real repository's verdict under three stated assumptions. The assumptions leak, and the
+  builder has a known bug ([Known holes](#soundness-contract)); the audit counts what they cost:
+  118 silent errors in 8,460 verdicts, all false rejects.
+* **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
+  real repository at a fixed grain: the function around a gap; for code that runs at import, the
+  module's skeleton and those of the modules it imports; a data file whole; and the static facts of
+  each file it discloses. Every disclosed line is listed by number, so what was disclosed and why can
+  be audited. The [quickstart](examples/quickstart) shows it end to end; its coverage on the audit's
+  tasks is not reported here.
+* **The verifier footprint.** The lines the tests execute on the base and the gold-patched
+  repository, made syntactically whole, at line or function grain (`ghostrepo/footprint.py`). It is a
+  disclosure rule, not a guarantee: at line grain the gold patch passes in 58 of 102
+  reconstructions built from its own footprint, and whole functions with static facts bring that to
+  97 of 102.
 * **A memorization test** for any LLM-completed environment: phrases a completion could only know by
   recall (`scripts/llmfill_grade.py`, `scripts/llmfill_memo_summary.py`), and a check that the
   completion did not write the fix into the environment (`scripts/llmfill_fixrecall.py`).
 
 [`examples/quickstart`](examples/quickstart) runs the command-line tool on a ten-message trace: a
 correct fix passes, a wrong one fails, and a run that reaches code the trace never showed abstains
-with `"needs": ["calc/stats.py:13"]`; the owner's `disclose` answers with that function, and the
-rebuilt reconstruction gives every test the real repository's verdict.
+with `"needs": ["calc/stats.py:13"]`; the owner's `disclose` answers with that function and the file's
+static facts, and the rebuilt reconstruction gives every test the real repository's verdict.
 
 ## Data
 
 * Trajectories: `nebius/SWE-agent-trajectories` (SWE-agent runs with outcomes), on SWE-bench-extra tasks
   (gold patch, test patch, `FAIL_TO_PASS`, `PASS_TO_PASS`). Static study: 1,382 instances selected
-  (782 with both resolved and unresolved trajectories, plus 600 sampled from the rest), every repository
-  fetched at its base commit; 1,372 of them, from 714 repositories, have parsed trajectories (43,920).
-* Reward-fidelity audit: one task per repository, 120 tasks, chosen for several distinct passing and
-  failing patches, installable dependencies and fast tests (`scripts/dyn_extract.py`); 102 of them
-  were graded (see [Reward fidelity](#reward-fidelity)).
+  (782 with both resolved and unresolved trajectories, plus 600 sampled from the rest); 1,372 of them,
+  from 714 repositories, were fetched at their base commits (10 fetches failed), and all 43,920 of
+  their trajectories were parsed.
+* Reward-fidelity audit: one task per repository, 120 tasks (`results/audit_tasks.json`, chosen by
+  `scripts/dyn_eligible.py` and `scripts/dyn_extract.py`) with at least six distinct passing and six
+  distinct failing patches, a creation date of 2019 or later (older dependency stacks rarely install)
+  and at most 400 `PASS_TO_PASS` tests; 102 of them were graded (see [Reward fidelity](#reward-fidelity)).
 
 ## Method
 
@@ -95,9 +116,12 @@ rebuilt reconstruction gives every test the real repository's verdict.
 `ghostrepo/sweagent.py` replays what an agent *saw*: file views, `grep`/`find` hits, diffs and
 tracebacks. For every file it keeps a map from the line numbers the agent saw to base-commit line
 numbers, updated on each of the agent's own edits, so a view taken after an edit still yields
-base-state facts for the lines the agent did not change. Anything it cannot track exactly (a shell
-command that may write the file, an edit whose result disagrees with the arithmetic) *desyncs* the
-file: later views of it are ignored, not guessed. The result is a **witnessed world**:
+base-state facts for the lines the agent did not change. Writes it recognises but cannot track
+exactly (an edit whose result disagrees with the arithmetic, `sed -i`, output redirections, `rm`/`mv`/`cp`
+and the like, formatters, `git apply`) *desync* the files they may touch: later views of them are
+ignored, not guessed. Other writes (a Python script that edits a file) and files first seen after a
+formatter ran are taken as shown; `scripts/fidelity.py` measures what that costs. The result is a
+**witnessed world**:
 `{path: {line_no: text}}`, file lengths where a view showed them, and files known to exist
 (`scripts/fidelity.py` checks it against the real base commits).
 
@@ -116,16 +140,21 @@ file: later views of it are ignored, not guessed. The result is a **witnessed wo
   logs every exit (the gap may hold its handlers);
 * inside a list, call or string, the gap becomes a stand-in element that keeps the statement parseable
   and raises when evaluated in a function, or logs a *data gap* when evaluated at import;
-* a file known to exist but never shown is a stub that raises on import; a package directory whose
-  `__init__.py` was never seen is a namespace package whose missing names are logged;
+* a Python module known to exist but never shown is a stub that raises on import (a known
+  `__init__.py` is written empty and logs lookups of names it lacks; a known data file is empty and
+  reading it is logged; a known path without an extension is not created, see
+  [Known holes](#soundness-contract)); a package directory whose `__init__.py` was never seen is a
+  namespace package whose missing names are logged;
 * a module with unknown top-level code (*partial module*) logs every lookup of a name it lacks; reads
-  of data files known only in part are logged; so are child Python processes, and directories with an
-  unknown `__init__.py` put on `sys.path`.
+  of data files known only in part are logged; so are child Pythons that run without the hooks, and
+  directories with an unknown `__init__.py` put on `sys.path`. Other programs a test starts are
+  logged too, at a lower tier (below).
 
 `__GhostGap__` derives from `BaseException`, so `except Exception:` and `pytest.raises(Exception)`
-cannot swallow it, and every event is written to a hit log through file descriptors bound at
-startup, so a test that mocks `open()` cannot swallow the record either. A run therefore passes,
-fails without touching anything unknown, or touched something unknown and says so.
+cannot swallow it, and every event is written to a hit log with `os.open`/`os.write`/`os.close`
+captured at startup, so a test that mocks `open()` cannot swallow the record either. A run therefore
+passes, fails, or logs the unknown code or data it reached, except through the holes listed under
+[Known holes](#soundness-contract) (in the audit, 70 of the 118 silent errors left the hit log empty).
 
 ### 3. Static facts: what hidden lines change without running
 
@@ -134,7 +163,8 @@ a generator, which names are local, `global`/`nonlocal` declarations, decorators
 ends up with its last executed binding of each name. Hidden lines can change all of these while the
 run stays on witnessed lines. `ghostrepo/scope.py` computes **static facts** from the real file
 (names, line numbers and compound-statement structure; never code) and the ghost loader enforces them:
-a function with a hidden `yield` is a generator, a hidden decorator raises when the definition runs,
+a function with a hidden `yield` is a generator, a definition with a hidden decorator becomes a
+stand-in that raises (and logs a gap) wherever it is used,
 a name whose binding is hidden is treated as stale, and a hidden binding or side effect inside a
 witnessed branch logs when that branch runs. With facts, a lookup miss in a partial module is logged
 only for names a hidden line binds, so a `NameError` that real code also raises is not a signal.
@@ -147,8 +177,9 @@ disclose them, but they reveal the code's shape.
 
 ### 4. Regimes
 
-The verifier (test files, `conftest.py`, pytest configuration) is given whole in every regime; the
-regimes differ in how much of the rest they contain.
+The verifier (test files, `conftest.py`, pytest configuration), the repository's binary files and
+the files its install generates (egg-info, `_version.py`) are given whole in every regime and are not
+counted as disclosed; the regimes differ in how much of the repository's text files they contain.
 
 | regime | what the reconstruction contains |
 |---|---|
@@ -157,33 +188,53 @@ regimes differ in how much of the rest they contain.
 | `trace_s0` | lines witnessed by one successful trace |
 | `trace_f0_files` | every file `trace_f0` looked at, whole |
 | `stitch_all`, `stitch_files` | all traces of the task stitched; or every file any of them looked at |
-| `fp_base`, `fp_gold`, `fp_both` | the verifier footprint on the base (and/or gold-patched) repository |
+| `fp_base`, `fp_gold`, `fp_both` | the verifier footprint on the base (and/or gold-patched) repository, with static facts for the files it holds in part |
 | `fp_base+trace_f0` | the base footprint plus one trace |
 | `fp_base_funcs`, `fp_both_funcs` | footprint at function grain (every executed function whole) |
 | `fp_both_funcs_nofacts` | the same without static facts (ablation) |
 | `fp_base_files`, `fp_gold_files` | footprint at file grain |
 | `control_full` | the whole repository (checks the harness itself) |
-| `llm_fill_f0` | `trace_f0` with every gap filled in by an LLM agent |
+| `llm_fill_f0` | `trace_f0` with every gap filled in by an LLM agent (built and graded by `scripts/llmfill_grade.py`, on the LLM-completion tasks) |
+
+Every footprint regime except `fp_both_funcs_nofacts` carries static facts. In `fp_both_funcs` they
+come to a median 26 KB of JSON per task, 28% of the size of the repository's Python source, on top of
+the source it discloses; the "Python source disclosed" column under [Reward fidelity](#reward-fidelity)
+does not count them.
 
 ### 5. Reward-fidelity audit
 
 For each task, `scripts/dyn_run.py`:
 
-1. checks out the base commit and installs dependencies into one virtualenv (resolved as of the task's
-   date when current releases break it); the project's editable-install hooks are scrubbed so every run
+1. checks out the base commit and installs dependencies into one virtualenv, resolved as of
+   2024-09-01 (the date of the trajectory logs), or as of the task's creation date when that install
+   fails or does not reproduce the task; the project's editable-install hooks are scrubbed so every run
    imports repository code only from the tree it runs in;
-2. validates the real environment: the gold patch passes the `FAIL_TO_PASS` tests and the base fails;
-3. grades up to 6 distinct passing and 6 distinct failing agent patches in the real checkout: the
-   ground truth;
-4. builds every regime and grades base, gold and every candidate in it with the same interpreter. A run
-   that touches the real checkout is logged as a leak and stops the audit.
+2. validates the real environment: at least one `FAIL_TO_PASS` test passes with the gold patch and
+   fails on the base (in every graded task all of them do), and the tests the gold patch passes become
+   the required tests;
+3. grades up to 6 distinct agent patches that the trajectory dataset records as resolving the task and
+   up to 6 it records as failing, in the real checkout: the ground truth;
+4. builds every regime above except `llm_fill_f0` and grades base, gold and every candidate in it with
+   the same interpreter. A run that touches the real checkout is logged as a leak, and the analysis
+   counts such runs (none in this audit).
 
-Graders: **strict** (pass iff every test the gold patch passes in the real repository passes),
-**validated** (what a pipeline without ground truth would do: keep the tests the gold patch passes *in
-the reconstruction*, discard the environment if no kept fail-to-pass test fails on the base), and
-**abstaining** (strict, but a run that logged a signal gives no verdict). A **silent error** is a
-verdict that differs from the real repository's on a run that logged no signal. Confidence intervals
-are task-clustered bootstrap intervals, and exact (Clopper-Pearson) when no event occurs.
+Graders: **strict** (pass iff every required test passes), **validated** (close to what a pipeline
+without ground truth would do: of the required tests, keep those the gold patch also passes *in the
+reconstruction*, and discard the environment if no kept fail-to-pass test fails on the base; starting
+from the task's full test lists instead would differ only for 22 `PASS_TO_PASS` tests in 4 tasks), and
+**abstaining** (strict, but a run that logged a *main-tier* signal gives no verdict).
+
+The hit log has tiers. The main tier holds events that point to code or data the reconstruction
+lacks (the whole-repository control logs none): a gap or stub was run, a partial module lacked a name, a name defined nowhere was looked up, data known only in part
+was read, a directory not known to be complete was listed, a `try` whose handlers are hidden was left,
+a directory with an unknown `__init__.py` was put on `sys.path`, or a child Python ran without the
+hooks. The *any* tier adds failed imports of unknown modules, reads of missing files and other
+programs a test starts. Real repositories produce these too (optional dependencies, probes for
+files), so they do not withhold a verdict: abstaining on them as well would answer 50% of candidates
+instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control. A **silent error** is a
+verdict that differs from the real repository's on a run that logged no main-tier signal.
+Confidence intervals are task-clustered bootstrap intervals; when no task has an event, or every unit
+is one, they are exact (Clopper-Pearson) intervals with each task as one trial.
 
 ### 6. LLM completion and the memorization test
 
@@ -232,11 +283,29 @@ the 34 hidden lines the fix *removes* (13 of 24 long ones), for example pydantic
 `make_namedtuple_validator(type_)` without the argument the fix adds: they rebuilt the bug, as asked.
 Whatever these fills recalled or inferred matched the code before the fix; none planted it.
 
+**As graders.** `scripts/llmfill_grade.py` grades base, gold and the audit's candidates in each
+completed environment with the audit's dependencies, and `scripts/llmfill_fidelity.py` compares the
+verdicts with the real repository's and with the ghost of the same trace (`trace_f0`;
+[`results/llmfill_fidelity.json`](results/llmfill_fidelity.json)). On the
+30 LLM-completion tasks the audit graded (360 candidate verdicts), the strict grader in
+the completed environment is wrong on 7% of candidates (24 false rejects,
+0 false accepts), and 6.2% of individual test outcomes differ from the real
+repository's. A pipeline that validates on the gold patch keeps 23 of the 30
+environments (in the others no fail-to-pass test passes with the gold patch and fails on the base)
+and is wrong on 1.4% of the candidates in them (4 false rejects, 0 false
+accepts). A completion logs nothing, so every one of these errors is silent. The ghost of the same
+trace answers 7% of these candidates, with 6 silent errors in
+24 verdicts. Over the 23 repositories with at least 20 unforced phrases, the share
+of candidates a completion grades wrongly falls as its recall rises (Spearman ρ = −0.45,
+permutation p = 0.03): 5% above the median recall, 11% at or below it. In
+2 tasks the grading environment did not reproduce the audit's real verdicts on a few tests
+(tldextract, vector). On public repositories completion is the better grader of one trace; how much of
+that survives on a repository the model has never read is what this correlation puts in doubt.
+
 ## Reward fidelity
 
 102 of the 120 audit tasks were graded. Seven could not be installed. In ten, our environment did not
-reproduce the task: the gold patch did not pass its `FAIL_TO_PASS` tests, or the base commit did not
-fail them. The graded tasks hold 1,224 candidate patches, 614 of which pass in the real repository. For
+reproduce the task: no `FAIL_TO_PASS` test both passed with the gold patch and failed on the base. The graded tasks hold 1,224 candidate patches, 614 of which pass in the real repository. For
 99.7% of them, the real checkout's verdict matches the outcome the trajectory dataset records. The
 audit was interrupted once by a container restart and resumed from its saved per-task results with
 unchanged code. One task (EXtra-data), on which the builder crashed, was re-run alone after the fix
@@ -291,8 +360,10 @@ and every silent error, by task and regime, in
 * **Static facts buy coverage.** Without them (`fp_both_funcs_nofacts`) the same disclosure answers
   58% instead of 82%: without facts every lookup miss in a partial module is a signal,
   including misses that real code raises too.
-* **Silent errors.** Across all regimes the abstaining grader made 118 silent errors in
-  9,684 verdicts. Every one is a false reject; no regime accepted a wrong patch silently. They come
+* **Silent errors.** Across the 16 reconstruction regimes the abstaining grader made
+  118 silent errors in 8,460 verdicts (each candidate counted once per regime; the control
+  adds 1,224 verdicts and 0 errors). Every one is a false reject; no regime accepted a
+  wrong patch silently. 48 of them come from runs that logged an any-tier event. They come
   from 8 tasks:
   * submitit, in every one-trace regime (30 runs): with `submitit/auto/__init__.py` unknown, pytest
     imports the test module as a top-level module and its relative import fails at collection.
@@ -331,7 +402,7 @@ and every silent error, by task and regime, in
 
 ## Soundness contract
 
-A verdict from the abstaining grader equals the real repository's when the run logged no signal, under
+A verdict from the abstaining grader equals the real repository's when the run logged no main-tier signal, under
 three assumptions; each is stated where it is enforced and measured where it is not:
 
 * **A1** (module and class level): unwitnessed lines there hold whole statements that bind names the
@@ -342,8 +413,9 @@ three assumptions; each is stated where it is enforced and measured where it is 
   unknown files are logged at the any tier. Listings of directories with unknown entries are logged
   at the main tier. Existence probes are not logged (see below).
 * **A3**: hidden lines do not change the static meaning of witnessed code. Measured on the real
-  repositories (`scripts/static_departures.py`): it fails in 11.1% of trajectories; static facts make
-  the loader enforce the real meaning.
+  repositories (`scripts/static_departures.py`): it fails in 7.5% of the audit tasks' trajectories with a partly seen Python
+  file (11.1% counting hidden side effects at module and class level, which A1 covers); static facts
+  make the loader enforce the real meaning.
 
 **Known holes.** After the audit, agents were asked to find runs that diverge from the real
 repository with nothing logged. Every repro they left was re-run on Python 3.9 and 3.13. They are in
@@ -388,13 +460,13 @@ the commit messages give the details.
 | how it was found | what was wrong | fix |
 |---|---|---|
 | smoke run of the audit | a gap inside a list became blank lines: nba_api's teams table came out empty and a test failed with no signal (a silent false reject) | gaps in literals, calls and strings become stand-ins that raise or log (`bfd6c81`, `9b2fded`) |
-| self-audit of the harness | the project's editable install was never removed, so a reconstruction lacking a module could import it from the real checkout | scrub the install's import hooks; any touch of the real tree is a leak that stops the audit (`ec150f2`) |
+| self-audit of the harness | the project's editable install was never removed, so a reconstruction lacking a module could import it from the real checkout | scrub the install's import hooks; any touch of the real tree is logged as a leak (`ec150f2`); none occurred in the audit |
 | self-audit of the harness | a patch inserted above an unwitnessed `if` paired the header's `else` with the patch's own `if` | a gap followed by a shallower clause holds a header that raises (`ec150f2`) |
 | first end-to-end test of disclosure on demand | a gap after a nested block could be skipped (an `if` not taken, an empty loop), so the function fell off its end and returned `None` silently | leave the blocks with a raise at the shallowest level of the function (`df2aab0`) |
 | first full audit | 30 silent false rejects in nipype: with its `__init__.py` unknown, pytest treated the package as a plain directory and every candidate failed on a relative import | log such a directory on `sys.path` as a signal (`4742d79`) |
 | adversarial review by agents | fills that paired an `else` with the wrong `if`, skipped a one-line dedent, swallowed handlers with `finally: pass`, hid code in a docstring gap | rewrite the filler: inside a function every path out of the code before a gap and into the code after it passes a raise (`9abd431`) |
-| adversarial review by agents | tests that mock `open()` swallowed hit-log records; child Pythons without the hooks ran unlogged; patch lines with unknown context were placed as statements | log through file descriptors bound at startup; log child processes; unknown-context patch lines join the gap (`33677e3`) |
-| static measurement on the real repositories | hidden `yield`s, decorators and rebindings change visible code without running (11.1% of trajectories) | static facts and a loader that enforces them (`7bcbcf0`) |
+| adversarial review by agents | tests that mock `open()` swallowed hit-log records; child Pythons without the hooks ran unlogged; patch lines with unknown context were placed as statements | log with `os.open`/`os.write`/`os.close` captured at startup; log child Pythons that lack the hooks; unknown-context patch lines join the gap (`33677e3`) |
+| static measurement on the real repositories | hidden `yield`s, decorators and rebindings change visible code without running (7.5% of trajectories) | static facts and a loader that enforces them (`7bcbcf0`) |
 | audit with static facts | facts cost coverage: datalad's `COPY_BUFSIZE`, whose last binding sits in an `except` clause that never runs, was deleted on every import; a comment-only run after a gap closed a `try` and broke django-countries' `except ImportError`; traps at function-body level fired in nearly every run | facts signal hidden code in the branch where it runs; comment-only runs join the gap; an indentation profile bounds fills (`5831ed6`) |
 | grading the LLM fills | fills were graded in a different dependency set than the audit; recall of the original code was unmeasured | grade in the audit's environment and check it reproduces the real verdicts; memorization test with a null (`3ebe475`) |
 | writing this README | 7 instances had trajectories in two parquet shards and were analysed as two partial instances each | merge trajectories per instance across shards; summary counts change, rates move by under 0.5% |
@@ -412,7 +484,9 @@ the commit messages give the details.
 ## Reproduce
 
 Paths to the data and repositories are set with `GHOST_DATA` (the trajectory parquet files and
-`swe_bench_extra.parquet`) and `GHOST_REPOS` (bare clones); see `scripts/common.py`.
+`swe_bench_extra.parquet`; default `data/nebius`) and `GHOST_REPOS` (bare clones; default
+`data/repos`); see `scripts/common.py`. The audit's working directories (`GHOST_WORK`,
+`GHOST_ASK_WORK`) default to the system's temporary directory.
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment
@@ -466,8 +540,12 @@ python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 * The self-audit log shows that every round of auditing so far has found something. The red team ran
   out of budget before every surface had been attacked: introspection of hidden text, the import
   system, control flow around gaps, patch application, and process boundaries were not reached.
-* The memorization test uses one model family as the filler, and string literals as the probe: it
-  shows recall, it does not measure how much of a fill's *behaviour* depends on it.
+* The LLM fills come from one model family, and the memorization test uses string literals as the
+  probe. The link between recall and grading errors is a correlation across 23 repositories: it
+  does not show that recall causes the accuracy (repositories a model knows well may also be easier
+  to complete).
+* Disclosure on demand (`ghostrepo/ask.py`) is shown end to end on the quickstart; its coverage and
+  cost on the audit's tasks are not reported here.
 
 ## Related work
 

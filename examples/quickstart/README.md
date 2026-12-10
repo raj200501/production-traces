@@ -61,8 +61,8 @@ python -m ghostrepo disclose repo /tmp/qs/world.json --needs /tmp/qs/grade.json 
 ```
 
 prints `"disclosed": {"calc/stats.py": "11,13-21"}`: the body of `median` and one blank separator
-line, nothing else. The file's static facts (names and line numbers, no code) go with it. Rebuild and
-grade every test again:
+line, nothing else. The file's static facts go with it: no code text, but the names each line binds,
+every scope's extent and each line's indentation. Rebuild and grade every test again:
 
 ```bash
 python -m ghostrepo build /tmp/qs/world2.json /tmp/qs/ghost2 --verifier-from repo

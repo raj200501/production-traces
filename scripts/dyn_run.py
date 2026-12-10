@@ -25,6 +25,7 @@ import pickle
 import random
 import re
 import shutil
+import tempfile
 import sys
 import time
 import traceback
@@ -39,7 +40,7 @@ from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
 from ghostrepo.scope import scope_facts
 
-WORK = os.environ.get("GHOST_WORK", "/tmp/claude-0/s/682167816027/scratchpad/dyn/work")
+WORK = os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn"))
 TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
 HARNESS = {"pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py"}
 MAX_PASS = 6

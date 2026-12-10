@@ -10,8 +10,8 @@ import duckdb
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-DATA = os.environ.get("GHOST_DATA", "/tmp/claude-0/s/682167816027/scratchpad/data/nebius")
-REPOS = os.environ.get("GHOST_REPOS", "/tmp/claude-0/s/682167816027/scratchpad/repos")
+DATA = os.environ.get("GHOST_DATA", os.path.join(ROOT, "data", "nebius"))
+REPOS = os.environ.get("GHOST_REPOS", os.path.join(ROOT, "data", "repos"))
 TRAJ_GLOB = os.path.join(DATA, "train-*.parquet")
 META = os.path.join(DATA, "swe_bench_extra.parquet")
 

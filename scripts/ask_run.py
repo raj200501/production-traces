@@ -26,6 +26,7 @@ import pickle
 import random
 import re
 import shutil
+import tempfile
 import sys
 import time
 import traceback
@@ -41,7 +42,7 @@ from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_h
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
 from ghostrepo.runner import TaskEnv, copytree, python_text, unresolved  # noqa: E402
 
-WORK = os.environ.get("GHOST_ASK_WORK", "/tmp/claude-0/s/682167816027/scratchpad/ask/work")
+WORK = os.environ.get("GHOST_ASK_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-ask"))
 MAX_ROUNDS = int(os.environ.get("GHOST_ASK_ROUNDS", "12"))
 DEBUG = bool(os.environ.get("GHOST_ASK_DEBUG"))
 STARTS = ("empty", "trace_f0", "stitch_all")
