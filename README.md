@@ -17,8 +17,9 @@ Two ways to turn a trace into an environment:
   and make every unwitnessed line *loud*: running it raises or logs. A grader then gives a verdict
   only on runs that touched nothing unknown, and abstains on the rest.
 
-Both are checked against the real repositories, by grading real agent patches (passing and failing)
-in the real checkout and in each reconstruction.
+Ghost repos are checked against the real repositories by grading real agent patches (passing and
+failing) in the real checkout and in each reconstruction. LLM completions are checked for recall of
+the original code.
 
 ## Findings
 
@@ -40,10 +41,14 @@ in the real checkout and in each reconstruction.
    the fix removes came back verbatim. Validating LLM-completed environments
    on public repositories therefore measures, in part, the model's memory of those repositories, which
    a customer's private repository does not offer. ([details](#llm-completion-and-the-memorization-test))
-4. **Reward fidelity of ghost repos:** being re-measured with the current harness (audit `out7`, 120
-   tasks); see [Reward fidelity](#reward-fidelity). The design goal, enforced by construction and
-   checked by the audit, is that the abstaining grader makes no *silent* error: a verdict that differs
-   from the real repository's on a run that logged nothing.
+4. **A ghost repo grades what its owner disclosed, and abstains on the rest.** On 102 tasks, disclosing
+   the verifier footprint (what the tests execute, whole functions at a time: a median 43% of
+   the Python source) lets the abstaining grader answer 82% of candidate patches, with 8
+   silent errors in 1,009 verdicts. One failed trace leaves it answering 7%. Over every
+   regime it made 118 silent errors in 9,684 verdicts. Every one was a false reject. They come
+   from 8 tasks, and the cause is identified in all but one. A pipeline that instead validates its
+   environments on the gold patch keeps 12 of the 102 one-trace environments, and in those
+   accepts 6% of wrong patches. ([details](#reward-fidelity))
 5. **Hidden code changes the meaning of visible code without running.** In 11.1% of trajectories
    (472 of 4,245 with a partially seen Python file), a hidden line changes a static property of the
    visible code: a hidden `yield` makes a function a generator, a hidden `@property` line changes what
@@ -55,8 +60,10 @@ in the real checkout and in each reconstruction.
 ## What this gives a trace-to-environment pipeline
 
 * **A grader that knows when it does not know.** Every unwitnessed line is executable and loud, so a
-  run either stays on witnessed code (its verdict is the real repository's verdict, up to the stated
-  assumptions) or names the exact file and line it needed.
+  run either stays on witnessed code or names the exact file and line it needed. A run that logged
+  nothing gets the real repository's verdict under three stated assumptions. The assumptions leak
+  ([Known holes](#soundness-contract)), and the audit counts what the leaks cost: 118 silent errors
+  in 9,684 verdicts, all false rejects.
 * **Disclosure on demand.** An abstention names what it needs: a function, a module skeleton, a data
   file. `ghostrepo/ask.py` answers it with exactly that code from the real repository, so an owner
   discloses only what a verdict requires, and every disclosure is a set of line numbers you can audit.
@@ -78,7 +85,8 @@ rebuilt reconstruction gives every test the real repository's verdict.
   (782 with both resolved and unresolved trajectories, plus 600 sampled from the rest), every repository
   fetched at its base commit; 1,372 of them, from 714 repositories, have parsed trajectories (43,920).
 * Reward-fidelity audit: one task per repository, 120 tasks, chosen for several distinct passing and
-  failing patches, installable dependencies and fast tests (`scripts/dyn_extract.py`).
+  failing patches, installable dependencies and fast tests (`scripts/dyn_extract.py`); 102 of them
+  were graded (see [Reward fidelity](#reward-fidelity)).
 
 ## Method
 
@@ -98,7 +106,10 @@ file: later views of it are ignored, not guessed. The result is a **witnessed wo
 `ghostrepo/ghost.py` writes an executable repository without inventing code:
 
 * every witnessed line is written verbatim at its original line number, so tracebacks, coverage and
-  line-addressed patches line up with the real repository;
+  line-addressed patches line up with the real repository. When a sound fill needs more lines than
+  a gap has, the filler gives up the witnessed lines after it, which join the gap (inside a function
+  they then raise; a definition given up this way disappears, see yamlsettings under
+  [Reward fidelity](#reward-fidelity));
 * inside a function, an unwitnessed run of lines (a *gap*) becomes `raise __GhostGap__(n)` at the
   indentation the code needs, and the fill is sound by construction: every path out of the code before
   the gap and every way into the code after it passes a raise, and an open `try` gets a `finally` that
@@ -223,10 +234,100 @@ Whatever these fills recalled or inferred matched the code before the fix; none 
 
 ## Reward fidelity
 
-*The audit is being re-run with the current harness (`out7`, 120 tasks, every regime above). The
-numbers will be filled in here from `scripts/analyze_dyn.py` when it finishes; earlier runs were made
-with harness versions whose soundness holes are listed in the self-audit log below, so their numbers
-are not reported.*
+102 of the 120 audit tasks were graded. Seven could not be installed. In ten, our environment did not
+reproduce the task: the gold patch did not pass its `FAIL_TO_PASS` tests, or the base commit did not
+fail them. The graded tasks hold 1,224 candidate patches, 614 of which pass in the real repository. For
+99.7% of them, the real checkout's verdict matches the outcome the trajectory dataset records. The
+audit was interrupted once by a container restart and resumed from its saved per-task results with
+unchanged code. One task (EXtra-data), on which the builder crashed, was re-run alone after the fix
+in the self-audit log, with the current audit script; that script also gives the whole-file
+baselines the footprint's knowledge of the tree, which the other tasks' baselines lacked.
+
+| regime | tasks | Python source disclosed (median) | strict: correct patches rejected | strict: wrong patches accepted | validated pipeline: envs kept, wrong accepts | abstaining: candidates with a verdict | abstaining: silent errors / verdicts |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `control_full` | 102 | 100.0% | 0% (0-4) | 0% (0-4) | 102/102, 0% (0-4) | 100% (96-100) | **0** / 1,224 |
+| `trace_f0` | 102 | 6.2% | 93% (87-97) | 0% (0-4) | 12/102, 6% (0-11) | 7% (2-12) | **6** / 85 |
+| `trace_f0_facts` | 102 | 6.2% | 93% (87-97) | 0% (0-4) | 12/102, 6% (0-11) | 7% (2-12) | **6** / 85 |
+| `trace_f1` | 102 | 5.3% | 91% (85-96) | 0% (0-4) | 13/102, 5% (0-11) | 6% (2-11) | **6** / 75 |
+| `trace_s0` | 102 | 5.7% | 95% (90-99) | 0% (0-4) | 10/102, 7% (0-15) | 5% (1-10) | **6** / 61 |
+| `trace_f0_files` | 102 | 11.0% | 78% (70-86) | 0% (0-4) | 24/102, 0% (0-14) | 18% (11-25) | **6** / 218 |
+| `stitch_all` | 102 | 20.8% | 72% (63-80) | 0% (0-4) | 30/102, 1% (0-2) | 21% (13-29) | **0** / 252 |
+| `stitch_files` | 102 | 32.3% | 66% (57-75) | 0% (0-4) | 35/102, 0% (0-10) | 28% (19-36) | **6** / 341 |
+| `fp_base` | 102 | 39.9% | 58% (48-67) | 0% (0-4) | 53/102, 1% (0-2) | 44% (35-52) | **10** / 535 |
+| `fp_gold` | 102 | 40.2% | 43% (34-52) | 0% (0-4) | 72/102, 0% (0-1) | 51% (43-59) | **10** / 624 |
+| `fp_both` | 102 | 40.2% | 43% (34-52) | 0% (0-4) | 71/102, 0% (0-1) | 52% (44-61) | **10** / 640 |
+| `fp_base+trace_f0` | 102 | 43.0% | 38% (29-48) | 0% (0-4) | 72/102, 1% (0-3) | 57% (49-65) | **6** / 701 |
+| `fp_base_funcs` | 102 | 42.6% | 22% (14-30) | 0% (0-4) | 82/102, 0% (0-1) | 73% (66-80) | **8** / 898 |
+| `fp_both_funcs` | 102 | 42.8% | 6% (2-11) | 0% (0-4) | 100/102, 0.2% (0.0-0.5) | 82% (76-88) | **8** / 1,009 |
+| `fp_both_funcs_nofacts` | 102 | 42.8% | 5% (2-10) | 0% (0-4) | 101/102, 0.2% (0.0-0.5) | 58% (49-67) | **6** / 711 |
+| `fp_base_files` | 102 | 72.0% | 3% (0-7) | 0% (0-4) | 99/102, 0% (0-4) | 91% (85-95) | **12** / 1,111 |
+| `fp_gold_files` | 102 | 72.0% | 2% (0-5) | 0% (0-4) | 101/102, 0% (0-4) | 91% (86-95) | **12** / 1,114 |
+
+The numbers are in [`results/reward_fidelity.json`](results/reward_fidelity.json) (`scripts/analyze_dyn.py`)
+and every silent error, by task and regime, in
+[`results/reward_fidelity_silent.txt`](results/reward_fidelity_silent.txt) (`scripts/dyn_silent.py`).
+
+![Per regime: share of correct patches the strict grader rejects, share of candidates the abstaining grader answers, and its silent errors](results/figures/reward_fidelity.png)
+
+* **A trace alone does not make a grader.** Built from one failed trace (a median 6.2% of the
+  Python source), a reconstruction's strict grader rejects 93% of correct patches. It rejects
+  them loudly: 99% of its wrong verdicts come with a signal. The abstaining grader therefore
+  answers only 7% of candidates. Stitching every trace of a task discloses a median 21%
+  of the source, and the grader then answers 21%.
+* **Validating on the gold patch keeps graders that accept wrong patches.** A pipeline without ground
+  truth keeps the tests the gold patch passes in the reconstruction, and discards the environment if
+  none of them fails on the base. It keeps 12 of the 102 one-trace environments, and in those
+  it accepts 6% of wrong patches (3 tasks). The tests that would have caught
+  them failed on the gold patch too, and were dropped.
+* **The verifier footprint is what grading needs.** Disclosing what the tests execute on the base and
+  on the gold-patched repository, whole functions at a time (43% of the Python source), the
+  abstaining grader answers 82% of candidates with 8 silent errors in 1,009
+  verdicts. The base footprint alone, line by line (`fp_base`), answers 44%.
+* **Abstention is not random.** In `fp_base` the grader answers 49% of wrong patches but
+  39% of correct ones: a correct patch runs code the base footprint lacks. Among answered
+  candidates 44% pass, against 50% of all candidates, so a reward computed only where
+  the grader answers is biased against correct patches. Adding the gold footprint (`fp_both`) removes
+  the bias (52% and 53%).
+* **Static facts buy coverage.** Without them (`fp_both_funcs_nofacts`) the same disclosure answers
+  58% instead of 82%: without facts every lookup miss in a partial module is a signal,
+  including misses that real code raises too.
+* **Silent errors.** Across all regimes the abstaining grader made 118 silent errors in
+  9,684 verdicts. Every one is a false reject; no regime accepted a wrong patch silently. They come
+  from 8 tasks:
+  * submitit, in every one-trace regime (30 runs): with `submitit/auto/__init__.py` unknown, pytest
+    imports the test module as a top-level module and its relative import fails at collection.
+    pytest's probe for `__init__.py` is an existence check, which A2 does not log
+    ([`redteam/filesystem/pytest_init_probe.py`](redteam/filesystem/pytest_init_probe.py)).
+  * yamlsettings, in the line-grain footprints (24): a harness bug. A hidden line at the end
+    of a method needed three lines of fill (a `finally` for an open `try`, a raise in the loop around
+    it, a raise in the method body) and had one, so the filler widened the gap over the witnessed
+    lines after it, among them the header `def load(...)` of the next method. `ExtensionRegistry.load`
+    disappeared, and a failed attribute lookup on a class or an instance is not logged
+    ([`redteam/classbody/class_attribute_miss_unlogged.py`](redteam/classbody/class_attribute_miss_unlogged.py)).
+    The file's indentation profile shows that the hidden line sits after both blocks, so one raise
+    would have been enough. The fix is open: it changes other builds too, and the audit would have to
+    be run again.
+  * EZyRB, in the line-grain footprints (12): the three tests that pickle a model fail with an
+    `AttributeError`; the only signal is an unrelated external process (`lscpu`, any tier). Not
+    isolated.
+  * vector and flake8-bugbear, in the function-grain footprints (4 and 18): code read
+    without being run. numba compiles vector's functions from their bytecode, so a function it
+    compiles never runs as Python; the footprint leaves out the bodies it did not see run, and
+    numba's compiler rejects the filler's `raise` (`TypingError`) without running it. bugbear's
+    `test_selfclean_bugbear` runs flake8 on the package's own source, which then holds the filler's
+    lines. bugbear's runs are logged at the any tier (an external process); vector's at no tier.
+  * diff_cover and mkdocs, in the whole-file baselines (24): these were built without the
+    footprint's knowledge of the tree, so a `templates` directory was missing. The audit script now
+    gives them that knowledge (self-audit log).
+  * ipopo, in `stitch_files` (6): a module no trace mentioned exists, against A2. It is logged at
+    the any tier.
+
+  At trace level the few verdicts given are not reliable: in `trace_f0` 6 of 85
+  are silent errors, all from submitit.
+* **The control.** With the whole repository the harness reproduces the real verdict of every
+  candidate. One gold run failed one test that passed in the real checkout and in every footprint
+  regime: fdbk's `test_summary_overview_aggregate`, which buckets ten records by the time they were
+  inserted.
 
 ## Soundness contract
 
@@ -262,13 +363,18 @@ repository with nothing logged. Every repro they left was re-run on Python 3.9 a
   are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Paths an
   `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but are not created.
 
-The audit itself found a third class:
+The audit itself found two more:
 
-* **Code consumed without running.** numba compiles a function from its bytecode, so a function it
+* **Definitions the filler gives up.** When a sound fill needs more lines than a gap has, the filler
+  widens the gap over the witnessed lines after it. If one of them is a `def` or `class` line outside
+  a function, the definition disappears, and lookups of its name on a class are not logged
+  (yamlsettings, under [Reward fidelity](#reward-fidelity)).
+* **Code read without being run.** numba compiles a function from its bytecode, so a function it
   compiles never runs as Python. The coverage-based footprint therefore lacks the parts of it the
   tests did not run in Python, and the compiler rejects the filler's `raise` without running it
-  (vector, under [Reward fidelity](#reward-fidelity)). The same holds for any tool that reads a
-  function's code instead of running it.
+  (vector). A test that lints the package's own source reads the filler's lines as text (flake8 on
+  flake8-bugbear). Both are under [Reward fidelity](#reward-fidelity). The same holds for any tool
+  that reads code instead of running it.
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
@@ -300,7 +406,7 @@ the commit messages give the details.
 | first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
 | silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and nothing was logged | after the audit, the audit script gives them the footprint's tree facts; the numbers above for these two regimes use the old construction |
 | the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs. The change alters only builds that crashed, so the task was re-run alone; regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises` |
-| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in five more tasks: pytest's probe for `__init__.py` (submitit), a missed class attribute (yamlsettings), numba compiling functions that never ran as Python (vector), a module no trace mentioned (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
+| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a module no trace mentioned (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
 | red team after the audit (agents; every repro re-run on Python 3.9 and 3.13) | class-level hidden code changes behaviour without a missed lookup (overrides, dunders, dataclass and Enum fields, `hasattr`); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/`, prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
 
 ## Reproduce

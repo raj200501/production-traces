@@ -466,7 +466,7 @@ def figure(regs: dict, path: str) -> None:
     from matplotlib.lines import Line2D
 
     ink, ink2, grid, base = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
-    names = sorted(regs, key=lambda n: (n == "control_full", regs[n]["disclosure_median"]))
+    names = sorted(regs, key=lambda n: (n == "control_full", regs[n]["disclosure_py_median"]))
     names = names[::-1]  # most disclosed at the top
     y = np.arange(len(names))
     fig, axes = plt.subplots(1, 4, figsize=(12.5, 0.36 * len(names) + 1.9), sharey=True,
@@ -492,13 +492,14 @@ def figure(regs: dict, path: str) -> None:
 
     ax = axes[0]
     for yi, n in zip(y, names):
-        ax.plot([regs[n]["disclosure_median"] * 100], [yi], "o", color=FAMILY_COLOR[family(n)], markersize=6.5,
+        ax.plot([regs[n]["disclosure_py_median"] * 100], [yi], "o", color=FAMILY_COLOR[family(n)], markersize=6.5,
                 markeredgecolor="white", markeredgewidth=1.2)
     ax.set_xscale("log")
-    ax.set_xlim(0.1, 150)
-    ax.set_xticks([0.1, 1, 10, 100])
-    ax.set_xticklabels(["0.1%", "1%", "10%", "100%"])
-    style(ax, "repository disclosed\n(median share of source bytes)")
+    ax.set_xlim(2, 150)
+    ax.set_xticks([3, 10, 30, 100])
+    ax.set_xticklabels(["3%", "10%", "30%", "100%"])
+    ax.minorticks_off()
+    style(ax, "Python source disclosed\n(median share of bytes)")
     ax.set_yticks(y)
     ax.set_yticklabels(names, fontsize=8, color=ink)
 

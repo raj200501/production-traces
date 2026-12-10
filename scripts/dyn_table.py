@@ -25,6 +25,8 @@ def ci(v, nd=0) -> str:
     est, lo, hi = v
     if est != est:
         return "n/a"
+    if 0 < hi < 0.01:
+        nd = max(nd, 1)  # an interval below one percent would round to "0% (0-0)"
     return f"{100 * est:.{nd}f}% ({100 * lo:.{nd}f}-{100 * hi:.{nd}f})"
 
 

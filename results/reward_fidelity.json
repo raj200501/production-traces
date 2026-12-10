@@ -1,0 +1,3229 @@
+{
+ "n_tasks_attempted": 119,
+ "stages": {
+  "done": 102,
+  "install": 7,
+  "validated": 10
+ },
+ "n_errors": 0,
+ "n_valid_real": 102,
+ "n_done": 102,
+ "n_repos": 102,
+ "n_extra_merged": 0,
+ "n_candidates": 1224,
+ "n_candidates_real_pass": 614,
+ "real_vs_nebius_agreement": 0.9967320261437909,
+ "tasks_full_agreement": 98,
+ "regimes": {
+  "control_full": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 1.0,
+   "disclosure_mean": 1.0,
+   "disclosure_py_median": 1.0,
+   "disclosure_py_mean": 1.0,
+   "disclosure_files_median": 45.0,
+   "gold_pass_strict": 0.9901960784313726,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.9901960784313726,
+   "valid_validated": 1.0,
+   "kept_test_frac": 0.9992260061919505,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    1.0,
+    0.964480673342116,
+    1.0
+   ],
+   "strict_valid_envs": 101,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "validated_envs": 102,
+   "validated_FR": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "validated_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "validated_tasks_with_FA": 0,
+   "abstain_coverage_pos": [
+    1.0,
+    0.964480673342116,
+    1.0
+   ],
+   "abstain_coverage_neg": [
+    1.0,
+    0.964480673342116,
+    1.0
+   ],
+   "abstain_FR": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "abstain_coverage": [
+    1.0,
+    0.964480673342116,
+    1.0
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_shift": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "n_graded": 1224,
+   "n_abstained": 0,
+   "n_silent_FR": 0,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.0,
+    0.0,
+    0.003009253496296277
+   ],
+   "silent_task_rate": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "abstain_any_coverage": [
+    0.5735294117647058,
+    0.4812091503267974,
+    0.6650531045751632
+   ],
+   "n_silent_any": 0,
+   "silent_rate_any": [
+    0.0,
+    0.0,
+    0.0052410316537716585
+   ],
+   "n_gold_wrong": 1,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    5.528527200353826e-05,
+    0.0,
+    0.0001903154942880801
+   ],
+   "n_tests_unsignalled": 18088,
+   "n_test_flips_silent": 1,
+   "test_flip_silent_rate": [
+    5.528527200353826e-05,
+    1.3997009213625697e-06,
+    0.0003079908967656295
+   ],
+   "n_strict_FR": 0,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "triage_false_alarm": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "triage_recall_any": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "triage_recall_core": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "triage_false_alarm_core": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "triage_false_alarm_any": [
+    0.42295081967213116,
+    0.33386264929424536,
+    0.513912762463753
+   ],
+   "n_false_rejects": 0,
+   "n_true_rejects": 610,
+   "false_reject_causes": {}
+  },
+  "trace_f0": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.022521021299662682,
+   "disclosure_mean": 0.07920886090617402,
+   "disclosure_py_median": 0.06152856627547341,
+   "disclosure_py_mean": 0.16039515887363529,
+   "disclosure_files_median": 1.0,
+   "gold_pass_strict": 0.058823529411764705,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.058823529411764705,
+   "valid_validated": 0.11764705882352941,
+   "kept_test_frac": 0.10835913312693499,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.9315960912052117,
+    0.8733766233766234,
+    0.971110138468883
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.5326797385620915,
+    0.5106209150326797,
+    0.5604575163398693
+   ],
+   "strict_valid_envs": 6,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.45925812643990044
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.45925812643990044
+   ],
+   "validated_envs": 12,
+   "validated_FR": [
+    0.0136986301369863,
+    0.0,
+    0.041666666666666664
+   ],
+   "validated_FA": [
+    0.056338028169014086,
+    0.0,
+    0.11267605633802817
+   ],
+   "validated_tasks_with_FA": 3,
+   "abstain_coverage_pos": [
+    0.06840390879478828,
+    0.0196078431372549,
+    0.12641815235008103
+   ],
+   "abstain_coverage_neg": [
+    0.07049180327868852,
+    0.027775515743756786,
+    0.12459527847317557
+   ],
+   "abstain_FR": [
+    0.14285714285714285,
+    0.0,
+    0.42857142857142855
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.3694166475528192
+   ],
+   "abstain_coverage": [
+    0.06944444444444445,
+    0.024509803921568627,
+    0.12420343137254891
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.49411764705882355,
+    0.45,
+    0.5142857142857142
+   ],
+   "answered_pass_shift": [
+    -0.007516339869281019,
+    -0.053288398692810435,
+    0.014790398918188008
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.0305230288836846,
+    0.9425287356321839,
+    1.2342638204707168
+   ],
+   "n_graded": 1224,
+   "n_abstained": 1139,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.07058823529411765,
+    0.02634393034652705,
+    0.14733345884850071
+   ],
+   "silent_task_rate": [
+    0.125,
+    0.0031597235312519063,
+    0.5265096708752065
+   ],
+   "abstain_any_coverage": [
+    0.059640522875817,
+    0.0196078431372549,
+    0.10866013071895425
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.0821917808219178,
+    0.030761530074413863,
+    0.17036107922869206
+   ],
+   "n_gold_wrong": 96,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.7446373286156568,
+    0.6757289718341064,
+    0.8134721923857262
+   ],
+   "n_tests_unsignalled": 986,
+   "n_test_flips_silent": 98,
+   "test_flip_silent_rate": [
+    0.09939148073022312,
+    0.08142801302209307,
+    0.11978663699060592
+   ],
+   "n_strict_FR": 572,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9895104895104895,
+    0.968421052631579,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.9295081967213115,
+    0.8754047215268244,
+    0.9722244842562432
+   ],
+   "triage_recall_any": [
+    0.9895104895104895,
+    0.968421052631579,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.16433566433566432,
+    0.09313365676502759,
+    0.23859649122807017
+   ],
+   "triage_false_alarm_core": [
+    0.15737704918032788,
+    0.0955362559554785,
+    0.22810276974853774
+   ],
+   "triage_false_alarm_any": [
+    0.9393442622950819,
+    0.8901594255565426,
+    0.9803600654664485
+   ],
+   "n_false_rejects": 572,
+   "n_true_rejects": 610,
+   "own_patch_FR": [
+    1.0,
+    0.025,
+    1.0
+   ],
+   "own_patch_FA": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "other_patch_FR": [
+    0.9314845024469821,
+    0.8731707317073171,
+    0.971110138468883
+   ],
+   "other_patch_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "false_reject_causes": {
+    "importerror": 416,
+    "collect_error": 354,
+    "modnotfound": 126,
+    "attributeerror": 85,
+    "ghost_import": 69,
+    "nameerror": 64,
+    "ghostgap": 12,
+    "filenotfound": 6,
+    "none": 6
+   }
+  },
+  "trace_f0_facts": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.022521021299662682,
+   "disclosure_mean": 0.07920886090617402,
+   "disclosure_py_median": 0.06152856627547341,
+   "disclosure_py_mean": 0.16039515887363529,
+   "facts_bytes_median": 3643.5,
+   "facts_files_median": 1.0,
+   "disclosure_files_median": 1.0,
+   "gold_pass_strict": 0.058823529411764705,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.058823529411764705,
+   "valid_validated": 0.11764705882352941,
+   "kept_test_frac": 0.10835913312693499,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.9315960912052117,
+    0.8733766233766234,
+    0.971110138468883
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.5326797385620915,
+    0.5106209150326797,
+    0.5604575163398693
+   ],
+   "strict_valid_envs": 6,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.45925812643990044
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.45925812643990044
+   ],
+   "validated_envs": 12,
+   "validated_FR": [
+    0.0136986301369863,
+    0.0,
+    0.041666666666666664
+   ],
+   "validated_FA": [
+    0.056338028169014086,
+    0.0,
+    0.11267605633802817
+   ],
+   "validated_tasks_with_FA": 3,
+   "abstain_coverage_pos": [
+    0.06840390879478828,
+    0.0196078431372549,
+    0.12641815235008103
+   ],
+   "abstain_coverage_neg": [
+    0.07049180327868852,
+    0.027775515743756786,
+    0.12459527847317557
+   ],
+   "abstain_FR": [
+    0.14285714285714285,
+    0.0,
+    0.42857142857142855
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.3694166475528192
+   ],
+   "abstain_coverage": [
+    0.06944444444444445,
+    0.024509803921568627,
+    0.12420343137254891
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.49411764705882355,
+    0.45,
+    0.5142857142857142
+   ],
+   "answered_pass_shift": [
+    -0.007516339869281019,
+    -0.053288398692810435,
+    0.014790398918188008
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.0305230288836846,
+    0.9425287356321839,
+    1.2342638204707168
+   ],
+   "n_graded": 1224,
+   "n_abstained": 1139,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.07058823529411765,
+    0.02634393034652705,
+    0.14733345884850071
+   ],
+   "silent_task_rate": [
+    0.125,
+    0.0031597235312519063,
+    0.5265096708752065
+   ],
+   "abstain_any_coverage": [
+    0.059640522875817,
+    0.0196078431372549,
+    0.10866013071895425
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.0821917808219178,
+    0.030761530074413863,
+    0.17036107922869206
+   ],
+   "n_gold_wrong": 96,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.7446373286156568,
+    0.6757289718341064,
+    0.8134721923857262
+   ],
+   "n_tests_unsignalled": 986,
+   "n_test_flips_silent": 98,
+   "test_flip_silent_rate": [
+    0.09939148073022312,
+    0.08142801302209307,
+    0.11978663699060592
+   ],
+   "n_strict_FR": 572,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9895104895104895,
+    0.968421052631579,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.9295081967213115,
+    0.8754047215268244,
+    0.9722244842562432
+   ],
+   "triage_recall_any": [
+    0.9895104895104895,
+    0.968421052631579,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.1853146853146853,
+    0.10782002913886972,
+    0.2644599348634282
+   ],
+   "triage_false_alarm_core": [
+    0.17704918032786884,
+    0.11001642036124795,
+    0.25206651993152346
+   ],
+   "triage_false_alarm_any": [
+    0.9393442622950819,
+    0.8901594255565426,
+    0.9803600654664485
+   ],
+   "n_false_rejects": 572,
+   "n_true_rejects": 610,
+   "own_patch_FR": [
+    1.0,
+    0.025,
+    1.0
+   ],
+   "own_patch_FA": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "other_patch_FR": [
+    0.9314845024469821,
+    0.8731707317073171,
+    0.971110138468883
+   ],
+   "other_patch_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "false_reject_causes": {
+    "importerror": 416,
+    "collect_error": 354,
+    "modnotfound": 126,
+    "attributeerror": 85,
+    "ghost_import": 69,
+    "nameerror": 64,
+    "ghostgap": 12,
+    "filenotfound": 6,
+    "none": 6
+   }
+  },
+  "trace_f1": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.02012498052131867,
+   "disclosure_mean": 0.0709493853118432,
+   "disclosure_py_median": 0.05328512384762686,
+   "disclosure_py_mean": 0.14470179491423785,
+   "disclosure_files_median": 1.0,
+   "gold_pass_strict": 0.08823529411764706,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.08823529411764706,
+   "valid_validated": 0.12745098039215685,
+   "kept_test_frac": 0.11609907120743033,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.9120521172638436,
+    0.8536585365853658,
+    0.9609771935381691
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.5424836601307189,
+    0.5171364379084968,
+    0.571078431372549
+   ],
+   "strict_valid_envs": 9,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.3362671168799428
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.3362671168799428
+   ],
+   "validated_envs": 13,
+   "validated_FR": [
+    0.012658227848101266,
+    0.0,
+    0.038461538461538464
+   ],
+   "validated_FA": [
+    0.05194805194805195,
+    0.0,
+    0.10666666666666667
+   ],
+   "validated_tasks_with_FA": 3,
+   "abstain_coverage_pos": [
+    0.05863192182410423,
+    0.01948051948051948,
+    0.10749185667752444
+   ],
+   "abstain_coverage_neg": [
+    0.06393442622950819,
+    0.024508804337395645,
+    0.11330049261083744
+   ],
+   "abstain_FR": [
+    0.16666666666666666,
+    0.0,
+    0.5
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.3362671168799428
+   ],
+   "abstain_coverage": [
+    0.061274509803921566,
+    0.02203839869281046,
+    0.11029411764705882
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.48,
+    0.4,
+    0.5094339622641509
+   ],
+   "answered_pass_shift": [
+    -0.021633986928104587,
+    -0.10163398692810455,
+    0.008936258636016043
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.0904371584699453,
+    0.9646673678486591,
+    1.4838409527732008
+   ],
+   "n_graded": 1224,
+   "n_abstained": 1149,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.08,
+    0.029925144734077445,
+    0.16603687129882214
+   ],
+   "silent_task_rate": [
+    0.1111111111111111,
+    0.002809136746599214,
+    0.48249651491733697
+   ],
+   "abstain_any_coverage": [
+    0.03022875816993464,
+    0.0016339869281045752,
+    0.06783088235294106
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.16216216216216217,
+    0.06192572133339632,
+    0.3201370758676712
+   ],
+   "n_gold_wrong": 93,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.7383348076072535,
+    0.6683749983633317,
+    0.8095055885374479
+   ],
+   "n_tests_unsignalled": 1264,
+   "n_test_flips_silent": 98,
+   "test_flip_silent_rate": [
+    0.07753164556962025,
+    0.06338922956338663,
+    0.09367428105273598
+   ],
+   "n_strict_FR": 560,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9892857142857143,
+    0.9676840215439856,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.9360655737704918,
+    0.8866995073891626,
+    0.9754911956626043
+   ],
+   "triage_recall_any": [
+    0.9892857142857143,
+    0.9676840215439856,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.14642857142857144,
+    0.07856443823080833,
+    0.21889057416968516
+   ],
+   "triage_false_alarm_core": [
+    0.12131147540983607,
+    0.06445749996596184,
+    0.18422883107933488
+   ],
+   "triage_false_alarm_any": [
+    0.9688524590163935,
+    0.9313697410224319,
+    0.9967266775777414
+   ],
+   "n_false_rejects": 560,
+   "n_true_rejects": 610,
+   "own_patch_FR": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "own_patch_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "other_patch_FR": [
+    0.9120521172638436,
+    0.8536585365853658,
+    0.9609771935381691
+   ],
+   "other_patch_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "false_reject_causes": {
+    "importerror": 438,
+    "collect_error": 372,
+    "modnotfound": 141,
+    "ghost_import": 70,
+    "attributeerror": 57,
+    "nameerror": 54,
+    "none": 6,
+    "ghostgap": 5
+   }
+  },
+  "trace_s0": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.02129582893033131,
+   "disclosure_mean": 0.07959718526912382,
+   "disclosure_py_median": 0.05664190264946686,
+   "disclosure_py_mean": 0.16064333953362325,
+   "disclosure_files_median": 1.0,
+   "gold_pass_strict": 0.0392156862745098,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.0392156862745098,
+   "valid_validated": 0.09803921568627451,
+   "kept_test_frac": 0.09520123839009288,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.9511400651465798,
+    0.9027552674230146,
+    0.9902120717781403
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.5228758169934641,
+    0.5040849673202614,
+    0.545751633986928
+   ],
+   "strict_valid_envs": 4,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.6023646356164746
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.6023646356164746
+   ],
+   "validated_envs": 10,
+   "validated_FR": [
+    0.0,
+    0.0,
+    0.3084971078187607
+   ],
+   "validated_FA": [
+    0.06779661016949153,
+    0.0,
+    0.15
+   ],
+   "validated_tasks_with_FA": 3,
+   "abstain_coverage_pos": [
+    0.048859934853420196,
+    0.009771986970684038,
+    0.0975609756097561
+   ],
+   "abstain_coverage_neg": [
+    0.05081967213114754,
+    0.013179029740743952,
+    0.09539473684210527
+   ],
+   "abstain_FR": [
+    0.2,
+    0.0,
+    0.6
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.45925812643990044
+   ],
+   "abstain_coverage": [
+    0.049836601307189546,
+    0.011437908496732025,
+    0.09640522875816994
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.4918032786885246,
+    0.42857142857142855,
+    0.5217391304347826
+   ],
+   "answered_pass_shift": [
+    -0.009830708239579988,
+    -0.07633053221288516,
+    0.02092213697073031
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.0401092896174864,
+    0.9196672122204038,
+    1.3552992861065347
+   ],
+   "n_graded": 1224,
+   "n_abstained": 1163,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.09836065573770492,
+    0.036959994877851884,
+    0.2018961918543701
+   ],
+   "silent_task_rate": [
+    0.16666666666666666,
+    0.00421074451448947,
+    0.6412345789976748
+   ],
+   "abstain_any_coverage": [
+    0.04003267973856209,
+    0.00980392156862745,
+    0.08008578431372537
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.12244897959183673,
+    0.04628903108189575,
+    0.24769296835968285
+   ],
+   "n_gold_wrong": 98,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.7553073861123397,
+    0.6888188158269285,
+    0.8243180868838763
+   ],
+   "n_tests_unsignalled": 608,
+   "n_test_flips_silent": 98,
+   "test_flip_silent_rate": [
+    0.1611842105263158,
+    0.13283816186043082,
+    0.1928664927459391
+   ],
+   "n_strict_FR": 584,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9897260273972602,
+    0.9690721649484536,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.9491803278688524,
+    0.9046052631578947,
+    0.9868209702592561
+   ],
+   "triage_recall_any": [
+    0.9897260273972602,
+    0.9690721649484536,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.11472602739726027,
+    0.05811470755252698,
+    0.1785821858864027
+   ],
+   "triage_false_alarm_core": [
+    0.10819672131147541,
+    0.05746890898812888,
+    0.16721311475409836
+   ],
+   "triage_false_alarm_any": [
+    0.9590163934426229,
+    0.9176276771004942,
+    0.9901960784313726
+   ],
+   "n_false_rejects": 584,
+   "n_true_rejects": 610,
+   "own_patch_FR": [
+    0.9509803921568627,
+    0.9019607843137255,
+    0.9901960784313726
+   ],
+   "own_patch_FA": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "other_patch_FR": [
+    0.951171875,
+    0.9029126213592233,
+    0.9902152641878669
+   ],
+   "other_patch_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "false_reject_causes": {
+    "importerror": 427,
+    "collect_error": 359,
+    "modnotfound": 140,
+    "attributeerror": 81,
+    "nameerror": 64,
+    "ghost_import": 36,
+    "ghostgap": 18,
+    "filenotfound": 6,
+    "none": 6
+   }
+  },
+  "trace_f0_files": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.050985881575232345,
+   "disclosure_mean": 0.12712532087250072,
+   "disclosure_py_median": 0.11046276677963013,
+   "disclosure_py_mean": 0.2460692456424,
+   "disclosure_files_median": 1.0,
+   "gold_pass_strict": 0.21568627450980393,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.21568627450980393,
+   "valid_validated": 0.23529411764705882,
+   "kept_test_frac": 0.3088235294117647,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.7785016286644951,
+    0.6991869918699187,
+    0.8576104746317512
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.6094771241830066,
+    0.5702410130718955,
+    0.6495098039215687
+   ],
+   "strict_valid_envs": 22,
+   "strict_FR_on_valid_envs": [
+    0.022556390977443608,
+    0.0,
+    0.06015037593984962
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.15437251281557457
+   ],
+   "validated_envs": 24,
+   "validated_FR": [
+    0.020689655172413793,
+    0.0,
+    0.05517241379310345
+   ],
+   "validated_FA": [
+    0.0,
+    0.0,
+    0.14247359772252563
+   ],
+   "validated_tasks_with_FA": 0,
+   "abstain_coverage_pos": [
+    0.18566775244299674,
+    0.11418784639010367,
+    0.2642740619902121
+   ],
+   "abstain_coverage_neg": [
+    0.17049180327868851,
+    0.1029369782170617,
+    0.24588535824025748
+   ],
+   "abstain_FR": [
+    0.05263157894736842,
+    0.0,
+    0.1592920353982301
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.1853019681378522
+   ],
+   "abstain_coverage": [
+    0.1781045751633987,
+    0.10784313725490197,
+    0.2541053921568626
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5229357798165137,
+    0.5,
+    0.5583772826158613
+   ],
+   "answered_pass_shift": [
+    0.021301792888409166,
+    -0.0008169934640522847,
+    0.056743464052287584
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9182628702904803,
+    0.7960210226298645,
+    1.0032733224222588
+   ],
+   "n_graded": 1224,
+   "n_abstained": 1006,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.027522935779816515,
+    0.01016600186388924,
+    0.05894026318924091
+   ],
+   "silent_task_rate": [
+    0.05263157894736842,
+    0.0013316288041794228,
+    0.2602806541952142
+   ],
+   "abstain_any_coverage": [
+    0.12009803921568628,
+    0.06125408496732026,
+    0.18629493464052277
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.04081632653061224,
+    0.015123889442703996,
+    0.08672097101679732
+   ],
+   "n_gold_wrong": 80,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.5881800088456435,
+    0.4829767217403946,
+    0.7019538933919551
+   ],
+   "n_tests_unsignalled": 4614,
+   "n_test_flips_silent": 98,
+   "test_flip_silent_rate": [
+    0.021239705244906804,
+    0.017276226872539616,
+    0.02582406633943474
+   ],
+   "n_strict_FR": 478,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9874476987447699,
+    0.9617021276595744,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.8295081967213115,
+    0.7541146417597424,
+    0.8970630217829383
+   ],
+   "triage_recall_any": [
+    0.9874476987447699,
+    0.9617021276595744,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.14435146443514643,
+    0.0761019250027818,
+    0.22177144878902194
+   ],
+   "triage_false_alarm_core": [
+    0.11967213114754098,
+    0.06370000970685304,
+    0.1836140945920482
+   ],
+   "triage_false_alarm_any": [
+    0.8868852459016393,
+    0.8207163005072401,
+    0.9442622950819672
+   ],
+   "n_false_rejects": 478,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "importerror": 392,
+    "collect_error": 308,
+    "modnotfound": 126,
+    "ghost_import": 69,
+    "attributeerror": 50,
+    "nameerror": 24,
+    "filenotfound": 6
+   }
+  },
+  "stitch_all": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.09531819436690617,
+   "disclosure_mean": 0.17861663848464157,
+   "disclosure_py_median": 0.20837749658490873,
+   "disclosure_py_mean": 0.3182956456534597,
+   "disclosure_files_median": 4.0,
+   "gold_pass_strict": 0.28431372549019607,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.28431372549019607,
+   "valid_validated": 0.29411764705882354,
+   "kept_test_frac": 0.31965944272445823,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.7182410423452769,
+    0.6282467532467533,
+    0.8049498050942487
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.6397058823529411,
+    0.5964052287581699,
+    0.6838439542483659
+   ],
+   "strict_valid_envs": 29,
+   "strict_FR_on_valid_envs": [
+    0.017045454545454544,
+    0.0,
+    0.05172413793103448
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.11944486906950269
+   ],
+   "validated_envs": 30,
+   "validated_FR": [
+    0.016483516483516484,
+    0.0,
+    0.05
+   ],
+   "validated_FA": [
+    0.0056179775280898875,
+    0.0,
+    0.01695156009244991
+   ],
+   "validated_tasks_with_FA": 1,
+   "abstain_coverage_pos": [
+    0.20846905537459284,
+    0.13628246753246753,
+    0.28922639444127163
+   ],
+   "abstain_coverage_neg": [
+    0.20327868852459016,
+    0.13092754832429426,
+    0.2812551738410596
+   ],
+   "abstain_FR": [
+    0.0,
+    0.0,
+    0.16109761521907956
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.14247359772252563
+   ],
+   "abstain_coverage": [
+    0.20588235294117646,
+    0.13398692810457516,
+    0.28596813725490183
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5079365079365079,
+    0.49038368725868725,
+    0.525215425153112
+   ],
+   "answered_pass_shift": [
+    0.006302521008403339,
+    -0.010734133043223787,
+    0.023026400149785336
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9751024590163934,
+    0.911949037833665,
+    1.0438742690058478
+   ],
+   "n_graded": 1224,
+   "n_abstained": 972,
+   "n_silent_FR": 0,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.0,
+    0.0,
+    0.014531789887020762
+   ],
+   "silent_task_rate": [
+    0.0,
+    0.0,
+    0.14247359772252563
+   ],
+   "abstain_any_coverage": [
+    0.13480392156862744,
+    0.06862745098039216,
+    0.20181781045751623
+   ],
+   "n_silent_any": 0,
+   "silent_rate_any": [
+    0.0,
+    0.0,
+    0.022108782981671043
+   ],
+   "n_gold_wrong": 73,
+   "n_gold_wrong_silent": 0,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.5575519681556833,
+    0.4596164285001923,
+    0.6586148411729015
+   ],
+   "n_tests_unsignalled": 4480,
+   "n_test_flips_silent": 0,
+   "test_flip_silent_rate": [
+    0.0,
+    0.0,
+    0.0008230716829612112
+   ],
+   "n_strict_FR": 441,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    1.0,
+    0.9513723837620105,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.7967213114754098,
+    0.7187448261589404,
+    0.8690724516757057
+   ],
+   "triage_recall_any": [
+    1.0,
+    0.9513723837620105,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.4217687074829932,
+    0.3115124153498871,
+    0.5306122448979592
+   ],
+   "triage_false_alarm_core": [
+    0.30655737704918035,
+    0.22348667486345383,
+    0.3960404141887184
+   ],
+   "triage_false_alarm_any": [
+    0.8688524590163934,
+    0.8025943662881786,
+    0.9328996314837992
+   ],
+   "n_false_rejects": 441,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "importerror": 341,
+    "collect_error": 263,
+    "ghost_import": 174,
+    "nameerror": 48,
+    "modnotfound": 41,
+    "none": 21,
+    "attributeerror": 19,
+    "ghostgap": 6
+   }
+  },
+  "stitch_files": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.1358699715114666,
+   "disclosure_mean": 0.23219873258598508,
+   "disclosure_py_median": 0.3232696911399968,
+   "disclosure_py_mean": 0.4053641400958966,
+   "disclosure_files_median": 4.0,
+   "gold_pass_strict": 0.3431372549019608,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.3431372549019608,
+   "valid_validated": 0.3431372549019608,
+   "kept_test_frac": 0.43498452012383904,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.6596091205211726,
+    0.5695323017469393,
+    0.7516441160477241
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.6691176470588235,
+    0.6233660130718954,
+    0.7140727124183005
+   ],
+   "strict_valid_envs": 35,
+   "strict_FR_on_valid_envs": [
+    0.014150943396226415,
+    0.0,
+    0.04265910629654703
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.10003243557210503
+   ],
+   "validated_envs": 35,
+   "validated_FR": [
+    0.014150943396226415,
+    0.0,
+    0.04265910629654703
+   ],
+   "validated_FA": [
+    0.0,
+    0.0,
+    0.10003243557210503
+   ],
+   "validated_tasks_with_FA": 0,
+   "abstain_coverage_pos": [
+    0.28664495114006516,
+    0.19803600654664485,
+    0.3743972357577645
+   ],
+   "abstain_coverage_neg": [
+    0.27049180327868855,
+    0.18645619659845267,
+    0.35356243001119797
+   ],
+   "abstain_FR": [
+    0.03409090909090909,
+    0.0,
+    0.10344827586206896
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.11218874692236996
+   ],
+   "abstain_coverage": [
+    0.2785947712418301,
+    0.19444444444444445,
+    0.36276552287581687
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5161290322580645,
+    0.4970588235294118,
+    0.5401792617820323
+   ],
+   "answered_pass_shift": [
+    0.014495045329959932,
+    -0.003492806213394456,
+    0.03761509667108362
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9436475409836066,
+    0.8599976936164049,
+    1.0140693896495707
+   ],
+   "n_graded": 1224,
+   "n_abstained": 883,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.017595307917888565,
+    0.006483854813236215,
+    0.037902303464866414
+   ],
+   "silent_task_rate": [
+    0.03125,
+    0.0007908685979525573,
+    0.16217099418151154
+   ],
+   "abstain_any_coverage": [
+    0.16830065359477125,
+    0.10130718954248366,
+    0.24101307189542484
+   ],
+   "n_silent_any": 0,
+   "silent_rate_any": [
+    0.0,
+    0.0,
+    0.01774780100747047
+   ],
+   "n_gold_wrong": 67,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.47346306943830163,
+    0.36645058945673276,
+    0.5885840483264613
+   ],
+   "n_tests_unsignalled": 6973,
+   "n_test_flips_silent": 68,
+   "test_flip_silent_rate": [
+    0.009751900186433385,
+    0.007580464937844422,
+    0.012346693751111403
+   ],
+   "n_strict_FR": 405,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9851851851851852,
+    0.9551122194513716,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.7295081967213115,
+    0.6464375699888018,
+    0.8135438034015473
+   ],
+   "triage_recall_any": [
+    1.0,
+    0.9471969572063602,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.42962962962962964,
+    0.3118811881188119,
+    0.5454881325570978
+   ],
+   "triage_false_alarm_core": [
+    0.28688524590163933,
+    0.20259828069158697,
+    0.372564263021084
+   ],
+   "triage_false_alarm_any": [
+    0.840983606557377,
+    0.7708674304418985,
+    0.9080459770114943
+   ],
+   "n_false_rejects": 405,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "importerror": 329,
+    "collect_error": 239,
+    "ghost_import": 168,
+    "modnotfound": 47,
+    "nameerror": 36,
+    "attributeerror": 19,
+    "none": 15
+   }
+  },
+  "fp_base": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.21675492731158025,
+   "disclosure_mean": 0.2509507077317748,
+   "disclosure_py_median": 0.3992794249848425,
+   "disclosure_py_mean": 0.42693557800279514,
+   "facts_bytes_median": 29613.5,
+   "facts_files_median": 7.5,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.4215686274509804,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.4215686274509804,
+   "valid_validated": 0.5196078431372549,
+   "kept_test_frac": 0.6478328173374613,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.5765472312703583,
+    0.48057936181651434,
+    0.6705004718037295
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.7107843137254902,
+    0.6641952614379085,
+    0.7581699346405228
+   ],
+   "strict_valid_envs": 43,
+   "strict_FR_on_valid_envs": [
+    0.0421455938697318,
+    0.011538461538461539,
+    0.08016034921470558
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.08221112115413848
+   ],
+   "validated_envs": 53,
+   "validated_FR": [
+    0.040498442367601244,
+    0.0125,
+    0.07142857142857142
+   ],
+   "validated_FA": [
+    0.009523809523809525,
+    0.0,
+    0.022082018927444796
+   ],
+   "validated_tasks_with_FA": 3,
+   "abstain_coverage_pos": [
+    0.38599348534201955,
+    0.29593037621552687,
+    0.4788273615635179
+   ],
+   "abstain_coverage_neg": [
+    0.4885245901639344,
+    0.4039322338130655,
+    0.5726171912484406
+   ],
+   "abstain_FR": [
+    0.04219409282700422,
+    0.0,
+    0.11165106211617827
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.05280304279363979
+   ],
+   "abstain_coverage": [
+    0.43709150326797386,
+    0.3545547385620915,
+    0.5196078431372549
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.44299065420560746,
+    0.4017453400666562,
+    0.4792083584488648
+   ],
+   "answered_pass_shift": [
+    -0.05864333272249711,
+    -0.09913435828877006,
+    -0.023541811223167314
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.265629107006986,
+    1.0988121751885818,
+    1.4945856547402232
+   ],
+   "n_graded": 1224,
+   "n_abstained": 689,
+   "n_silent_FR": 10,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.018691588785046728,
+    0.008998831704619027,
+    0.03410519603015388
+   ],
+   "silent_task_rate": [
+    0.028169014084507043,
+    0.003429790771236138,
+    0.09808006865705483
+   ],
+   "abstain_any_coverage": [
+    0.2622549019607843,
+    0.190359477124183,
+    0.3366217320261437
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.018691588785046728,
+    0.00688961344755456,
+    0.0402377358181484
+   ],
+   "n_gold_wrong": 59,
+   "n_gold_wrong_silent": 3,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.25193498452012386,
+    0.18125536108918708,
+    0.319653505697073
+   ],
+   "n_tests_unsignalled": 8077,
+   "n_test_flips_silent": 242,
+   "test_flip_silent_rate": [
+    0.029961619413148448,
+    0.02635219272862572,
+    0.033915222978144206
+   ],
+   "n_strict_FR": 354,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9717514124293786,
+    0.9267553911036842,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.5114754098360655,
+    0.4273828087515594,
+    0.5960677661869346
+   ],
+   "triage_recall_any": [
+    0.9830508474576272,
+    0.9478260869565217,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.9322033898305084,
+    0.8693154725043348,
+    0.9832869080779945
+   ],
+   "triage_false_alarm_core": [
+    0.39672131147540984,
+    0.31527093596059114,
+    0.4786885245901639
+   ],
+   "triage_false_alarm_any": [
+    0.7032786885245902,
+    0.6258016831937357,
+    0.7806873977086743
+   ],
+   "n_false_rejects": 354,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "ghostgap": 300,
+    "none": 27,
+    "collect_error": 19,
+    "attributeerror": 16,
+    "importerror": 12,
+    "modnotfound": 6,
+    "ghost_import": 6,
+    "nameerror": 5
+   }
+  },
+  "fp_gold": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.21675492731158025,
+   "disclosure_mean": 0.2558792753260955,
+   "disclosure_py_median": 0.402489372371488,
+   "disclosure_py_mean": 0.43813972317423583,
+   "facts_bytes_median": 29613.5,
+   "facts_files_median": 8.0,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.5686274509803921,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.5686274509803921,
+   "valid_validated": 0.7058823529411765,
+   "kept_test_frac": 0.7530959752321982,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.42833876221498374,
+    0.3360518712527277,
+    0.5195439739413681
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.7851307189542484,
+    0.7393790849673203,
+    0.8316993464052288
+   ],
+   "strict_valid_envs": 58,
+   "strict_FR_on_valid_envs": [
+    0.07428571428571429,
+    0.028735632183908046,
+    0.13142857142857142
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.06162100890391983
+   ],
+   "validated_envs": 72,
+   "validated_FR": [
+    0.08064516129032258,
+    0.034722222222222224,
+    0.1336560206519883
+   ],
+   "validated_FA": [
+    0.004651162790697674,
+    0.0,
+    0.011655011655011656
+   ],
+   "validated_tasks_with_FA": 2,
+   "abstain_coverage_pos": [
+    0.5309446254071661,
+    0.4383116883116883,
+    0.6201298701298701
+   ],
+   "abstain_coverage_neg": [
+    0.4885245901639344,
+    0.40752104950564233,
+    0.5714285714285714
+   ],
+   "abstain_FR": [
+    0.03067484662576687,
+    0.0,
+    0.07761774957547588
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.053569654127096765
+   ],
+   "abstain_coverage": [
+    0.5098039215686274,
+    0.4264705882352941,
+    0.5939542483660131
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5224358974358975,
+    0.4974166507299037,
+    0.5474469068930211
+   ],
+   "answered_pass_shift": [
+    0.020801910507792898,
+    -0.00318308406087497,
+    0.04612391405837699
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9201045961983304,
+    0.8310139761415902,
+    1.012813823351482
+   ],
+   "n_graded": 1224,
+   "n_abstained": 600,
+   "n_silent_FR": 10,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.016025641025641024,
+    0.007710976605058723,
+    0.029273739514474123
+   ],
+   "silent_task_rate": [
+    0.0273972602739726,
+    0.0033353288931166616,
+    0.09548916383778924
+   ],
+   "abstain_any_coverage": [
+    0.3104575163398693,
+    0.23202614379084968,
+    0.3888888888888889
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.015789473684210527,
+    0.0058159325299253165,
+    0.03404863990669557
+   ],
+   "n_gold_wrong": 44,
+   "n_gold_wrong_silent": 3,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.19709199469261388,
+    0.13364924262525815,
+    0.2597839895668023
+   ],
+   "n_tests_unsignalled": 9608,
+   "n_test_flips_silent": 232,
+   "test_flip_silent_rate": [
+    0.02414654454621149,
+    0.021170048139649657,
+    0.027416075696406386
+   ],
+   "n_strict_FR": 263,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9619771863117871,
+    0.9040575645756457,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.5114754098360655,
+    0.42857142857142855,
+    0.5924789504943577
+   ],
+   "triage_recall_any": [
+    0.9771863117870723,
+    0.9271106337271751,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.9201520912547528,
+    0.8339764697311867,
+    0.9844373058245106
+   ],
+   "triage_false_alarm_core": [
+    0.3950819672131147,
+    0.31248717159277506,
+    0.47714189123925427
+   ],
+   "triage_false_alarm_any": [
+    0.7065573770491803,
+    0.627671447491682,
+    0.7863028605715785
+   ],
+   "n_false_rejects": 263,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "ghostgap": 217,
+    "none": 25,
+    "attributeerror": 16,
+    "collect_error": 7,
+    "ghost_import": 6,
+    "importerror": 6,
+    "nameerror": 5
+   }
+  },
+  "fp_both": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.21675492731158025,
+   "disclosure_mean": 0.2559967603331825,
+   "disclosure_py_median": 0.402489372371488,
+   "disclosure_py_mean": 0.4383147194236915,
+   "facts_bytes_median": 29613.5,
+   "facts_files_median": 8.0,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.5588235294117647,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.5588235294117647,
+   "valid_validated": 0.696078431372549,
+   "kept_test_frac": 0.7523219814241486,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.42996742671009774,
+    0.3371198458727258,
+    0.5235772357723577
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.7843137254901961,
+    0.7377450980392157,
+    0.8300857843137254
+   ],
+   "strict_valid_envs": 57,
+   "strict_FR_on_valid_envs": [
+    0.06395348837209303,
+    0.02292849898580122,
+    0.11662660051489263
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.06266748091448493
+   ],
+   "validated_envs": 71,
+   "validated_FR": [
+    0.07009345794392523,
+    0.027972027972027972,
+    0.11944494837879734
+   ],
+   "validated_FA": [
+    0.0047169811320754715,
+    0.0,
+    0.01182033096926714
+   ],
+   "validated_tasks_with_FA": 2,
+   "abstain_coverage_pos": [
+    0.5260586319218241,
+    0.43178944831677296,
+    0.6160130718954249
+   ],
+   "abstain_coverage_neg": [
+    0.519672131147541,
+    0.43563627230153457,
+    0.6006547995225054
+   ],
+   "abstain_FR": [
+    0.030959752321981424,
+    0.0,
+    0.0817674543181953
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.05133379715102374
+   ],
+   "abstain_coverage": [
+    0.5228758169934641,
+    0.43788807189542484,
+    0.6053921568627451
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5046875,
+    0.48265739204893593,
+    0.5265500933668913
+   ],
+   "answered_pass_shift": [
+    0.0030535130718953862,
+    -0.01891722583764604,
+    0.024274509283801256
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9878597167943968,
+    0.9073565301652236,
+    1.0786311781889568
+   ],
+   "n_graded": 1224,
+   "n_abstained": 584,
+   "n_silent_FR": 10,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.015625,
+    0.007517562987073468,
+    0.028546718292350212
+   ],
+   "silent_task_rate": [
+    0.0273972602739726,
+    0.0033353288931166616,
+    0.09548916383778924
+   ],
+   "abstain_any_coverage": [
+    0.31862745098039214,
+    0.23937908496732027,
+    0.4011437908496732
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.015384615384615385,
+    0.005666266113238796,
+    0.03318353243704124
+   ],
+   "n_gold_wrong": 45,
+   "n_gold_wrong_silent": 3,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.1969814241486068,
+    0.13365016559799592,
+    0.2597536202431332
+   ],
+   "n_tests_unsignalled": 9746,
+   "n_test_flips_silent": 232,
+   "test_flip_silent_rate": [
+    0.023804637800123127,
+    0.020869853022708287,
+    0.02702851513901831
+   ],
+   "n_strict_FR": 264,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9621212121212122,
+    0.9044110323412233,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.48032786885245904,
+    0.39934520047749456,
+    0.5643637276984653
+   ],
+   "triage_recall_any": [
+    0.9772727272727273,
+    0.9291126831257647,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.9053030303030303,
+    0.8174539170506913,
+    0.977861813544606
+   ],
+   "triage_false_alarm_core": [
+    0.3639344262295082,
+    0.28125,
+    0.44426229508196724
+   ],
+   "triage_false_alarm_any": [
+    0.6836065573770492,
+    0.6036099277394305,
+    0.7635542192840293
+   ],
+   "n_false_rejects": 264,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "ghostgap": 214,
+    "none": 25,
+    "attributeerror": 16,
+    "collect_error": 11,
+    "importerror": 10,
+    "ghost_import": 6,
+    "nameerror": 5
+   }
+  },
+  "fp_base+trace_f0": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.2356712061801643,
+   "disclosure_mean": 0.267239742104268,
+   "disclosure_py_median": 0.4297175893825689,
+   "disclosure_py_mean": 0.4577347149302176,
+   "facts_bytes_median": 28668.5,
+   "facts_files_median": 7.5,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.6176470588235294,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.6176470588235294,
+   "valid_validated": 0.7058823529411765,
+   "kept_test_frac": 0.7213622291021672,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.3811074918566775,
+    0.2942969987329743,
+    0.4764227642276423
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.8088235294117647,
+    0.761437908496732,
+    0.8521241830065359
+   ],
+   "strict_valid_envs": 63,
+   "strict_FR_on_valid_envs": [
+    0.021052631578947368,
+    0.005249343832020997,
+    0.04233367105707528
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.05687235233201625
+   ],
+   "validated_envs": 72,
+   "validated_FR": [
+    0.018433179723502304,
+    0.0023148148148148147,
+    0.038993066540124424
+   ],
+   "validated_FA": [
+    0.011627906976744186,
+    0.0023148148148148147,
+    0.02546296296296296
+   ],
+   "validated_tasks_with_FA": 4,
+   "abstain_coverage_pos": [
+    0.5553745928338762,
+    0.45675138556041467,
+    0.6449655729456316
+   ],
+   "abstain_coverage_neg": [
+    0.5901639344262295,
+    0.5057655891988109,
+    0.6737704918032786
+   ],
+   "abstain_FR": [
+    0.017595307917888565,
+    0.0,
+    0.05421686746987952
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.0506294079544037
+   ],
+   "abstain_coverage": [
+    0.5727124183006536,
+    0.4852941176470588,
+    0.6536151960784312
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.4864479315263909,
+    0.45869991354570666,
+    0.5119895643604255
+   ],
+   "answered_pass_shift": [
+    -0.015186055401713694,
+    -0.04188557400631705,
+    0.009746779850151448
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.062641219172155,
+    0.961753943576512,
+    1.1828246446520636
+   ],
+   "n_graded": 1224,
+   "n_abstained": 523,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.008559201141226819,
+    0.0031473671957240514,
+    0.018536103903425992
+   ],
+   "silent_task_rate": [
+    0.013513513513513514,
+    0.0003420740196647972,
+    0.07300738850966484
+   ],
+   "abstain_any_coverage": [
+    0.3415032679738562,
+    0.25978349673202616,
+    0.42401960784313725
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.014354066985645933,
+    0.005285426054920888,
+    0.03097956070954812
+   ],
+   "n_gold_wrong": 39,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.19515701017249004,
+    0.12479243274063029,
+    0.26354182568944295
+   ],
+   "n_tests_unsignalled": 10182,
+   "n_test_flips_silent": 196,
+   "test_flip_silent_rate": [
+    0.019249656256138285,
+    0.016669899983494718,
+    0.022109288536157623
+   ],
+   "n_strict_FR": 234,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9743589743589743,
+    0.9181724782067248,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.4098360655737705,
+    0.3262295081967213,
+    0.4942344108011892
+   ],
+   "triage_recall_any": [
+    0.9743589743589743,
+    0.9181724782067248,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.9615384615384616,
+    0.8956176977590501,
+    1.0
+   ],
+   "triage_false_alarm_core": [
+    0.2901639344262295,
+    0.21475409836065573,
+    0.37214159434265504
+   ],
+   "triage_false_alarm_any": [
+    0.6491803278688525,
+    0.5657715902193705,
+    0.7311585414933862
+   ],
+   "n_false_rejects": 234,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "ghostgap": 182,
+    "none": 28,
+    "collect_error": 24,
+    "ghost_import": 18,
+    "importerror": 18,
+    "attributeerror": 12
+   }
+  },
+  "fp_base_funcs": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.23365484789816354,
+   "disclosure_mean": 0.26345939319824,
+   "disclosure_py_median": 0.4260729794079419,
+   "disclosure_py_mean": 0.4523235011077377,
+   "facts_bytes_median": 26193.5,
+   "facts_files_median": 7.0,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.7647058823529411,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.7647058823529411,
+   "valid_validated": 0.803921568627451,
+   "kept_test_frac": 0.8513931888544891,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.22312703583061888,
+    0.14167658735396133,
+    0.30407742114880426
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.8880718954248366,
+    0.8472222222222222,
+    0.928921568627451
+   ],
+   "strict_valid_envs": 78,
+   "strict_FR_on_valid_envs": [
+    0.01702127659574468,
+    0.0,
+    0.046418418794250134
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.04619242032804872
+   ],
+   "validated_envs": 82,
+   "validated_FR": [
+    0.024291497975708502,
+    0.0020242914979757085,
+    0.05694949842643566
+   ],
+   "validated_FA": [
+    0.004081632653061225,
+    0.0,
+    0.010245901639344262
+   ],
+   "validated_tasks_with_FA": 2,
+   "abstain_coverage_pos": [
+    0.7117263843648208,
+    0.625179043248505,
+    0.7967562163446309
+   ],
+   "abstain_coverage_neg": [
+    0.7557377049180328,
+    0.6823993431943184,
+    0.8229580639102787
+   ],
+   "abstain_FR": [
+    0.018306636155606407,
+    0.0,
+    0.050808314087759814
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.04198701530414447
+   ],
+   "abstain_coverage": [
+    0.7336601307189542,
+    0.6617647058823529,
+    0.8039419934640522
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.4866369710467706,
+    0.46153846153846156,
+    0.5093774072682641
+   ],
+   "answered_pass_shift": [
+    -0.014997015881333953,
+    -0.03939972707597891,
+    0.007504662754690647
+   ],
+   "coverage_ratio_neg_to_pos": [
+    1.061837416063323,
+    0.9704183152325483,
+    1.1710358987658374
+   ],
+   "n_graded": 1224,
+   "n_abstained": 326,
+   "n_silent_FR": 8,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.008908685968819599,
+    0.0038537601150908964,
+    0.017477851182476797
+   ],
+   "silent_task_rate": [
+    0.02247191011235955,
+    0.002733133384090607,
+    0.07882812431832606
+   ],
+   "abstain_any_coverage": [
+    0.43709150326797386,
+    0.3480392156862745,
+    0.5220792483660129
+   ],
+   "n_silent_any": 2,
+   "silent_rate_any": [
+    0.003738317757009346,
+    0.0004530486858899662,
+    0.013438310762027677
+   ],
+   "n_gold_wrong": 24,
+   "n_gold_wrong_silent": 2,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.08132463511720478,
+    0.01759827872855972,
+    0.14886231843252454
+   ],
+   "n_tests_unsignalled": 12867,
+   "n_test_flips_silent": 23,
+   "test_flip_silent_rate": [
+    0.0017875184580710343,
+    0.001133460302758668,
+    0.002680955425375771
+   ],
+   "n_strict_FR": 137,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.9416058394160584,
+    0.8437192421259843,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.2442622950819672,
+    0.1770419360897212,
+    0.31760065680568156
+   ],
+   "triage_recall_any": [
+    0.9854014598540146,
+    0.9548872180451128,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.8394160583941606,
+    0.6893939393939394,
+    0.9586221145625534
+   ],
+   "triage_false_alarm_core": [
+    0.09344262295081968,
+    0.05217399775861282,
+    0.14286877617496502
+   ],
+   "triage_false_alarm_any": [
+    0.5409836065573771,
+    0.4540945858498706,
+    0.6348723242742699
+   ],
+   "n_false_rejects": 137,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "ghostgap": 98,
+    "none": 22,
+    "collect_error": 12,
+    "importerror": 12,
+    "ghost_import": 6,
+    "nameerror": 5
+   }
+  },
+  "fp_both_funcs": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.23365484789816354,
+   "disclosure_mean": 0.2675152522116445,
+   "disclosure_py_median": 0.4281461884414707,
+   "disclosure_py_mean": 0.4617847171567856,
+   "facts_bytes_median": 26193.5,
+   "facts_files_median": 7.0,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.9509803921568627,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.9509803921568627,
+   "valid_validated": 0.9803921568627451,
+   "kept_test_frac": 0.9938080495356038,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.06351791530944625,
+    0.024429967426710098,
+    0.10894308943089431
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.9681372549019608,
+    0.9452614379084967,
+    0.9877450980392157
+   ],
+   "strict_valid_envs": 97,
+   "strict_FR_on_valid_envs": [
+    0.017123287671232876,
+    0.0017064846416382253,
+    0.04259125477495914
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.037315636908736065
+   ],
+   "validated_envs": 100,
+   "validated_FR": [
+    0.023255813953488372,
+    0.0033277870216306157,
+    0.05003311258278128
+   ],
+   "validated_FA": [
+    0.0016722408026755853,
+    0.0,
+    0.0050337685409734345
+   ],
+   "validated_tasks_with_FA": 1,
+   "abstain_coverage_pos": [
+    0.8615635179153095,
+    0.7908496732026143,
+    0.9186991869918699
+   ],
+   "abstain_coverage_neg": [
+    0.7868852459016393,
+    0.7177644994419164,
+    0.851063829787234
+   ],
+   "abstain_FR": [
+    0.015122873345935728,
+    0.0,
+    0.04461174222757574
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.04105262905807801
+   ],
+   "abstain_coverage": [
+    0.8243464052287581,
+    0.7573529411764706,
+    0.8815563725490194
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5242814667988107,
+    0.5111111111111111,
+    0.5386253852741415
+   ],
+   "answered_pass_shift": [
+    0.022647479870706144,
+    0.009731885249472359,
+    0.03661251396208467
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9133223837119215,
+    0.8635176588823019,
+    0.961807212312924
+   ],
+   "n_graded": 1224,
+   "n_abstained": 215,
+   "n_silent_FR": 8,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.007928642220019821,
+    0.003429059647804279,
+    0.015562531339038996
+   ],
+   "silent_task_rate": [
+    0.02197802197802198,
+    0.0026728114266242626,
+    0.07714539275460174
+   ],
+   "abstain_any_coverage": [
+    0.5016339869281046,
+    0.41011029411764705,
+    0.5915032679738562
+   ],
+   "n_silent_any": 2,
+   "silent_rate_any": [
+    0.003257328990228013,
+    0.00039472136874788705,
+    0.011716636036702035
+   ],
+   "n_gold_wrong": 5,
+   "n_gold_wrong_silent": 2,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.007518796992481203,
+    0.0028687850840360494,
+    0.013730589174506369
+   ],
+   "n_tests_unsignalled": 15215,
+   "n_test_flips_silent": 23,
+   "test_flip_silent_rate": [
+    0.0015116661189615512,
+    0.0009585004386088495,
+    0.0022673832626873567
+   ],
+   "n_strict_FR": 39,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.7948717948717948,
+    0.48566820276497696,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.21311475409836064,
+    0.14893617021276595,
+    0.2822355005580835
+   ],
+   "triage_recall_any": [
+    0.9487179487179487,
+    0.85,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.5128205128205128,
+    0.17941176470588235,
+    0.8333333333333334
+   ],
+   "triage_false_alarm_core": [
+    0.06393442622950819,
+    0.029604047835105004,
+    0.10492666091458148
+   ],
+   "triage_false_alarm_any": [
+    0.5163934426229508,
+    0.42762594444921437,
+    0.608559765052976
+   ],
+   "n_false_rejects": 39,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "none": 15,
+    "ghostgap": 13,
+    "ghost_import": 6,
+    "importerror": 6,
+    "nameerror": 5
+   }
+  },
+  "fp_both_funcs_nofacts": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.23365484789816354,
+   "disclosure_mean": 0.2675152522116445,
+   "disclosure_py_median": 0.4281461884414707,
+   "disclosure_py_mean": 0.4617847171567856,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.9607843137254902,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.9607843137254902,
+   "valid_validated": 0.9901960784313726,
+   "kept_test_frac": 0.9969040247678018,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.05374592833876222,
+    0.016312549484300522,
+    0.09740259740259741
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.9730392156862745,
+    0.9509803921568627,
+    0.9918300653594772
+   ],
+   "strict_valid_envs": 98,
+   "strict_FR_on_valid_envs": [
+    0.015254237288135594,
+    0.0,
+    0.04047388450845448
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03694198703519287
+   ],
+   "validated_envs": 101,
+   "validated_FR": [
+    0.02138157894736842,
+    0.001644736842105263,
+    0.047933884297520664
+   ],
+   "validated_FA": [
+    0.0016556291390728477,
+    0.0,
+    0.004991680532445923
+   ],
+   "validated_tasks_with_FA": 1,
+   "abstain_coverage_pos": [
+    0.6058631921824105,
+    0.5081492099286696,
+    0.6959349593495935
+   ],
+   "abstain_coverage_neg": [
+    0.5557377049180328,
+    0.4687115778688525,
+    0.6398026315789473
+   ],
+   "abstain_FR": [
+    0.016129032258064516,
+    0.0,
+    0.04878048780487805
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.05687235233201625
+   ],
+   "abstain_coverage": [
+    0.5808823529411765,
+    0.48937908496732024,
+    0.6666666666666666
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5232067510548524,
+    0.510796382562687,
+    0.5367858025024894
+   ],
+   "answered_pass_shift": [
+    0.0215727641267478,
+    0.009418234067666726,
+    0.03500712688258347
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9172659968270755,
+    0.8691332461416811,
+    0.9630223474861026
+   ],
+   "n_graded": 1224,
+   "n_abstained": 513,
+   "n_silent_FR": 6,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.008438818565400843,
+    0.0031030128821734745,
+    0.018276696359000186
+   ],
+   "silent_task_rate": [
+    0.015625,
+    0.00039551251405066395,
+    0.08401032643435369
+   ],
+   "abstain_any_coverage": [
+    0.3668300653594771,
+    0.27939133986928105,
+    0.45508578431372537
+   ],
+   "n_silent_any": 0,
+   "silent_rate_any": [
+    0.0,
+    0.0,
+    0.008182109979635342
+   ],
+   "n_gold_wrong": 4,
+   "n_gold_wrong_silent": 1,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.003869969040247678,
+    0.0010952917487115595,
+    0.00749536406446677
+   ],
+   "n_tests_unsignalled": 9589,
+   "n_test_flips_silent": 13,
+   "test_flip_silent_rate": [
+    0.0013557200959432682,
+    0.0007220550936907702,
+    0.0023172068482434772
+   ],
+   "n_strict_FR": 33,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.8181818181818182,
+    0.45454545454545453,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.44426229508196724,
+    0.36019736842105265,
+    0.5312884221311474
+   ],
+   "triage_recall_any": [
+    1.0,
+    0.5903836027749966,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.5757575757575758,
+    0.21208133971291868,
+    0.9310344827586207
+   ],
+   "triage_false_alarm_core": [
+    0.06229508196721312,
+    0.027959378510932505,
+    0.10310965630114566
+   ],
+   "triage_false_alarm_any": [
+    0.6459016393442623,
+    0.5586632806265301,
+    0.7320261437908496
+   ],
+   "n_false_rejects": 33,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "none": 15,
+    "ghostgap": 12,
+    "ghost_import": 6,
+    "importerror": 6
+   }
+  },
+  "fp_base_files": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.37268614782585024,
+   "disclosure_mean": 0.36892637320851634,
+   "disclosure_py_median": 0.7202599507714038,
+   "disclosure_py_mean": 0.660742926938319,
+   "disclosure_files_median": 10.0,
+   "gold_pass_strict": 0.9607843137254902,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.9607843137254902,
+   "valid_validated": 0.9705882352941176,
+   "kept_test_frac": 0.9868421052631579,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.030944625407166124,
+    0.0016260162601626016,
+    0.06873977086743044
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.9844771241830066,
+    0.9656862745098039,
+    0.9991830065359477
+   ],
+   "strict_valid_envs": 98,
+   "strict_FR_on_valid_envs": [
+    0.001694915254237288,
+    0.0,
+    0.005119672704996935
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03694198703519287
+   ],
+   "validated_envs": 99,
+   "validated_FR": [
+    0.0016778523489932886,
+    0.0,
+    0.00505902192242833
+   ],
+   "validated_FA": [
+    0.0,
+    0.0,
+    0.03657574498347893
+   ],
+   "validated_tasks_with_FA": 0,
+   "abstain_coverage_pos": [
+    0.9315960912052117,
+    0.8729641693811075,
+    0.9803921568627451
+   ],
+   "abstain_coverage_neg": [
+    0.8836065573770492,
+    0.8245901639344262,
+    0.9328996314837992
+   ],
+   "abstain_FR": [
+    0.02097902097902098,
+    0.0,
+    0.05253940455341506
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.03808607757001057
+   ],
+   "abstain_coverage": [
+    0.9076797385620915,
+    0.8537581699346405,
+    0.951797385620915
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5148514851485149,
+    0.5056704821483415,
+    0.5260624055732751
+   ],
+   "answered_pass_shift": [
+    0.013217498220410295,
+    0.004373114210714959,
+    0.024101316381638187
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9484867591424969,
+    0.9080130625608297,
+    0.982658912645066
+   ],
+   "n_graded": 1224,
+   "n_abstained": 113,
+   "n_silent_FR": 12,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.010801080108010801,
+    0.005593182225103604,
+    0.01879123314842526
+   ],
+   "silent_task_rate": [
+    0.020618556701030927,
+    0.002506829763817272,
+    0.07250214992639115
+   ],
+   "abstain_any_coverage": [
+    0.5106209150326797,
+    0.4166666666666667,
+    0.6021241830065359
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.0096,
+    0.003530948511084789,
+    0.020777338548799328
+   ],
+   "n_gold_wrong": 4,
+   "n_gold_wrong_silent": 2,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.010227775320654577,
+    0.00010521360628237856,
+    0.02385828720349617
+   ],
+   "n_tests_unsignalled": 16666,
+   "n_test_flips_silent": 105,
+   "test_flip_silent_rate": [
+    0.006300252010080404,
+    0.005155788857928096,
+    0.007621774843017923
+   ],
+   "n_strict_FR": 19,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.3684210526315789,
+    0.0,
+    1.0
+   ],
+   "triage_false_alarm": [
+    0.11639344262295082,
+    0.06710036851620081,
+    0.17540983606557378
+   ],
+   "triage_recall_any": [
+    0.6842105263157895,
+    0.14285714285714285,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.0,
+    0.0,
+    0.6023646356164746
+   ],
+   "triage_false_alarm_core": [
+    0.001639344262295082,
+    0.0,
+    0.00494254326585871
+   ],
+   "triage_false_alarm_any": [
+    0.49836065573770494,
+    0.40721590360282045,
+    0.5954392319329811
+   ],
+   "n_false_rejects": 19,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "collect_error": 12,
+    "modnotfound": 6,
+    "importerror": 6,
+    "filenotfound": 6,
+    "none": 1
+   }
+  },
+  "fp_gold_files": {
+   "n_tasks": 102,
+   "n_excluded_degenerate_footprint": 0,
+   "disclosure_median": 0.37268614782585024,
+   "disclosure_mean": 0.3691416341014083,
+   "disclosure_py_median": 0.7202599507714038,
+   "disclosure_py_mean": 0.661195532170327,
+   "disclosure_files_median": 10.5,
+   "gold_pass_strict": 0.9803921568627451,
+   "base_fail_strict": 1.0,
+   "valid_strict": 0.9803921568627451,
+   "valid_validated": 0.9901960784313726,
+   "kept_test_frac": 0.9922600619195047,
+   "leak_runs": 0,
+   "n_runs": 1428,
+   "strict_FR": [
+    0.019543973941368076,
+    0.0,
+    0.048939641109298535
+   ],
+   "strict_FA": [
+    0.0,
+    0.0,
+    0.03551932665788406
+   ],
+   "strict_acc": [
+    0.9901960784313726,
+    0.9754901960784313,
+    1.0
+   ],
+   "strict_valid_envs": 100,
+   "strict_FR_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03621669264517641
+   ],
+   "strict_FA_on_valid_envs": [
+    0.0,
+    0.0,
+    0.03621669264517641
+   ],
+   "validated_envs": 101,
+   "validated_FR": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "validated_FA": [
+    0.0,
+    0.0,
+    0.03586462039000372
+   ],
+   "validated_tasks_with_FA": 0,
+   "abstain_coverage_pos": [
+    0.9315960912052117,
+    0.8823481274670261,
+    0.9802971789765627
+   ],
+   "abstain_coverage_neg": [
+    0.8885245901639345,
+    0.830578936618507,
+    0.9380097879282219
+   ],
+   "abstain_FR": [
+    0.02097902097902098,
+    0.0,
+    0.05253940455341506
+   ],
+   "abstain_FA": [
+    0.0,
+    0.0,
+    0.03808607757001057
+   ],
+   "abstain_coverage": [
+    0.9101307189542484,
+    0.8570261437908496,
+    0.954248366013072
+   ],
+   "real_pass_rate": [
+    0.5016339869281046,
+    0.49836601307189543,
+    0.5049019607843137
+   ],
+   "answered_pass_rate": [
+    0.5134649910233393,
+    0.5044161862252805,
+    0.5244489010588187
+   ],
+   "answered_pass_shift": [
+    0.011831004095234743,
+    0.0031695065216771345,
+    0.02234647633476122
+   ],
+   "coverage_ratio_neg_to_pos": [
+    0.9537659062249227,
+    0.9144250924481533,
+    0.9874014408077599
+   ],
+   "n_graded": 1224,
+   "n_abstained": 110,
+   "n_silent_FR": 12,
+   "n_silent_FA": 0,
+   "silent_rate": [
+    0.010771992818671455,
+    0.0055780871412842385,
+    0.018740832687063915
+   ],
+   "silent_task_rate": [
+    0.020618556701030927,
+    0.002506829763817272,
+    0.07250214992639115
+   ],
+   "abstain_any_coverage": [
+    0.511437908496732,
+    0.41748366013071897,
+    0.6021241830065359
+   ],
+   "n_silent_any": 6,
+   "silent_rate_any": [
+    0.009584664536741214,
+    0.0035252953400311355,
+    0.02074433552516424
+   ],
+   "n_gold_wrong": 2,
+   "n_gold_wrong_silent": 2,
+   "n_base_wrong": 0,
+   "n_base_wrong_silent": 0,
+   "n_tests_compared": 18088,
+   "test_flip_rate": [
+    0.00696594427244582,
+    0.0,
+    0.018365002743378378
+   ],
+   "n_tests_unsignalled": 16160,
+   "n_test_flips_silent": 105,
+   "test_flip_silent_rate": [
+    0.006497524752475247,
+    0.005317317133279194,
+    0.007860263227886162
+   ],
+   "n_strict_FR": 12,
+   "n_strict_FA": 0,
+   "triage_recall": [
+    0.0,
+    0.0,
+    0.841886116991581
+   ],
+   "triage_false_alarm": [
+    0.11147540983606558,
+    0.06199021207177814,
+    0.16942106338149288
+   ],
+   "triage_recall_any": [
+    0.5,
+    0.0,
+    1.0
+   ],
+   "triage_recall_core": [
+    0.0,
+    0.0,
+    0.841886116991581
+   ],
+   "triage_false_alarm_core": [
+    0.001639344262295082,
+    0.0,
+    0.00494254326585871
+   ],
+   "triage_false_alarm_any": [
+    0.4967213114754098,
+    0.4061925605284835,
+    0.5934503073770491
+   ],
+   "n_false_rejects": 12,
+   "n_true_rejects": 610,
+   "false_reject_causes": {
+    "collect_error": 6,
+    "filenotfound": 6
+   }
+  }
+ },
+ "errors": []
+}
