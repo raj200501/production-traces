@@ -30,12 +30,13 @@ import time
 import tokenize
 import warnings
 from dataclasses import dataclass, field
-from typing import Iterable, Optional
+from typing import Container, Iterable, Optional
 
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
 KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
+NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name: maybe directories
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 UNMADE_MANIFEST = ".ghost_unmade"  # paths known to exist that the ghost does not make
@@ -908,6 +909,7 @@ class GhostFile:
     total: Optional[int] = None
     kept: int = 0  # witnessed lines that survived repair
     module_gap: bool = False  # top-level statements are missing: module names may be undefined
+    name_only: bool = False  # known only to exist: a data file, or a directory with a dot in its name
     kept_lines: Optional[list] = None  # witnessed line numbers that survived repair (filled files)
 
 
@@ -1644,6 +1646,12 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
                             for _ln in _gfh if _ln.strip()}
     except Exception:
         _ghost_cdirs = set()
+    try:
+        with open(_gos.path.join(_ghost_root, ".ghost_name_only")) as _gfh:
+            _ghost_named = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+                            for _ln in _gfh if _ln.strip()}
+    except Exception:
+        _ghost_named = set()
     _ghost_rootr = _gos.path.realpath(_ghost_root)
     def _ghost_list_hook(ev, args):
         if ev != "os.listdir" and ev != "os.scandir":
@@ -1653,6 +1661,12 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
             if isinstance(p, int):
                 return
             rp = _gos.path.realpath(_gos.fsdecode(_gos.fspath(p)) if p is not None else ".")
+            if rp in _ghost_named:
+                # a name a trace showed with a dot in it is written as an empty file, but it may be a
+                # directory of the repository (changelog.d): listing it is a gap, not an error
+                if not _ghost_by_importer():
+                    _ghost_note("dirgap", _gos.path.relpath(rp, _ghost_rootr))
+                return
             if rp in _ghost_cdirs or not (rp == _ghost_rootr or rp.startswith(_ghost_rootr + _gos.sep)):
                 return
             rel = _gos.path.relpath(rp, _ghost_rootr)
@@ -2387,6 +2401,15 @@ def _listing_noise(exists: Iterable[str]) -> set[str]:
     return {os.path.join(d, n) for d in shown for n in names.get(d, set()) & _LS_NOISE}
 
 
+def through_file(path: str, files: Container[str] = ()) -> bool:
+    """Whether a component of ``path`` before its last is a file: one of ``files``, or a name
+    ending in ``.py``, which the builder takes for a module. No real path runs through a file, but
+    a trace can yield one (``ls FILE`` read as a listing of a directory), and taking its parents
+    for directories turns the file into a directory."""
+    parts = path.split("/")
+    return any(parts[i].endswith(".py") or "/".join(parts[: i + 1]) in files for i in range(len(parts) - 1))
+
+
 @dataclass
 class GhostRepo:
     files: dict[str, GhostFile] = field(default_factory=dict)
@@ -2405,9 +2428,16 @@ class GhostRepo:
         be regular files / directories. ``complete_dirs``: directories known to hold nothing else
         (listing any other directory of the repository is logged as a ``dirgap``). ``facts``: the
         static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on the ones that
-        are reconstructed in part."""
+        are reconstructed in part. A path through a file of ``lines`` or ``files_exist``, or
+        through a ``.py`` name, is malformed and dropped (``through_file``); other names in
+        ``exists`` may be directories (``changelog.d``)."""
+        files_exist = set(files_exist)
+        known = set(lines) | files_exist
+        lines = {p: d for p, d in lines.items() if not through_file(p, known)}
+        exists = {p for p in exists if not through_file(p, known)}
+        files_exist = {p for p in files_exist if not through_file(p, known)}
         g = GhostRepo()
-        g.dirs = set(dirs_exist)
+        g.dirs = {d for d in dirs_exist if not through_file(d, known)}
         g.complete_dirs = set(complete_dirs)
         g.facts = dict(facts or {})
         for path, d in lines.items():
@@ -2435,7 +2465,7 @@ class GhostRepo:
                                       kept_lines=kept_lines if kind == "filled" else None)
         exists = {p for p in exists if not _misread(p)} - _listing_noise(exists)
         dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
-        dirs |= {d2 for d in list(dirs) for d2 in _parents(d)}
+        dirs |= {d2 for d in dirs | g.dirs for d2 in _parents(d)}
         for path in exists:
             if path in g.files or path in dirs:
                 continue
@@ -2443,8 +2473,9 @@ class GhostRepo:
                 base = os.path.basename(path)
                 if "." in base.lstrip(".") and not base.endswith((".egg-info", ".dist-info")):
                     # known to exist, never shown: present (so existence checks agree with the real
-                    # repository) and empty, and reading it is logged as a data gap
-                    g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None)
+                    # repository) and empty, and reading it is logged as a data gap. It may be a
+                    # directory (changelog.d, conda.recipe): listing it is logged too
+                    g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None, name_only=True)
                 continue
             if path.endswith("__init__.py"):
                 # known to exist, never seen: empty, but its names are unknown (re-exports, __all__,
@@ -2493,6 +2524,8 @@ class GhostRepo:
         partial = sorted(p for p, gf in self.files.items() if gf.module_gap)
         with open(os.path.join(root, PARTIAL_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial))
+        with open(os.path.join(root, NAME_ONLY_MANIFEST), "w") as fh:
+            fh.write("".join(p + "\n" for p, gf in sorted(self.files.items()) if gf.name_only))
         # data the ghost has only in part, including reconstructed modules (read as text, they
         # are not the real source)
         partial_data = sorted(p for p, gf in self.files.items()

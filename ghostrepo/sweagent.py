@@ -40,6 +40,7 @@ DIFF_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 HYPOTHETICAL = "This is how your edit would have looked if applied"
 ORIGINAL = "This is the original code before your edit"
+NO_OUTPUT = "Your command ran successfully and did not produce any output."
 
 # shell commands that may write files; targets are resolved where the syntax allows it
 WRITE_CMDS = {"rm", "mv", "cp", "touch", "tee", "truncate", "patch", "chmod", "ln", "dd", "install"}
@@ -346,7 +347,7 @@ class SweAgentParser:
                 if rel is None or obs.startswith("cat: "):
                     return
                 body = _strip_footer(obs)
-                if body.strip() == "Your command ran successfully and did not produce any output.":
+                if body.strip() == NO_OUTPUT:
                     return
                 rows = body.split("\n")
                 if rows and rows[-1] == "":
@@ -434,14 +435,25 @@ class SweAgentParser:
                     self.exists(self.resolve(ln))
         else:
             args = [t for t in toks[1:] if not t.startswith("-")]
-            if any("l" in t for t in toks[1:] if t.startswith("-")) or len(args) > 1:
-                return  # long format / multiple dirs: skip
+            if set("".join(t for t in toks[1:] if t.startswith("-"))) & set("lnogsiZ") or len(args) > 1:
+                # the long format (also -n, -o, -g) and the flags that add a column (-s, -i, -Z) print
+                # more than names; several operands print one listing each
+                return
+            if body.lstrip().startswith("ls:") or body.strip() == NO_OUTPUT:
+                # an error (no such path, bad option) lists nothing. An empty listing shows a
+                # directory, but mostly one the agent made, not one of the base repository
+                return
             d = self.resolve(args[0]) if args else (self.cwd or self.root or "/")
-            for ln in body.split("\n"):
-                for name in ln.split():
-                    name = name.rstrip("/*@=|")
-                    if name and name not in (".", "..") and not name.startswith("ls:"):
-                        self.exists(posixpath.join(d, name))
+            echo = body.strip()
+            if echo and self.resolve(echo.rstrip("/*@=|")) == d:
+                # ``ls FILE`` (and ``ls -d DIR``) prints the operand itself, not entries of it, even
+                # when a space in its name splits it in two. A directory whose one entry has its name
+                # prints the same: the operand exists either way
+                self.exists(d)
+                return
+            for name in (t.rstrip("/*@=|") for t in body.split()):
+                if name and name not in (".", "..") and not name.startswith("ls:"):
+                    self.exists(posixpath.join(d, name))
 
     def _desync_path(self, tok: str) -> None:
         tok = tok.strip().strip("'\"")
