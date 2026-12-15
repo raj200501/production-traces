@@ -174,6 +174,36 @@ def test_a_hidden_method_keeps_its_kind_for_code_that_inspects_it(tmp_path, py):
     assert _drain(log) == ["gap m.py:7"]
 
 
+NEXT = ("import enum\n"                                              # 1
+        "class Kind(enum.Enum):\n"                                   # 2
+        "    def _generate_next_value_(name, start, count, last):\n"  # 3 hidden: must precede members
+        "        return name.lower()\n"                              # 4 hidden
+        "    RED = enum.auto()\n")                                   # 5
+ALIAS = ("class Money:\n"                       # 1
+         "    def __add__(self, other):\n"      # 2 hidden
+         "        return self.n + other\n"      # 3 hidden
+         "    __radd__ = __add__\n"             # 4
+         "    def __init__(self, n):\n"         # 5
+         "        self.n = n\n")                # 6
+
+
+def test_a_hidden_method_is_bound_where_it_is_defined_for_the_class_body_after_it(tmp_path, py):
+    script = "def load():\n    from pkg import m\n    return m.Kind.RED.value\nprint(show(load))\n"
+    root, env = _real(tmp_path, NEXT)
+    assert _run(py, root, env, script) == "'red'"
+    root, log, env = _ghost(tmp_path / "n", NEXT, {3, 4}, with_facts=False)
+    assert _run(py, root, env, script) == "1" and _drain(log) == []  # the default numbering, silently
+    root, log, env = _ghost(tmp_path / "f", NEXT, {3, 4})
+    assert _run(py, root, env, script) == "__GhostGap__"  # auto() calls it when the class is made
+    assert _drain(log) == ["gap m.py:3"]
+    script = "from pkg import m\nprint([show(lambda: m.Money(2).n), show(lambda: 1 + m.Money(2))])\n"
+    root, env = _real(tmp_path / "a", ALIAS)
+    assert _run(py, root, env, script) == "['2', '3']"
+    root, log, env = _ghost(tmp_path / "af", ALIAS, {2, 3})
+    assert _run(py, root, env, script) == "['2', '__GhostGap__']"  # the module imports; the call is a gap
+    assert _drain(log) == ["gap m.py:2"]
+
+
 HOOKS = ("class Plugin:\n"                                  # 1
          "    registry = []\n"                              # 2
          "    def __init_subclass__(cls, **kw):\n"          # 3 hidden

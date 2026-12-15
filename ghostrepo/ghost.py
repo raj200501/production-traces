@@ -1777,6 +1777,7 @@ def _gx_ghostly(A, x):
     # an expression the gap filler or this loader wrote (it calls or raises a __ghost name)
     return any(isinstance(y, A.Name) and y.id.startswith("__ghost") for y in A.walk(x))
 def _gx_filler(A, st):
+    # a statement the gap filler or this loader wrote: a pass, or a header that is _gx_ghostly
     return isinstance(st, A.Pass) or any(_gx_ghostly(A, h) for h in _gx_header(A, st))
 def _gx_effects(A, scope):
     # lines of scope's own statements that do more than bind names (ghostrepo.scope._effects),
@@ -2005,9 +2006,16 @@ def _ghost_facts_code(src, facts, filename):
             top_notes = []
             first, branch = _gx_fields(A, node, f, scopes)
             decorated = any(not _gx_ghostly(A, d) for d in node.decorator_list)
+            bound = _gx_bindlines(A, node)
             for at, n, final in _gx_namespace(A, node, f, filename, top_notes, scopes):
-                loc = node.body[-1]
-                node.body.extend(_gx_located(A, st, loc) for st in _gx_standin(A, f, scopes, filename, n, at, final))
+                sts = _gx_standin(A, f, scopes, filename, n, at, final)
+                if not bound.get(n) and _gx_plain(scopes, final, n):
+                    # a function only hidden lines define is bound where it is defined: the body
+                    # after it may use it (__radd__ = __add__; an Enum's _generate_next_value_)
+                    _gx_insert(A, node, node.body, at, sts)
+                else:
+                    loc = node.body[-1]
+                    node.body.extend(_gx_located(A, st, loc) for st in sts)
             for L in top_notes:
                 node.body.append(_gx_located(A, _gx_note(A, filename, L), node.body[-1]))
             for (st, lst, at), L in branch:
