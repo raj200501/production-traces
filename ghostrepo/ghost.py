@@ -34,7 +34,7 @@ from typing import Iterable, Optional
 
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
-KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
+KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: its witnessed lines, and definitions it gave up
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
@@ -85,8 +85,8 @@ def _context_scan(prefix: str) -> tuple:
     """Block structure at the end of ``prefix``. Kinds: module, def, class, loop (a for/while
     body), try (a try body), except, tryelse (the else body of a try), finally, other. Also,
     after the four usual values, facts about the last complete logical line: its first two
-    tokens, whether it ends with a colon (a header waiting for its body), its width, and the
-    kind a body opened after it would have."""
+    tokens, whether it ends with a colon (a header waiting for its body), its width, the line it
+    starts on, and the kind a body opened after it would have."""
     depth = 0
     stack: list[tuple[int, str]] = [(0, "module")]
     stmt_at: dict[int, Optional[str]] = {}  # width -> the compound statement last started there
@@ -96,7 +96,7 @@ def _context_scan(prefix: str) -> tuple:
     first = second = lastsig = None
     cur_w = 0
     info = {"last_first": None, "last_second": None, "last_colon": False, "last_width": None,
-            "pending": "other"}
+            "last_line": None, "pending": "other"}
 
     def kind_of(f, sec, w):
         if f == "def" or (f == "async" and sec == "def"):
@@ -120,7 +120,7 @@ def _context_scan(prefix: str) -> tuple:
         elif first not in ("elif", "else", "except", "finally", "case", "@"):
             stmt_at[cur_w] = None
         info.update(last_first=first, last_second=second, last_colon=lastsig == ":", last_width=cur_w,
-                    pending=kind_of(first, second, cur_w))
+                    last_line=stmt_line, pending=kind_of(first, second, cur_w))
         first = second = lastsig = None
 
     try:
@@ -936,6 +936,7 @@ class GhostFile:
     kept: int = 0  # witnessed lines that survived repair
     module_gap: bool = False  # top-level statements are missing: module names may be undefined
     kept_lines: Optional[list] = None  # witnessed line numbers that survived repair (filled files)
+    lost_lines: Optional[dict] = None  # witnessed definition lines it gave up: line number -> text
 
 
 _FILL_FLAGS: dict[str, bool] = {}
@@ -995,6 +996,9 @@ def _assemble(lines: dict[int, str], total: Optional[int], indent: Optional[list
                                  unlimited=j > end and total is not None, prof=prof)
                 if fill is not None:
                     break
+                back = _widen_back(out, k, lines, nxt)
+                if back is not None:
+                    raise _Rewind(back)
                 dropped.append(j)  # widen the gap over the next witnessed line
                 del lines[j]
                 while j <= end and j not in lines:
@@ -1019,6 +1023,31 @@ def _assemble(lines: dict[int, str], total: Optional[int], indent: Optional[list
         except _Rewind:
             out.extend(_closers("\n".join(out) + "\n").split("\n"))
     return out
+
+
+def _widen_back(out: list[str], k: int, lines: dict[int, str], nxt: Optional[str]) -> Optional[int]:
+    """Where a gap at line ``k`` whose fill does not fit should grow back to, instead of over the
+    next witnessed line ``nxt``, when that line is a statement outside the function the gap ends:
+    first over the witnessed blank and comment lines before the gap (they hold nothing), then one
+    statement of the function at a time. In place of a function's lines the fill raises; in
+    place of what follows the function it may not: a method given up is missing from its class,
+    and looking it up there logs nothing. None when ``nxt`` is inside the function, or the gap
+    already reaches the function's header."""
+    if nxt is None or not _has_code(nxt) or _run_lines([nxt], 10 ** 9) is None:
+        return None
+    depth, in_str, stack, _, info = _context_full("\n".join(out) + ("\n" if out else ""))
+    i_def = next((i for i, (_, kd) in enumerate(stack) if kd == "def"), None)
+    if depth or in_str or i_def is None or _width(nxt) > stack[i_def - 1][0]:
+        return None  # inside a literal the fill's size is not what stops it
+    s = k
+    while s - 1 in lines and not _has_code(lines[s - 1]):
+        s -= 1
+    if s < k:
+        return s
+    s = info["last_line"]
+    if s is None or info["last_width"] <= stack[i_def - 1][0] or any(x not in lines for x in range(s, k)):
+        return None
+    return s
 
 
 def _tab_indented(lines: dict[int, str], indent: Optional[list]) -> bool:
@@ -1104,6 +1133,152 @@ def _neutralize_openers(src: str) -> str:
     return out
 
 
+_DEF_START = re.compile(r"\s*(?:@|(?:async\s+)?def\s|class\s)")
+_DEF_NAME = re.compile(r"\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)")
+_STAND_IN = "__ghost_deco__(__file__, {})(None)"  # a _GhostObj: every use of it is logged as a gap
+
+
+def _defined_name(lines: dict[int, str], k: int) -> Optional[tuple[str, int]]:
+    """The name that the witnessed definition line ``k`` binds, and the line of its def or class:
+    ``k`` itself, or for a decorator line the def or class it decorates, if that is witnessed."""
+    w = _width(lines[k])
+    while k in lines:
+        t = lines[k]
+        m = _DEF_NAME.match(t)
+        if m:
+            return (m.group(1), k) if _width(t) == w else None
+        if _has_code(t) and _width(t) <= w and not t.lstrip().startswith(("@", ")", "]", "}")):
+            return None
+        k += 1
+    return None
+
+
+def _block_children(n: ast.AST) -> list:
+    """The statements of a compound statement's blocks (all clauses), in line order."""
+    out = list(getattr(n, "body", [])) + list(getattr(n, "orelse", [])) + list(getattr(n, "finalbody", []))
+    for h in list(getattr(n, "handlers", [])) + list(getattr(n, "cases", [])):
+        out += h.body
+    return sorted((x for x in out if isinstance(x, ast.stmt)), key=lambda x: x.lineno)
+
+
+def _enclosing(tree: ast.Module, col, L: int, w: int, last: int) -> list[tuple[ast.AST, int]]:
+    """The compound statements of a built file that a line ``L`` at width ``w`` would sit in, the
+    outermost first, each with the last line of its region (up to the next statement outside it:
+    a line after a block's last statement still belongs to it if nothing shallower comes first)."""
+    out: list = []
+    body, limit = tree.body, last
+    while True:
+        i = max((i for i, x in enumerate(body) if x.lineno < L), default=None)
+        if i is None:
+            return out
+        n = body[i]
+        end = body[i + 1].lineno - 1 if i + 1 < len(body) else limit
+        kids = _block_children(n)
+        if L > end or not kids or col(n) >= w:
+            return out
+        out.append((n, end))
+        body, limit = kids, end
+
+
+def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: dict) -> Optional[str]:
+    """Bind the name of each witnessed definition outside every function that the build gave up
+    (``lost``: def or class lines, or decorators) to a stand-in that logs when used. Given up, a
+    method would just be missing from its class: an AttributeError nobody logs. The stand-in goes
+    into the class body right after the class, on a blank line there (a witnessed blank line
+    taken for it is given up from ``kept``), else at the end of the module. A module-level name
+    gets one only if something else in the module could answer a lookup of it (another binding,
+    a star import, a module ``__getattr__``): the partial-module hooks log every lookup that
+    fails, while an ``except`` clause or an ``is`` test uses a stand-in without a sound. Left
+    alone: a definition inside a function (the fill there raises), one that a later statement of
+    its scope rebinds, and one whose class the reconstruction does not have (looking the class up
+    fails, and is logged). None if the result does not compile."""
+    lost = sorted(lost)
+    if not lost:
+        return src
+    out = src.split("\n")[:-1]
+    tree = ast.parse(src)
+
+    def col(n):  # in the filler's units: a tab reaches the next multiple of 8
+        return len(out[n.lineno - 1][:n.col_offset].expandtabs(8))
+
+    def rebound(body, name, after):  # a later statement of the body binds the name again
+        for x in body:
+            if x.lineno <= after:
+                continue
+            if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if x.name == name:
+                    return True
+            elif any(isinstance(t, ast.Name) and t.id == name
+                     for t in getattr(x, "targets", None) or [getattr(x, "target", None)]):
+                return True
+        return False
+
+    def answered(name):  # a lookup of the module-level name could find something else
+        if any(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name == "__getattr__"
+               for x in tree.body):
+            return True
+        for x in ast.walk(tree):
+            if isinstance(x, (ast.Import, ast.ImportFrom)):
+                if any(a.name == "*" or (a.asname or a.name.split(".")[0]) == name for a in x.names):
+                    return True
+            elif isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                if x.name == name:
+                    return True
+            elif isinstance(x, ast.Global):
+                if name in x.names:
+                    return True
+            elif isinstance(x, ast.Name) and x.id == name and not isinstance(x.ctx, ast.Load):
+                return True
+        return False
+
+    inner_of: dict = {}  # class node -> (enclosing classes, [(name, line)])
+    module: list = []
+    for L in lost:
+        named = _defined_name(lines, L)
+        if named is None:
+            continue
+        name, at = named
+        w = _width(lines[L])
+        around = [n for n, _ in _enclosing(tree, col, L, w, len(out))]
+        if w and not (around and w in {col(x) for x in _block_children(around[-1])}):
+            continue
+        scopes = [n for n in around if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        if any(not isinstance(n, ast.ClassDef) for n in scopes):
+            continue
+        if rebound(scopes[-1].body if scopes else tree.body, name, at) or not (scopes or answered(name)):
+            continue
+        entry = inner_of.setdefault(scopes[-1], (scopes, []))[1] if scopes else module
+        if name not in [x[0] for x in entry]:
+            entry.append((name, L))
+    tail = [f"{nm} = {_STAND_IN.format(L)}" for nm, L in module]
+    taken: set = set()
+    for cls, (path, items) in sorted(inner_of.items(), key=lambda kv: -col(kv[0])):  # nested: inner first
+        slot = cls.end_lineno + 1
+        while slot in taken or (slot <= len(out) and out[slot - 1].strip().startswith("#")):
+            slot += 1
+        if cls.body[0].lineno > cls.lineno and (slot > len(out) or not out[slot - 1].strip()):
+            # one line in the class body right after its last statement: bound with the class
+            text = _indent(out[cls.body[0].lineno - 1]) + "; ".join(f"{nm} = {_STAND_IN.format(L)}"
+                                                                      for nm, L in items)
+            out += [""] * (slot - len(out))
+            out[slot - 1] = text
+            kept.pop(slot, None)
+            taken.add(slot)
+            continue
+        dotted = ".".join(c.name for c in path)
+        for nm, L in items:
+            tail += [f"try: {dotted}.{nm} = {_STAND_IN.format(L)}",
+                     f"except (Exception, {GAP_EXC}): {DATAGAP_NAME}({L})"]
+    new = "\n".join(out + tail) + "\n"
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(new, "<ghost>", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    return new
+
+
 def build_python_file(lines: dict[int, str], total: Optional[int],
                       indent: Optional[list] = None) -> tuple[Optional[str], str]:
     """Return (source, kind) for a partially witnessed Python file, or (None, 'stub').
@@ -1123,6 +1298,7 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
     build_python_file.last_kept = 0
     build_python_file.last_module_gap = False
     build_python_file.last_kept_lines = None
+    build_python_file.last_lost = {}
     if not lines:
         return None, "stub"
     if total is not None and len(lines) == total and all(k in lines for k in range(1, total + 1)):
@@ -1150,12 +1326,18 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
                 compile(src, "<ghost>", "exec", dont_inherit=True)
             for j in _FILL_FLAGS.get("dropped", ()):
                 wit.pop(j, None)
+            lost = {k: t for k, t in lines.items() if k not in wit and _DEF_START.match(t)
+                    and (indent is None or k > len(indent) or indent[k - 1] != -1)}  # -1: inside a string
+            src = _stand_in_lost(_neutralize_openers(src), lost, lines, wit)
+            if src is None:
+                return None, "stub"
             build_python_file.last_kept = len(wit)
             # any gap may hide module-level statements (a dedent, then new definitions), so every
             # filled file is partial: lookups of its names that fail are logged
             build_python_file.last_module_gap = True
             build_python_file.last_kept_lines = sorted(wit)
-            return _neutralize_openers(src), "filled"
+            build_python_file.last_lost = lost
+            return src, "filled"
         except (SyntaxError, ValueError, RecursionError, MemoryError) as ex:
             L = getattr(ex, "lineno", None) or len(out)
             msg = str(getattr(ex, "msg", ex))
@@ -1187,6 +1369,7 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
 build_python_file.last_kept = 0
 build_python_file.last_module_gap = False
 build_python_file.last_kept_lines = None
+build_python_file.last_lost = {}  # witnessed definition lines the build gave up, by line number
 
 
 STUB_SRC = "__ghost_missing__(__name__)\n"
@@ -2115,7 +2298,7 @@ class GhostRepo:
             total = lengths.get(path)
             kept = len(d)
             module_gap = False
-            kept_lines = None
+            kept_lines = lost_lines = None
             if path.endswith(".py") and total == 0:
                 src, kind = "", "exact"  # a file known to be empty (e.g. a Django models.py)
             elif path.endswith(".py"):
@@ -2123,6 +2306,7 @@ class GhostRepo:
                 kept = build_python_file.last_kept
                 module_gap = build_python_file.last_module_gap
                 kept_lines = build_python_file.last_kept_lines
+                lost_lines = build_python_file.last_lost
                 if src is None:
                     src = "" if path.endswith("__init__.py") else STUB_SRC
                     kind = "init_stub" if path.endswith("__init__.py") else "stub"
@@ -2133,7 +2317,8 @@ class GhostRepo:
                 kind = "nonpy"
             g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept,
                                       module_gap=kind in ("filled", "init_stub") and module_gap,
-                                      kept_lines=kept_lines if kind == "filled" else None)
+                                      kept_lines=kept_lines if kind == "filled" else None,
+                                      lost_lines=lost_lines if kind == "filled" else None)
         dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
         dirs |= {d2 for d in list(dirs) for d2 in _parents(d)}
         for path in exists:
@@ -2192,7 +2377,7 @@ class GhostRepo:
                               or (p.endswith(".py") and gf.kind in ("filled", "stub", "init_stub")))
         with open(os.path.join(root, PARTIAL_DATA_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial_data))
-        known = {p: {"kept": gf.kept_lines, "total": gf.total}
+        known = {p: _known_entry(gf.kept_lines, gf.total, gf.lost_lines)
                  for p, gf in self.files.items() if gf.kind == "filled" and gf.kept_lines is not None}
         with open(os.path.join(root, KNOWN_SIDECAR), "w") as fh:
             json.dump(known, fh)
@@ -2428,6 +2613,15 @@ def edit_known(known: dict[int, str], total: int,
     return {k + 1: t for k, t in enumerate(cells) if t is not None}, len(cells)
 
 
+def _known_entry(kept: list, total: Optional[int], lost: Optional[dict]) -> dict:
+    """A filled file's KNOWN_SIDECAR entry: the witnessed lines it has verbatim, its length, and
+    the text of the witnessed definition lines the build gave up."""
+    out = {"kept": kept, "total": total}
+    if lost:
+        out["lost"] = {str(k): t for k, t in sorted(lost.items())}
+    return out
+
+
 def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> list[str]:
     """Apply a unified diff to a directory as positional edits. Returns the paths it wrote.
 
@@ -2485,6 +2679,9 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                 glines = fh.read().split("\n")
             total = entry.get("total") or len(glines)
             known = {k: glines[k - 1] for k in entry["kept"] if 1 <= k <= len(glines)}
+            # the definitions the build gave up are witnessed too: the rebuild may keep them, and
+            # if not, stands in for them again
+            known.update({int(k): t for k, t in entry.get("lost", {}).items() if 1 <= int(k) <= total})
             new_known, new_total = edit_known(known, total, info["hunks"])
             f_new = remap_facts(f_old, total, info["hunks"]) if f_old is not None else None
             built, kind = (build_python_file(new_known, new_total, (f_new or {}).get("indent"))
@@ -2496,7 +2693,8 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                 with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
                     fh.write(built)
                 if kind == "filled":
-                    side[info["path"]] = {"kept": build_python_file.last_kept_lines, "total": new_total}
+                    side[info["path"]] = _known_entry(build_python_file.last_kept_lines, new_total,
+                                                      build_python_file.last_lost)
                     if f_new is not None:
                         facts_all[info["path"]] = f_new
                 if partial is None:
