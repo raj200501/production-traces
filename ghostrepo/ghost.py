@@ -460,7 +460,7 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
     witnessed code does not bind, and do nothing else. Lookups of names that are not there are
     logged by the partial-module hooks.
 
-    ``prof``: the columns where the gap's hidden statements start, when the file's indentation
+    ``prof``: the widths at which the gap's hidden statements start, when the file's indentation
     profile is known. Nothing hidden then sits shallower than the smallest (the bound that a gap
     of one line otherwise gets from the lines around it), and none at all when it is empty."""
     prefix = "\n".join(prev_lines) + ("\n" if prev_lines else "")
@@ -949,7 +949,7 @@ def _assemble(lines: dict[int, str], total: Optional[int], indent: Optional[list
     dropped: list[int] = []
     _FILL_FLAGS["dropped"] = dropped
     lines = dict(lines)
-    if any(t.startswith("\t") for t in lines.values()):
+    if _tab_indented(lines, indent):
         _FILL_FLAGS["tabs"] = True
     last = max(lines)
     end = max(total or 0, last) if total is not None else last
@@ -1019,6 +1019,23 @@ def _assemble(lines: dict[int, str], total: Optional[int], indent: Optional[list
         except _Rewind:
             out.extend(_closers("\n".join(out) + "\n").split("\n"))
     return out
+
+
+def _tab_indented(lines: dict[int, str], indent: Optional[list]) -> bool:
+    """Whether the file indents its blocks with tabs: most of the witnessed indented lines where a
+    statement starts (by the profile, where known) begin with one. A docstring or continuation
+    line that starts with a tab does not make a space-indented file's fills tabs, which Python
+    would reject as an inconsistent mix."""
+    tabs = spaces = 0
+    for k, t in lines.items():
+        w = indent[k - 1] if indent is not None and k <= len(indent) else None
+        if (w is not None and w <= 0) or not _has_code(t):
+            continue
+        if t.startswith("\t"):
+            tabs += 1
+        elif t.startswith(" "):
+            spaces += 1
+    return tabs > spaces
 
 
 def _has_code(text: str) -> bool:

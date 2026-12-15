@@ -99,3 +99,44 @@ def test_a_profile_that_does_not_fit_the_open_blocks_bounds_nothing():
     levels = [[0, "module", False], [4, "def", False], [8, "loop", False], [12, "try", False]]
     assert _reach([8, 12, 4], levels) == {8, 4}
     assert _reach([6], levels) is None
+
+
+# The audit's RayTracing and pyTenable tasks: a tab-indented file whose profile counted a tab as
+# one column (the filler counts 8), and space-indented files with a few docstring lines that start
+# with a tab, which switched every fill to tabs. Both made fills Python rejects; the repair that
+# followed gave up hundreds of witnessed lines, definitions among them.
+TABBED = ("class Axicon(object):\n"           # 1
+          "\tdef __init__(self, alpha):\n"     # 2
+          "\t\tself.alpha = alpha\n"           # 3
+          "\t\tif alpha > 1:\n"                # 4
+          "\t\t\talpha = 1\n"                  # 5 hidden
+          "\t\tself.n = 1.5\n"                 # 6
+          "\n"                                 # 7
+          "\tdef deviation(self):\n"           # 8
+          "\t\treturn self.alpha * self.n\n")  # 9
+
+DOCTAB = ("def area(w, h):\n"                  # 1
+          '    """Area of a rectangle.\n'       # 2
+          "\n"                                  # 3
+          "\tw: width\n"                        # 4 a docstring line that starts with a tab
+          "\th: height\n"                       # 5
+          '    """\n'                           # 6
+          "    if w < 0:\n"                     # 7
+          "        raise ValueError(w)\n"       # 8 hidden
+          "    return w * h\n")                 # 9
+
+
+def test_the_profile_counts_a_tab_as_the_filler_does():
+    assert scope_facts(TABBED)["indent"][:6] == [0, 8, 16, 16, 24, 16]
+    known = _known(TABBED, {5})
+    src, kind = build_python_file(known, 9, scope_facts(TABBED)["indent"])
+    assert kind == "filled" and build_python_file.last_kept_lines == sorted(known)
+    assert src.split("\n")[4] == "\t\t\traise __GhostGap__(5)"
+
+
+@pytest.mark.parametrize("with_profile", [True, False])
+def test_tab_led_docstring_lines_leave_a_space_indented_file_spaces(with_profile):
+    known = _known(DOCTAB, {8})
+    src, kind = build_python_file(known, 9, scope_facts(DOCTAB)["indent"] if with_profile else None)
+    assert kind == "filled" and build_python_file.last_kept_lines == sorted(known)
+    assert src.split("\n")[7] == "        raise __GhostGap__(8)"

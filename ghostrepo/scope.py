@@ -219,10 +219,11 @@ def _defs(tree: ast.AST) -> list[ast.AST]:
 
 
 def _indent_profile(src: str) -> Optional[list[int]]:
-    """For every line of the file, the column where a logical line (a statement or a clause
-    header) starts on it, or -1 (blank, comment, or the continuation of a statement). Code-free:
-    it shows how deep hidden code sits, so a reconstruction knows which blocks a gap can leave and
-    needs no trap where the hidden code cannot reach."""
+    """For every line of the file, the indentation width at which a logical line (a statement or
+    a clause header) starts on it, or -1 (blank, comment, or the continuation of a statement).
+    Widths count a tab as reaching the next multiple of 8, as the compiler and the gap filler do.
+    Code-free: it shows how deep hidden code sits, so a reconstruction knows which blocks a gap can
+    leave and needs no trap where the hidden code cannot reach."""
     import io
     import tokenize
 
@@ -241,7 +242,7 @@ def _indent_profile(src: str) -> Optional[list[int]]:
             if start:
                 r, c = tok.start
                 if 1 <= r <= n:
-                    out[r - 1] = c
+                    out[r - 1] = len(tok.line[:c].expandtabs(8))
                 start = False
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
@@ -256,7 +257,7 @@ def scope_facts(src: str) -> Optional[dict]:
     """The static facts of a Python file, or None if it does not parse. JSON-ready:
 
     ``{"future": [feature, ...], "names": {name: [lines]}, "all": bool, "star": [lines], "effects": [lines],
-       "where": {"<line>": [[header line, clause, type], ...]}, "indent": [column or -1 per line],
+       "where": {"<line>": [[header line, clause, type], ...]}, "indent": [width or -1 per line],
        "scopes": {"<def line>": {"kind": "def"|"async"|"class", "name": str, "end": int,
                                  "decorators": [lines],
                                  # functions
