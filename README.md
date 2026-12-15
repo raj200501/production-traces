@@ -658,10 +658,22 @@ give the details).
 Paths to the data and repositories are set with `GHOST_DATA` (the trajectory parquet files and
 `swe_bench_extra.parquet`; default `data/nebius`) and `GHOST_REPOS` (bare clones; default
 `data/repos`); see `scripts/common.py`. The audit's working directories (`GHOST_WORK`,
-`GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built
-with CPython 3.9 (for example `uv python install 3.9`); set `GHOST_PY` to that interpreter. The
-published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py` gives the
-whole-file baselines and the control the footprint's tree facts, so those rows will differ.
+`GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built by
+[uv](https://docs.astral.sh/uv/) (`GHOST_UV`, a path or a command, by default the `uv` on `PATH`)
+with the interpreter `GHOST_PY` names: a path, used as given, or a version request that uv resolves
+among the Python builds it manages (`--managed-python`), downloading one if none is installed. The
+default, `cpython@3.9.25`, is the interpreter the audit ran, uv's build of CPython 3.9.25; a bare
+`3.9` would take whichever 3.9 uv already has. A `python3.9` that happens to be on `PATH` is never
+used, whatever uv's own settings prefer (`UV_MANAGED_PYTHON`, `UV_NO_MANAGED_PYTHON`,
+`UV_PYTHON_PREFERENCE`, or `python-preference` in a uv configuration file): another build of 3.9 is
+another interpreter. `dyn_run.py` prints the interpreter before its first task and records its
+version in each task's result (`python`); `analyze_dyn.py`, `compare_runs.py` and
+`heldout_report.py` count the interpreters a run's tasks recorded and warn when there is more than
+one. The tests run the hooks on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else
+the one `uv python find 3.9` finds, else `python3.9` on `PATH`); without one, the 3.9 cases are
+skipped with the reason. The published numbers come from the audit run before `1944dc8`; at HEAD,
+`dyn_run.py` gives the whole-file baselines and the control the footprint's tree facts, so those rows
+will differ.
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment
@@ -694,7 +706,7 @@ python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json
 # an agent fills each PKG/<task>/world (instructions: scripts/llmfill_agent_workflow.js, a Claude Code workflow)
-python scripts/audit_fill_agents.py TRANSCRIPTS/       # did any agent read outside its package?
+python scripts/audit_fill_agents.py --pkg-root PKG/ TRANSCRIPTS/   # did any agent read outside its package?
 python scripts/llmfill_grade.py TASKS/ OUT/ PKG/ FILL_OUT/
 python scripts/llmfill_grade.py TASKS/ - PKG/ MEMO/ --memo-only
 python scripts/llmfill_memo_summary.py MEMO/ PKG/ --out results/llmfill_memorization.json

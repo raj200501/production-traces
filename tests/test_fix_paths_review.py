@@ -9,8 +9,6 @@ import shutil
 import subprocess
 import sys
 
-import pytest
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -18,14 +16,6 @@ from ghostrepo.ghost import NAME_ONLY_MANIFEST, SITECUSTOMIZE, GhostRepo  # noqa
 from ghostrepo.sweagent import parse_trajectory  # noqa: E402
 
 FOOT = "\n\n(Open file: n/a)\n(Current directory: /repo)\nbash-$"
-# the task environments run Python 3.9: the hooks must work there as well as here
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def traj(*steps: tuple[str, str]) -> list[dict]:

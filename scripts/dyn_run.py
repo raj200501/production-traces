@@ -37,7 +37,8 @@ from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, l
 from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritten_lines, split_patch_ops,
                              through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
-from ghostrepo.runner import RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, sh, unresolved
+from ghostrepo.runner import (RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, sh, task_python,
+                              unresolved)
 from ghostrepo.scope import scope_facts
 
 WORK = os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn"))
@@ -292,6 +293,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         env.reset_venv(cutoff)
         res["install_ok"] = env.install()
         res["exclude_newer"] = cutoff
+    res["python"] = env.python_version()  # a run on another interpreter than the audit's shows here
     if not res["install_ok"]:
         res["install_log"] = "\n".join(env.log)[-4000:]
         return
@@ -626,6 +628,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--timeout-scale", type=float, default=1.0)
     a = ap.parse_args()
+    try:
+        print("task interpreter:", task_python(), flush=True)
+    except RuntimeError as ex:  # stop before any task rather than record every task as failed
+        sys.exit(f"dyn_run: {ex}")
     os.makedirs(a.out_dir, exist_ok=True)
     order = json.load(open(os.path.join(a.tasks_dir, "order.json")))
     if a.only:

@@ -40,7 +40,7 @@ from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, pat
 
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
 from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
-from ghostrepo.runner import TaskEnv, copytree, python_text, unresolved  # noqa: E402
+from ghostrepo.runner import TaskEnv, copytree, python_text, task_python, unresolved  # noqa: E402
 
 WORK = os.environ.get("GHOST_ASK_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-ask"))
 MAX_ROUNDS = int(os.environ.get("GHOST_ASK_ROUNDS", "12"))
@@ -294,6 +294,10 @@ def main() -> None:
                     help="take the tasks in a random order drawn with this seed, so that a run stopped "
                          "early has done a random sample of them (the default order favours some tasks)")
     a = ap.parse_args()
+    try:
+        print("task interpreter:", task_python(), flush=True)
+    except RuntimeError as ex:  # stop before any task rather than record every task as failed
+        sys.exit(f"ask_run: {ex}")
     os.makedirs(a.out_dir, exist_ok=True)
     order = json.load(open(os.path.join(a.tasks_dir, "order.json")))
     if a.only:
