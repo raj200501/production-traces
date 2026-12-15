@@ -202,9 +202,14 @@ who will not show code can disclose them, but they reveal the code's shape.
 
 ### 4. Regimes
 
-The verifier (test files, `conftest.py`, pytest configuration), the repository's binary files and
-the files its install generates (egg-info, `_version.py`) are given whole in every regime and are not
-counted as disclosed; the regimes differ in how much of the repository's text files they contain.
+The verifier (test files, `conftest.py`, pytest configuration) and the repository's binary files are
+given whole in every regime, and so are the files its install generates (egg-info, `_version.py`),
+except in `llm_fill_f0`, which has those only as far as its trace showed them, completed by the
+model. They are not counted as disclosed; the regimes differ in how much of the repository's text
+files they contain. In the audit's builds the reconstruction was written over an install's file
+wherever a regime's world named one (egg-info files, version files like `_version.py`, a file of
+pendulum's meson build): in 41 of the 102 graded tasks, in `stitch_all` and `stitch_files`, and in
+7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`).
 
 | regime | what the reconstruction contains |
 |---|---|
