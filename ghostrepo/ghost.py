@@ -1688,6 +1688,19 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
         except Exception:
             pass
     _gsys.addaudithook(_ghost_list_hook)
+    # A compiled module a trace named is written empty like any name with a dot, but loading it is
+    # no read (dlopen raises no "open" event): it fails where the real one loads, and a package that
+    # falls back to its Python code on ImportError runs other code. It imports as a stub does.
+    import _imp as _gimp
+    _ghost_named_ext = {p for p in _ghost_named if p.endswith(tuple(_gimp.extension_suffixes()))}
+    if _ghost_named_ext:
+        import _frozen_importlib_external as _gfx
+        _g_ext_create = _gfx.ExtensionFileLoader.create_module
+        def _ghost_ext_create(self, spec):
+            if _gos.path.realpath(self.path) in _ghost_named_ext:
+                __ghost_missing__(spec.name)
+            return _g_ext_create(self, spec)
+        _gfx.ExtensionFileLoader.create_module = _ghost_ext_create
 """
 
 
@@ -2685,12 +2698,16 @@ class GhostRepo:
         exists = {p for p in exists if not _misread(p)} - _listing_noise(exists)
         dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
         dirs |= {d2 for d in dirs | g.dirs for d2 in _parents(d)}
+        # Version control, caches and package metadata are what an install or a run left in the
+        # checkout a trace listed (egg-info files, bytecode), not the repository: the hooks take what
+        # is there for whole, so an empty file made for such a name would stand in for what the
+        # install wrote, silently (importlib.metadata finding no entry points)
         for path in exists:
-            if path in g.files or path in dirs:
+            if path in g.files or path in dirs or _checkout_state(path):
                 continue
             if not path.endswith(".py"):
                 base = os.path.basename(path)
-                if "." in base.lstrip(".") and not base.endswith((".egg-info", ".dist-info")):
+                if "." in base.lstrip("."):
                     # known to exist, never shown: present (so existence checks agree with the real
                     # repository) and empty, and reading it is logged as a data gap. It may be a
                     # directory (changelog.d, conda.recipe): listing it is logged too
@@ -2703,7 +2720,7 @@ class GhostRepo:
             else:
                 g.files[path] = GhostFile(path, STUB_SRC, "stub")
         for path in files_exist:
-            if path in g.files or path in dirs:
+            if path in g.files or path in dirs or _checkout_state(path):
                 continue
             if path.endswith("__init__.py"):
                 g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)

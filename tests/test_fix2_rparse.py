@@ -3,9 +3,15 @@ directory's path and a colon; the parser attached every section's entries, and t
 themselves, to the operand (``fffw/codecs.py`` for ``fffw/encoding/codecs.py``, ``fffw/fffw/graph:``),
 and the builder made stubs and empty data files where the real repository has none. On the
 development tasks' trajectories: 41 such outputs in 27 tasks, 5,781 entries attached elsewhere and
-1,212 headers taken as entries."""
+1,212 headers taken as entries.
+
+A review of the fix found that the paths it gets right include what the install wrote into the
+agent's checkout (egg-info files, bytecode, compiled modules), which the builder made empty files
+read or loaded with nothing logged, and that columns padded with a tab and one space split into a
+name with a leading space."""
 
 import os
+import shutil
 import subprocess
 import sys
 
@@ -14,8 +20,12 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from ghostrepo.ghost import GhostRepo  # noqa: E402
+from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo  # noqa: E402
 from ghostrepo.sweagent import parse_trajectory  # noqa: E402
+
+# the task environments run Python 3.9: the hooks must work there as well as here
+_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
+PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
 
 # SWE-agent's footer follows the output directly; ls ends its output with a newline
 FOOT = "\n(Open file: n/a)\n(Current directory: {cwd})\nbash-$"
@@ -110,9 +120,9 @@ def _gnu_ls() -> bool:
         return False
 
 
-def _ls(cmd: str, cwd: str) -> str:
+def _ls(cmd: str, cwd: str, **env: str) -> str:
     # names unquoted, as ls printed them to SWE-agent's pipe (QUOTING_STYLE may ask for quotes)
-    env = {**os.environ, "QUOTING_STYLE": "literal"}
+    env = {**os.environ, "QUOTING_STYLE": "literal", **env}
     return subprocess.run(cmd, shell=True, cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
 
@@ -162,3 +172,164 @@ def test_real_ls_output_parses_to_the_real_tree(tmp_path):
     for cmd, want in (("ls -R setup.py", {"setup.py"}), ("ls -Rd pkg", {"pkg"}), ("ls -RF lnk", {"lnk"})):
         out = _ls(cmd, r)
         assert parsed(r, cmd, out) == want, (cmd, out)
+
+
+# GNU ls -C of a directory (COLUMNS=60): columns padded with tabs where they reach a tab stop, then
+# spaces; one name holds a space
+LS_C = ("__init__.py  bb\t\tdd  gg\t x_y_z_long_name.txt\n"
+        "a b\t     cc\t\tee  hh\n"
+        "aa\t     codecs.py\tff  sub\n")
+LS_C_NAMES = {"__init__.py", "a b", "aa", "bb", "cc", "codecs.py", "dd", "ee", "ff", "gg", "hh", "sub",
+              "x_y_z_long_name.txt"}
+
+
+def test_columns_padded_with_a_tab_and_a_space_split_into_names():
+    """``gg\\t x_y_z_long_name.txt``: split at the tab alone, the next name kept the space after it
+    (`` x_y_z_long_name.txt``, and ``x_y_z_long_name.txt`` was missed)."""
+    assert parsed("/repo", "ls -C pkg", LS_C) == {"pkg/" + n for n in LS_C_NAMES}
+
+
+@pytest.mark.skipif(not _gnu_ls(), reason="the cases are GNU ls's output")
+def test_real_ls_columns_parse_to_the_real_tree(tmp_path):
+    """GNU ls -C and -x (with -R and -F too) at several widths, on names of many lengths: the gap
+    between two columns is spaces, tabs, or tabs and then spaces."""
+    repo = tmp_path / "repo"
+    (repo / "pkg" / "sub").mkdir(parents=True)
+    for n in [c * k for c in "abcdefgh" for k in (1, 2, 5)] + ["a b", "__init__.py", "x_y_z_long_name.txt"]:
+        (repo / "pkg" / n).write_text("")
+    for n in ("one", "twotwotwo"):
+        (repo / "pkg" / "sub" / n).write_text("")
+    r = str(repo)
+    for width in (20, 40, 60, 80, 120):
+        for cmd in ("ls -C pkg", "ls -x pkg", "ls -CF pkg", "ls -RC pkg", "ls -Rx pkg"):
+            out = _ls(cmd, r, COLUMNS=str(width), TABSIZE="8")
+            want = _listed(os.path.join(r, "pkg"), r, "R" in cmd, False)
+            assert parsed(r, cmd, out) == want, (cmd, width, out)
+
+
+# What an agent's `ls -R` showed of its checkout after the install (GNU ls, LC_ALL=C; ``ext``: the
+# interpreter's suffix for compiled modules): egg-info files, bytecode and a compiled module the
+# install built in place (pendulum-726's C helpers) beside the repository's own files.
+INSTALLED = (".:\npkg\npkg.egg-info\nsetup.py\n\n"
+             "./pkg:\n__init__.py\n__pycache__\n_pure.py\n_speed{ext}\n\n"
+             "./pkg/__pycache__:\n__init__.cpython-39.pyc\n_pure.cpython-39.pyc\n\n"
+             "./pkg.egg-info:\nPKG-INFO\nSOURCES.txt\ndependency_links.txt\nentry_points.txt\ntop_level.txt\n")
+CODE = {"pkg/__init__.py": "try:\n    from pkg._speed import impl\nexcept ImportError:\n    from pkg._pure import impl\n",
+        "pkg/_pure.py": "impl = 'pure'\n"}
+EGG = {"pkg.egg-info/PKG-INFO": "Metadata-Version: 2.1\nName: pkg\nVersion: 1.0\n",
+       "pkg.egg-info/SOURCES.txt": "setup.py\npkg/__init__.py\npkg/_pure.py\n",
+       "pkg.egg-info/dependency_links.txt": "\n",
+       "pkg.egg-info/entry_points.txt": "[pkg.plugins]\nfoo = pkg._pure:impl\n",
+       "pkg.egg-info/top_level.txt": "pkg\n"}
+SPEED_C = ('#include <Python.h>\n'
+           'static struct PyModuleDef m = {PyModuleDef_HEAD_INIT, "_speed"};\n'
+           'PyMODINIT_FUNC PyInit__speed(void) {\n'
+           '    PyObject *x = PyModule_Create(&m);\n'
+           '    if (x) PyModule_AddStringConstant(x, "impl", "C");\n'
+           '    return x;\n'
+           '}\n')
+
+
+def installed_world(ext: str) -> tuple[dict, dict, set]:
+    """The world of a trace that listed the installed checkout and read its package's code."""
+    w = parse_trajectory(traj("/repo", ("ls -R", INSTALLED.format(ext=ext), "/repo")), root="/repo").world
+    lines = {p: dict(enumerate(text.splitlines(), 1)) for p, text in CODE.items()}
+    return lines, {p: len(d) for p, d in lines.items()}, set(w.exists)
+
+
+def test_names_the_install_wrote_are_not_made():
+    """The builder made an empty file of each such name with a dot in it, and a stub of a ``.py``
+    name in a tool's environment: version control, caches, virtual environments and package
+    metadata are the checkout's, not the repository's. Nothing in a compiled module's path says the
+    install built it: it stays, known only by name (loading it is logged, below)."""
+    ext = ".cpython-39-x86_64-linux-gnu.so"
+    lines, lengths, exists = installed_world(ext)
+    assert {"pkg.egg-info/entry_points.txt", "pkg/__pycache__/_pure.cpython-39.pyc", "pkg/_speed" + ext} <= exists
+    exists |= {".tox/py39/lib/python3.9/site-packages/six.py", "venv/bin/activate.csh", ".git/hooks/pre-commit.sample"}
+    g = GhostRepo.from_world(lines, lengths, exists, files_exist={"pkg.egg-info/requires.txt", "pkg.dist-info/RECORD"})
+    assert set(g.files) == {"pkg/__init__.py", "pkg/_pure.py", "setup.py", "pkg/_speed" + ext}
+    assert g.files["pkg/_speed" + ext].name_only and g.files["setup.py"].kind == "stub"
+
+
+@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
+def py(request):
+    return request.param
+
+
+def _python(py: str, root, code: str, site=None) -> tuple[str, list[str]]:
+    """``code`` run by ``py`` in ``root`` (with the hooks from ``site``): its output and the hits
+    it logged."""
+    log = root.parent / (root.name + ".hits")
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log), PYTHONDONTWRITEBYTECODE="1",
+               PYTHONPATH=os.pathsep.join(([str(site)] if site else []) + [str(root)]))
+    r = subprocess.run([py, "-c", code], cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip(), [h for h in log.read_text().split("\n") if h] if log.exists() else []
+
+
+def _hooks(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    return site
+
+
+def _ext(py: str) -> str:
+    """The suffix ``py`` looks for a compiled module under first."""
+    return subprocess.run([py, "-c", "import importlib.machinery as m; print(m.EXTENSION_SUFFIXES[0])"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_the_install_files_a_run_reads_are_the_installs(tmp_path, py):
+    """The audit's build copies what the install wrote into the checkout, then writes the
+    reconstruction: the egg-info files the listing named were written over empty, and
+    importlib.metadata found no entry points and no files where the real checkout has them, with
+    nothing logged (the hooks take package metadata for whole)."""
+    real, ghost = tmp_path / "real", tmp_path / "ghost"
+    for p, text in {**CODE, **EGG, "setup.py": ""}.items():
+        (real / p).parent.mkdir(parents=True, exist_ok=True)
+        (real / p).write_text(text)
+    for p in EGG:  # the install's own files first, as dyn_run's build copies them
+        (ghost / p).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(real / p, ghost / p)
+    GhostRepo.from_world(*installed_world(_ext(py))).write(str(ghost))
+    assert {p: (ghost / p).read_text() for p in EGG} == EGG
+    probe = ("import importlib.metadata as md\n"
+             "d = md.distribution('pkg')\n"
+             "print(d.version, [e.name for e in d.entry_points], len(d.files or []))\n")
+    want = _python(py, real, probe)[0]
+    assert want == "1.0 ['foo'] 3"
+    assert _python(py, ghost, probe, _hooks(tmp_path)) == (want, [])
+
+
+def test_a_compiled_module_known_only_by_name_is_a_stub(tmp_path, py):
+    """pendulum-726's C helpers, listed where the install built them: the reconstruction has each
+    as an empty file, whose load fails (no read: nothing logged), and the package falls back to its
+    pure-Python helpers where the real checkout runs the compiled ones. Importing one is a stub's
+    import now."""
+    ext = _ext(py)
+    ghost = tmp_path / "ghost"
+    GhostRepo.from_world(*installed_world(ext)).write(str(ghost))
+    assert (ghost / "pkg" / ("_speed" + ext)).read_bytes() == b""
+    assert _python(py, ghost, "import pkg\nprint(pkg.impl)", _hooks(tmp_path)) == ("pure", ["stub pkg._speed"])
+
+
+def test_a_compiled_module_given_whole_loads_with_nothing_logged(tmp_path, py):
+    """Any other compiled module loads as before beside one known only by name: one the
+    reconstruction has whole (the audit copies the repository's binary files and the install's
+    outputs whole)."""
+    ext = _ext(py)
+    inc = subprocess.run([py, "-c", "import sysconfig; print(sysconfig.get_path('include'))"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    (tmp_path / "_speed.c").write_text(SPEED_C)
+    so = tmp_path / ("_speed" + ext)
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None or subprocess.run([cc, "-shared", "-fPIC", "-I", inc, str(tmp_path / "_speed.c"), "-o", str(so)],
+                                    capture_output=True).returncode:
+        pytest.skip("no C compiler or no Python headers")
+    lines, lengths, exists = installed_world(ext)
+    ghost = tmp_path / "ghost"
+    GhostRepo.from_world(lines, lengths, exists - {"pkg/_speed" + ext} | {"pkg/_other" + ext}).write(str(ghost))
+    shutil.copy2(so, ghost / "pkg" / so.name)
+    code = "import pkg\nprint(pkg.impl)\ntry:\n    import pkg._other\nexcept ImportError:\n    pass\n"
+    assert _python(py, ghost, code, _hooks(tmp_path)) == ("C", ["stub pkg._other"])

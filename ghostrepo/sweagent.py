@@ -45,8 +45,9 @@ TIMED_OUT = "EXECUTION TIMED OUT"  # SWE-agent's notice after a command it stopp
 # a word the shell expands before the program sees it: a glob, a substitution, ~, braces
 SHELL_EXPANDS = re.compile(r"[*?[$`]|^~|\{[^}]*,")
 # what separates two names on a line of ls's output: it prints one a line to a pipe (SWE-agent's
-# output), and columns (-C, -x) at least two spaces apart, so a single space is part of a name
-LS_GAP = re.compile(r"\t| {2,}")
+# output), and columns (-C, -x) at least two places apart, padded with tabs where they reach a tab
+# stop and spaces after them ("a10\t a11"), so a single space alone is part of a name
+LS_GAP = re.compile(r"[ \t]*\t[ \t]*| {2,}")
 
 # shell commands that may write files; targets are resolved where the syntax allows it
 WRITE_CMDS = {"rm", "mv", "cp", "touch", "tee", "truncate", "patch", "chmod", "ln", "dd", "install"}
