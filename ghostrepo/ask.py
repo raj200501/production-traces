@@ -495,6 +495,9 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
                 reqs.append(("file", what.lstrip("/")))
         elif kind == "nofile" and what:
             reqs.append(("file", what.lstrip("/")))
+        elif kind == "pathgap" and what:  # a file or a directory: the owner knows which
+            reqs.append(("file", what.strip("/")))
+            reqs.append(("dir", what.strip("/")))
         elif kind in ("stub", "nomodule") and what:
             reqs.append(("module", what))
         elif kind == "undef" and ".py" in what:
