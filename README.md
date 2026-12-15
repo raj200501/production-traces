@@ -15,9 +15,9 @@ Two ways to turn a trace into an environment:
   itself; see [Related work](#related-work));
 * **ghost it** (this repository): keep the lines the trace witnessed, at their line numbers, and make
   the rest *loud*: inside a function an unwitnessed line raises when it runs, and at module level a
-  lookup of a name that hidden code would bind is logged (at class level such a miss is caught only
-  after the run, from the test output). A grader then gives a verdict only on runs that logged nothing
-  of this kind, and abstains on the rest.
+  lookup of a name that hidden code would bind is logged (at class level only with static facts;
+  without them such a miss is caught after the run, from the test output). A grader then gives a
+  verdict only on runs that logged nothing of this kind, and abstains on the rest.
 
 Both are checked against the real repositories: real agent patches (passing and failing) are graded
 in the real checkout and in each reconstruction, and LLM completions are also checked for recall of
@@ -71,18 +71,19 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
    In another 155 (3.7%), a hidden module- or class-level statement has a side effect the
    reconstruction skips. No gap runs, so nothing would be logged. *Static facts* (the names each line
    binds, every scope's extent, each line's indentation) make the loader enforce these properties
-   without showing code. They do not cover hidden class-level code, which changes visible code with
-   nothing logged (an overriding `__init__`, a missing method whose name another class defines;
-   [Known holes](#soundness-contract)), and
-   they are still a disclosure, at a median 51% of the size of the source they describe
+   without showing code. The audit ran before they covered hidden class-level code (an overriding
+   `__init__`, a missing method whose name another class defines, a hidden subclass that registers
+   itself); since then they do, except for the cases listed under [Known holes](#soundness-contract).
+   They are still a disclosure, at a median 52% of the size of the source they describe
    ([details](#3-static-facts-what-hidden-lines-change-without-running)).
 
 ## What this gives a trace-to-environment pipeline
 
 * **A grader that knows when it does not know.** Inside a function every unwitnessed line raises
   when it runs; at module level, lookups of names the reconstruction lacks are logged, and so are
-  imports of stub modules and reads of partly known data. At class level a failed lookup is caught
-  only after the run, from the test output. A run that leaves witnessed code therefore usually says
+  imports of stub modules and reads of partly known data. At class level, with static facts, so is
+  any use of a name only hidden lines bind; without them a failed lookup there is caught only after
+  the run, from the test output. A run that leaves witnessed code therefore usually says
   what it needed: a file and line, a module or a name. A run that logged none of these gets the real
   repository's verdict under three stated assumptions. The assumptions leak, and the harness has
   known bugs ([Known holes](#soundness-contract)); the audit counts what they cost: 118 silent
@@ -179,11 +180,25 @@ a name whose binding is hidden is treated as stale, and a hidden binding or side
 witnessed branch logs when that branch runs. With facts, a lookup miss in a partial module is logged
 only for names a hidden line binds, so a `NameError` that real code also raises is not a signal.
 
+In a class body a name that only hidden lines bind gets a stand-in that logs when it is used: read
+through the class or an instance, called, compared, iterated, or invoked by the type as a dunder.
+To code that tells methods from values (`callable`, `inspect`, mock's spec, pytest's and doctest's
+collectors) a hidden plain method is still a function and a hidden literal still a value. A class
+that a decorator, a metaclass or a base's `__init_subclass__` builds from its namespace logs when
+it is made if a hidden line adds a field to it (a binding other than a method, or a bare
+annotation). A hidden definition that may register itself logs where it would run: a `def` or
+`class` under a hidden decorator not known to be pure, or a `class` statement whose body does more
+than bind names or whose metaclass or bases' hooks come from outside the standard library (the
+loader looks them up where the statement runs). The classes such a statement subclasses log when
+asked for their `__subclasses__()`, and a witnessed decorator over a hidden definition sees the
+definition's name and kind, not the filler's.
+
 Facts hold no code text, but they are not small: per file, the names each line binds, each scope's
-kind, extent, decorators and local names with their lines, and the indentation of every line. Stored as
-JSON they come to a median 51% of the size of the file's source (quartiles 37% and 77%; 5,339 non-test
-files of the 120 audit repositories, `scripts/facts_size.py`). An owner who will not show code can
-disclose them, but they reveal the code's shape.
+kind, extent, decorators and local names with their lines, the indentation of every line, and for
+each class the dotted names of its bases and metaclass and the lines that bind literals. Stored as
+JSON they come to a median 52% of the size of the file's source (quartiles 37% and 79%; 5,339 non-test
+files of the 120 audit repositories, `scripts/facts_size.py`; 51% before the class facts). An owner
+who will not show code can disclose them, but they reveal the code's shape.
 
 ### 4. Regimes
 
@@ -466,11 +481,15 @@ measured:
 
 * **A1** (module and class level): unwitnessed lines there hold whole statements that bind names the
   witnessed code does not bind and do nothing else. Nothing may raise at import, so the fill cannot
-  check this. Lookups of the missing names are logged at module level (at class level only after the
-  run; see Known holes), and with static facts a hidden statement that calls something or assigns to
-  an attribute or item, or a hidden rebinding, is logged where it would run. The side effects of a
-  hidden `def` or `class` statement (a registering decorator, `__init_subclass__`, discovery through
-  `__subclasses__()`) are not logged, and the 11.1% under A3 does not count them.
+  check this. Lookups of the missing names are logged at module level, and at class level with
+  static facts (without them only after the run; see Known holes). A witnessed `del` of one is no
+  lookup: at module level, and at class level without static facts, its NameError is caught only
+  after the run, and only if no other file defines the name. With static facts a hidden expression
+  statement (a call), an assignment to an attribute or item, a hidden rebinding and a hidden
+  definition that may register itself
+  ([Static facts](#3-static-facts-what-hidden-lines-change-without-running)) are logged where they
+  would run. A call whose result is only bound to a name (`email = Column()`) is not, so what the
+  call does goes unlogged; the 11.1% under A3 counts neither it nor registering definitions.
 * **A2**: files and modules not known to exist do not exist. A failed import of an unknown submodule
   of a package the reconstruction has, and a read of an unknown file, are logged at the any tier; an
   unknown module of the repository is caught only after the run
@@ -488,11 +507,10 @@ tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that ho
 jinja2 cases only on 3.13). They are in [`redteam/`](redteam/README.md), each a self-contained
 script, and fall into three classes.
 
-* **Class level.** Nothing hooks attribute lookups on classes or instances. With static facts, a
-  class attribute whose witnessed binding a hidden line overrides becomes a stand-in that logs when
-  read. A name bound only on hidden lines is simply absent: a failed lookup of it is counted only
-  after the run (`undef_out`), if the test output shows the error and no file of the reconstruction
-  defines the name. Unlogged, therefore:
+* **Class level.** Nothing hooks attribute lookups on classes or instances. Without static facts a
+  name bound only on hidden lines is simply absent: a failed lookup of it is counted only after the
+  run (`undef_out`), if the test output shows the error and no file of the reconstruction defines
+  the name. Unlogged, therefore:
   * a failed lookup of a name that another class or module defines (yamlsettings' `load`), or one the
     code catches (`hasattr`, `getattr` with a default, `copy`'s probe for `__deepcopy__`);
   * a hidden method that overrides an inherited one, which resolves to the base class or to `object`
@@ -501,8 +519,25 @@ script, and fall into three classes.
   * dataclass fields, Enum members, NamedTuple fields and `__slots__`, which are read by enumerating
     the class, not by name;
   * a hidden definition that registers itself (a subclass missing from an `__init_subclass__`
-    registry or from `__subclasses__()`, a hidden `@register` handler), even with static facts
+    registry or from `__subclasses__()`, a hidden `@register` handler)
     ([`redteam/classbody/hidden_definition_registers.py`](redteam/classbody/hidden_definition_registers.py)).
+
+  In the harness that ran the audit this held with static facts too. Since then the facts make each
+  case loud ([Static facts](#3-static-facts-what-hidden-lines-change-without-running); every repro
+  in `redteam/classbody/` now logs a gap on 3.13 and 3.9), except:
+  * a hidden call whose result is only bound (`email = Column()`): a `__set_name__` that registers
+    the owner runs only in the real class, and nothing is logged unless making the class is (a
+    metaclass or a base's hook that builds it);
+  * a hidden docstring, which leaves `__doc__` as `None` at class and module level, and a hidden bare
+    annotation in a class nothing builds, which `typing.get_type_hints` then misses;
+  * `callable()` on the stand-in for a hidden decorated method (a `@property`) or for a hidden value
+    that is not a literal (`handler = make()`), which is true whatever the real object is;
+    `inspect.isdatadescriptor()` on the stand-in for a hidden literal taken from the class
+    `__dict__`, which is true; and `isinstance()` on any stand-in asked by library code (the
+    repository's own code gets a gap);
+  * discovery that calls `type.__subclasses__(base)` directly, or asks a standard-library class
+    (`Exception.__subclasses__()`), a class whose attributes cannot be set, or one that defines
+    `__subclasses__` itself.
 
   A trajectory that shows a class's header line but hides a statement at the top level of its body
   occurs in 40% of the 4,178 trajectories with a partly seen non-test Python file; one that hides a
@@ -513,12 +548,18 @@ script, and fall into three classes.
   directory the reconstruction lacks (`os.listdir`, `os.walk`, `glob`, `pathlib`) is not logged
   either. Paths an `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but
   are not created.
-* **Harness bugs.** The stand-in for a class attribute whose last binding is hidden is used silently
-  as a NamedTuple default or iterated as `__slots__`; a package whose `__init__.py` is unknown has no
-  `__file__`, so `importlib.resources` and `pkgutil.get_data` fail on it; a data file known to exist
-  but never shown is written empty, so size probes read 0 bytes; a file shown whole loses its
-  carriage returns and gains a final newline (repros in `redteam/classbody/` and
-  `redteam/filesystem/`).
+* **Harness bugs.** A package whose `__init__.py` is unknown has no `__file__`, so
+  `importlib.resources` and `pkgutil.get_data` fail on it; a data file known to exist but never shown
+  is written empty, so size probes read 0 bytes; a file shown whole loses its carriage returns and
+  gains a final newline (repros in `redteam/filesystem/`). pytest's assertion rewriter imports a
+  partial module itself, so the ghost loader never sees it, when the module is named on pytest's
+  command line (`pytest --doctest-modules pkg/mod.py`) or loaded as a plugin (`pytest_plugins`): a
+  gap inside a function is still logged, but a lookup of a name the module lacks is caught only
+  after the run, from the test output, and its static facts are not enforced (found in the review of
+  the class-level fix; the test files and `conftest.py` it also imports are given whole). The
+  stand-in for a class attribute whose last binding is hidden was used silently as a NamedTuple
+  default or iterated as `__slots__`; it now logs a gap there
+  (`redteam/classbody/stale_standin_consumed.py`).
 
 The audit itself found four more:
 
@@ -605,7 +646,8 @@ give the details).
 | silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and mkdocs and nothing was logged | after the audit, the audit script gives them the footprint's tree facts (`1944dc8`); the numbers above for these two regimes use the old construction |
 | the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs; the change alters only builds that crashed (`51caf73`). Regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises`. The task's re-run did not finish in time for the results above |
 | reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (isolated and fixed since: the row on isolating them) | **open**, except EZyRB's; each is described under [Reward fidelity](#reward-fidelity) |
-| red team after the audit (agents; every repro re-run on Python 3.13 and on the tasks' Python 3.9) | class-level hidden code changes behaviour with nothing logged (failed lookups, overrides, dunders, dataclass and Enum fields, `hasattr`, definitions that register themselves); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/` (`2538d74`), prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
+| red team after the audit (agents; every repro re-run on Python 3.13 and on the tasks' Python 3.9) | class-level hidden code changes behaviour with nothing logged (failed lookups, overrides, dunders, dataclass and Enum fields, `hasattr`, definitions that register themselves); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | class level, with static facts: stand-ins for names only hidden lines bind, classes built from a namespace with hidden fields logged when made, hidden definitions that may register themselves logged where they would run (`79f0b4a`, `f8b61bb`, `fde333e`). The rest **open**: repros in `redteam/` (`2538d74`), prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
+| adversarial review of the class-level fix (agents; repros on 3.13 and 3.9) | still silent: `__subclasses__()` discovery, effects in a class body hidden whole, a registering decorator over a hidden `def` (the registry got the filler's name); stand-ins for hidden constants looked callable; mock's spec, doctest and pytest's collectors tripped on stand-ins; bases from sibling modules and `typing_extensions` counted as hooked, which cost submitit all 14 covered `trace_f0_facts` runs | the loader looks a hidden class statement's bases and metaclass up where it runs and logs effects from a body hidden whole; a base logs when asked for its subclasses; the filler takes the hidden definition's name and kind; a hidden literal gets a stand-in that is a value to such scanners (`b2abc97`, `c0d35f4`). Measured statically on the audit's `trace_f0_facts` worlds, none with covered runs now gains a signal at import (before: submitit); not re-run. The remaining holes are under [Known holes](#soundness-contract) |
 | fact-checking this README against the code (agents) | it said class-level lookups and unknown top-level modules were logged at run time: both are caught only after the run, from the test output, and the audit decided the module check from the real repository's file list; `dyn_silent.py` counted the complete control's directory listings as signals | the text now says what is logged where ([Reward-fidelity audit](#5-reward-fidelity-audit), [Known holes](#soundness-contract)); `dyn_silent.py` counts the control as `analyze_dyn.py` does. **Open**: a module check without the real file list, and `grade`'s handling of a `src/` layout |
 | isolating EZyRB's silent errors (its `fp_base` rebuilt, the pickling tests run with full tracebacks) | a partial module's builtins mapping held only `__import__` in its own storage, where Python 3.9 reads `getattr`, `iter` and `reversed` when a method or an iterator is reduced: code in such a module could not pickle a bound method or an iterator with the C pickler (`AttributeError: getattr`), and nothing was logged (EZyRB's 12 silent false rejects) | the mapping holds a copy of the builtins (`c21e923`). Regression test `tests/test_fix_ezyrb.py`; repro `redteam/hooks/partial_builtins_read_raw.py`. EZyRB re-run alone with the fix: in `fp_base`, `fp_gold` and `fp_both` the gold patch and the four candidates that had been falsely rejected now pass with no main-tier hit; each of these regimes still gives a verdict on 9 of the 12 candidates, now all right, and the other regimes' outcomes are unchanged. The numbers above predate the fix |
 | reviewing the EZyRB fix (agents), then probing the loader the same way | copies and deep copies of a partial module's builtins mapping, and of its loader, were rebuilt without `__init__`: the mapping's deep copy wrote into the live builtins, the loader's copy recursed; on Python 3.9 the `__import__` trampoline took the importer's place in a warning issued at import with `stacklevel=2`; the regression test caught the EZyRB bug only on 3.9 | a copy of the mapping is a plain dict of the builtins, as in a real module; the loader's copies keep their state; the trampoline is filed under the import system's name, which warnings skip; the test checks the mapping's storage on any Python (`ea6ab98`). **Open**, all unlogged ([Known holes](#soundness-contract)): a builtin patched after a partial module ran, the trampoline's frame in a frame count or a traceback, the dict methods the mapping does not override, `pkg_resources` on a partial module's loader |

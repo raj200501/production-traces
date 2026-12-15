@@ -2141,6 +2141,7 @@ FACTS_MANIFEST = ".ghost_facts.json"  # static facts (ghostrepo.scope) of partia
 # without running (a hidden yield, decorator, binding or declaration); the loader rewrites the
 # module's tree so it means what the real file means, or stands in for what it cannot know.
 _FACTS_HOOKS = r'''
+import types as _gtypes
 _ghost_facts = {}
 if _ghost_root and _gos.path.exists(_gos.path.join(_ghost_root, ".ghost_facts.json")):
     try:
@@ -2154,6 +2155,29 @@ def __ghost_gap_at__(path, line):
 def __ghost_note_at__(path, line):
     # a hidden statement that does more than bind names ran, or may have: log it, run on
     _ghost_note("gap", str(path) + ":" + str(line))
+def _gx_codes(*fs):
+    # the code objects of the given functions, with the ones nested in them (3.9's comprehensions)
+    out, todo = set(), [getattr(f, "__code__", None) for f in fs]
+    while todo:
+        c = todo.pop()
+        if isinstance(c, _gtypes.CodeType) and c not in out:
+            out.add(c)
+            todo.extend(c.co_consts)
+    return out
+_gx_rootp = (tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep})
+             if _ghost_root else ())
+def _gx_in_repo(f):
+    # whether a frame runs the repository's own code (or its tests), not a library's
+    fn = f.f_code.co_filename
+    return (bool(_gx_rootp) and fn != _ghost_here and "-packages" + _gos.sep not in fn
+            and _gos.path.abspath(fn).startswith(_gx_rootp))
+def _gx_class(self):
+    # isinstance() falls back on __class__: the repository's own code asking a stand-in what it is
+    # (a scan of vars(cls) for Field objects) gets a gap; library code (dataclasses, enum, inspect,
+    # mock, pytest) gets the stand-in's own class
+    if _gx_in_repo(_gsys._getframe(1)):
+        raise __GhostGap__(0, _ghost_at=object.__getattribute__(self, "_ghost_at_"))
+    return type(self)
 class _GhostObj(object):
     """A definition whose decorator was never witnessed: the decorator may have replaced it with
     anything, so every use of it is a gap."""
@@ -2165,6 +2189,7 @@ class _GhostObj(object):
     __call__ = __get__ = __getitem__ = __setitem__ = __iter__ = __len__ = __bool__ = _gx
     __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = __hash__ = __contains__ = _gx
     __enter__ = __exit__ = __await__ = __aiter__ = __int__ = __float__ = __index__ = _gx
+    __class__ = property(_gx_class)
     def __getattr__(self, name):
         self._gx()
     def __setattr__(self, name, value):
@@ -2177,19 +2202,368 @@ def __ghost_deco__(path, line):
     def deco(obj):
         return _GhostObj(at)
     return deco
-class _GhostAttr(object):
-    """A class attribute whose last binding was never witnessed: reading it is a gap."""
+def _gx_abc_probes():
+    # the code that reads a class attribute only to ask whether it is an abstract method: ABCMeta's
+    # (its C helper reads each abstract name of the bases through the new class) and, since 3.10,
+    # abc.update_abstractmethods' (a dataclass calls it)
+    a = _gsys.modules.get("abc")
+    fs = (getattr(getattr(a, "ABCMeta", None), "__new__", None), getattr(a, "update_abstractmethods", None))
+    return [f.__code__ for f in fs if hasattr(f, "__code__")]
+def _gx_scans():
+    # the code that reads class attributes only to tell methods from values: ABCMeta's probes, and
+    # mock's spec and autospec and pytest's fixture scan (safe_getattr) over dir(cls)
+    m, p = _gsys.modules.get("unittest.mock"), _gsys.modules.get("_pytest.compat")
+    return set(_gx_abc_probes()) | _gx_codes(getattr(getattr(m, "NonCallableMock", None), "_mock_add_spec", None),
+                                             getattr(m, "create_autospec", None), getattr(p, "safe_getattr", None))
+class _GhostValue(object):
+    """What a class-level line that was never witnessed bound, for code that takes it from the
+    class __dict__ (and skips the descriptor): every operation on it is a gap."""
+    __slots__ = ("_ghost_at_",)
+    def _gx(self, *a, **k):
+        raise __GhostGap__(0, _ghost_at=object.__getattribute__(self, "_ghost_at_"))
+    __getitem__ = __setitem__ = __delitem__ = __iter__ = __reversed__ = __fspath__ = __dir__ = _gx
+    __len__ = __bool__ = __contains__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = __hash__ = _gx
+    __int__ = __float__ = __complex__ = __index__ = __round__ = __trunc__ = __floor__ = __ceil__ = _gx
+    __bytes__ = __format__ = __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _gx
+    __add__ = __radd__ = __iadd__ = __sub__ = __rsub__ = __isub__ = __mul__ = __rmul__ = __imul__ = _gx
+    __matmul__ = __rmatmul__ = __imatmul__ = __truediv__ = __rtruediv__ = __itruediv__ = _gx
+    __floordiv__ = __rfloordiv__ = __ifloordiv__ = __mod__ = __rmod__ = __imod__ = __divmod__ = __rdivmod__ = _gx
+    __pow__ = __rpow__ = __ipow__ = __lshift__ = __rlshift__ = __ilshift__ = __rshift__ = __rrshift__ = _gx
+    __irshift__ = __and__ = __rand__ = __iand__ = __xor__ = __rxor__ = __ixor__ = __or__ = __ror__ = __ior__ = _gx
+    __neg__ = __pos__ = __abs__ = __invert__ = __instancecheck__ = __subclasscheck__ = _gx
+    __setattr__ = __delattr__ = _gx
+    __class__ = property(_gx_class)
+    def __repr__(self):
+        _ghost_note("gap", object.__getattribute__(self, "_ghost_at_"))
+        return "<ghost of an undisclosed class attribute>"
+    __str__ = __repr__
+class _GhostAttr(_GhostValue):
+    """A class attribute whose last binding was never witnessed (and is no plain function): reading
+    it through the class or an instance is a gap, and so is every use of the object itself. It has
+    no __set_name__, so creating the class runs nothing; ABCMeta only asks whether it is abstract,
+    which the static facts tell."""
+    __slots__ = ("_ghost_abstract_",)
+    def __init__(self, at, abstract=False):
+        object.__setattr__(self, "_ghost_at_", at)
+        object.__setattr__(self, "_ghost_abstract_", abstract)
+    def __get__(self, obj, typ=None):
+        if obj is None and _gsys._getframe(1).f_code in _gx_abc_probes():
+            return self
+        self._gx()
+    def __getattr__(self, name):
+        if name == "__isabstractmethod__":
+            if object.__getattribute__(self, "_ghost_abstract_"):
+                return True
+            raise AttributeError(name)
+        self._gx()
+    __call__ = __next__ = __enter__ = __exit__ = __aenter__ = __aexit__ = _GhostValue._gx
+    __await__ = __aiter__ = __anext__ = _GhostValue._gx
+    __doc__ = __module__ = property(_GhostValue._gx)
+class _GhostDataAttr(_GhostAttr):
+    # a decorated definition (a property, say): setting or deleting it on an instance is a gap too
+    __slots__ = ()
+    __set__ = __delete__ = _GhostAttr._gx
+    __doc__ = __module__ = _GhostAttr.__dict__["__doc__"]  # a class statement sets its own
+_gx_value_names = frozenset().union(*(dir(t) for t in (int, float, complex, str, bytes, bool, type(None),
+                                                        type(Ellipsis), tuple, list, dict, set, frozenset)))
+def _gx_idict(obj):
+    # an instance's own __dict__, or None
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except Exception:
+        return None
+    return d if type(d) is dict else None
+class _GhostLiteral(_GhostValue):
+    """A class attribute whose last binding was never witnessed and binds a literal (TIMEOUT = 30):
+    reading it through the class or an instance is a gap, and so is every use of the object, but
+    to code that tells methods from values (callable(), inspect, mock's spec, pytest's and
+    doctest's collectors) it is a value. An instance can shadow it, as it could the real one."""
+    __slots__ = ("_ghost_name_",)
+    def __init__(self, at, name):
+        object.__setattr__(self, "_ghost_at_", at)
+        object.__setattr__(self, "_ghost_name_", name)
+    def __get__(self, obj, typ=None):
+        if obj is not None:
+            d = _gx_idict(obj)
+            name = object.__getattribute__(self, "_ghost_name_")
+            if d is not None and name in d:
+                return d[name]
+        if _gsys._getframe(1).f_code in _gx_scans():
+            return self
+        self._gx()
+    def __set__(self, obj, value):
+        d = _gx_idict(obj)
+        if d is None:
+            self._gx()
+        d[object.__getattribute__(self, "_ghost_name_")] = value
+    def __delete__(self, obj):
+        d = _gx_idict(obj)
+        name = object.__getattribute__(self, "_ghost_name_")
+        if d is None or name not in d:
+            raise AttributeError(name)
+        del d[name]
+    def __getattr__(self, name):
+        if name in _gx_value_names:  # what a literal has; not __wrapped__, __isabstractmethod__...
+            self._gx()
+        raise AttributeError(name)
+def __ghost_attr__(path, line, data=False, abstract=False, literal=None):
+    at = str(path) + ":" + str(line)
+    if literal:
+        return _GhostLiteral(at, literal)
+    return (_GhostDataAttr if data else _GhostAttr)(at, abstract)
+class _GhostAnnotations(dict):
+    """The annotations of a definition the gap filler stands in for: reading them is a gap."""
     __slots__ = ("_ghost_at_",)
     def __init__(self, at):
+        dict.__init__(self)
         self._ghost_at_ = at
-    def __get__(self, obj, typ=None):
+    def _gx(self, *a, **k):
         raise __GhostGap__(0, _ghost_at=self._ghost_at_)
-def __ghost_attr__(path, line):
-    return _GhostAttr(str(path) + ":" + str(line))
+    __getitem__ = __iter__ = __len__ = __contains__ = __eq__ = __ne__ = __reversed__ = _gx
+    keys = values = items = get = copy = __or__ = __ror__ = __reduce__ = __reduce_ex__ = _gx
+    def __repr__(self):
+        _ghost_note("gap", self._ghost_at_)
+        return "<ghost of undisclosed annotations>"
+class _GhostSig(_GhostAttr):
+    # a filler's docstring or signature: code that asks what it is (inspect.signature and getdoc,
+    # doctest) wants it, whoever runs it
+    __slots__ = ()
+    __class__ = property(_GhostValue._gx)
+def __ghost_sig__(path, line):
+    # the gap filler's function for a definition hidden under a witnessed decorator: the decorator
+    # sees its name and kind; its signature, annotations and docstring are gaps, like its calls
+    def deco(f):
+        at = str(path) + ":" + str(line)
+        f.__doc__ = f.__signature__ = _GhostSig(at)
+        f.__annotations__ = _GhostAnnotations(at)
+        return f
+    return deco
+def _gx_builds(cls):
+    # whether more than type.__new__ took the class from its namespace: a metaclass other than
+    # ABCMeta and the Protocol ones of typing and its backport (which ask a stand-in only whether
+    # it is abstract), the class a typing.NamedTuple or TypedDict statement makes instead, or a
+    # base's __init_subclass__
+    try:
+        quiet, plain = [type], (object,)
+        a = _gsys.modules.get("abc")
+        if a is not None:
+            quiet.append(a.ABCMeta)
+        for t in (_gsys.modules.get("typing"), _gsys.modules.get("typing_extensions")):
+            if t is not None:
+                quiet += [getattr(t, "_ProtocolMeta", type)]
+                plain += tuple(getattr(t, n) for n in ("Generic", "Protocol") if hasattr(t, n))
+        if type(cls) not in quiet:
+            return True
+        ob = cls.__dict__.get("__orig_bases__", ())
+        for b in ob:
+            me = None if isinstance(b, type) else getattr(b, "__mro_entries__", None)
+            if me is not None and any(type(e) not in quiet for e in me(ob)):
+                return True
+        return any("__init_subclass__" in vars(b) for b in cls.__mro__[1:] if b not in plain)
+    except Exception:
+        return True
+_gx_ran = set()  # (path, line) of hidden field lines in a witnessed branch whose branch ran
+def __ghost_field_at__(path, line):
+    _gx_ran.add((path, line))
+def __ghost_built__(path, line, decorated, branch=()):
+    # A hidden line binds the class something besides a plain function, or annotates a field:
+    # what a decorator, a metaclass or a base's __init_subclass__ built from the namespace
+    # (dataclass fields, Enum members, NamedTuple defaults, collected descriptors) may be wrong.
+    # line: the first such line the class body runs whenever it runs (None if none); branch:
+    # those in witnessed branches, which count only if their branch ran (if TYPE_CHECKING: never)
+    def deco(cls):
+        ran = [L for L in branch if (path, L) in _gx_ran]
+        _gx_ran.difference_update((path, L) for L in branch)
+        at = min(([line] if line is not None else []) + ran, default=None)
+        if at is not None and (decorated or _gx_builds(cls)):
+            _ghost_note("gap", str(path) + ":" + str(at))
+        return cls
+    return deco
+_gx_stdlib = _gos.path.dirname(_gos.path.realpath(_gos.__file__)) + _gos.sep
+_gx_stdmods = {}
+def _gx_stdmod(name):
+    # whether a module comes with Python (or is typing's backport): its metaclasses and hooks
+    # register nothing of the repository's
+    if not isinstance(name, str):
+        return False
+    top = name.split(".")[0]
+    if top in _gx_stdmods:
+        return _gx_stdmods[top]
+    if top in ("builtins", "typing_extensions") or top in _gsys.builtin_module_names:
+        return True
+    m = _gsys.modules.get(top)
+    if m is None:
+        return False
+    f = _gos.path.realpath(getattr(m, "__file__", None) or "")
+    _gx_stdmods[top] = f.startswith(_gx_stdlib) and "-packages" not in f[len(_gx_stdlib):]
+    return _gx_stdmods[top]
+def _gx_modname(c):
+    return type.__dict__["__module__"].__get__(c)
+def _gx_std(c):
+    try:
+        return _gx_stdmod(_gx_modname(c))
+    except Exception:
+        return False
+def _gx_faithful(c):
+    # a class of one of the reconstruction's partial modules is the real one only if the loader had
+    # the module's facts (else a hidden __init_subclass__ of it is just missing)
+    try:
+        f = getattr(_gsys.modules.get(_gx_modname(c)), "__file__", None)
+        return (not f or _gos.path.realpath(f) not in _ghost_partial
+                or _gos.path.relpath(f, _ghost_root) in _ghost_facts)
+    except Exception:
+        return False
+_gx_none = object()
+def _gx_lookup(f, dotted):
+    # what a name or attribute chain is bound to where frame f runs, running nothing (no
+    # __getattr__, no descriptor); _gx_none if it is not there
+    parts = dotted.split(".")
+    for ns in (f.f_locals, f.f_globals, builtins.__dict__):
+        if parts[0] in ns:
+            obj = ns[parts[0]]
+            break
+    else:
+        return _gx_none
+    for p in parts[1:]:
+        if isinstance(obj, _gtypes.ModuleType):
+            obj = obj.__dict__.get(p, _gx_none)
+        elif isinstance(obj, type):
+            obj = next((c.__dict__[p] for c in obj.__mro__ if p in c.__dict__), _gx_none)
+        else:
+            return _gx_none
+    return obj
+def _gx_hooks(f, bases, keywords):
+    # Whether making a class with these bases and keywords where frame f runs would run code from
+    # outside the standard library (a metaclass's, a base's __init_subclass__ or
+    # __class_getitem__): True, False, or None if unknown (a name the reconstruction may lack, a
+    # computed base, a class of a partial module without facts); and the classes it would
+    # subclass, as far as known.
+    objs, known = [], bases is not None
+    for b in bases or ():
+        o = _gx_none if b is None else _gx_lookup(f, b[:-2] if b.endswith("[]") else b)
+        if o is _gx_none:
+            known = False
+        elif isinstance(o, type) and b.endswith("[]") and any(
+                "__class_getitem__" in c.__dict__ and not _gx_std(c) for c in o.__mro__):
+            return True, [o]
+        else:
+            objs.append(o)
+    ents = []
+    for o in objs:
+        if isinstance(o, type):
+            ents.append(o)
+            continue
+        # a typing construct (NamedTuple, TypedDict, Dict) stands for what its __mro_entries__
+        # gives; anything else's may be code that registers the class
+        if not (known and _gx_std(type(o)) and (type(o) is not _gtypes.FunctionType or _gx_stdmod(o.__module__))):
+            return None, ents
+        ents.extend(e for e in o.__mro_entries__(tuple(objs)) if isinstance(e, type))
+    metas = [type(e) for e in ents]
+    for k, v in keywords or ():
+        if k != "metaclass":
+            return True, ents  # for an __init_subclass__ (object's takes no keyword)
+        m = _gx_none if v is None else _gx_lookup(f, v)
+        if m is _gx_none:
+            known = False
+        else:
+            metas.append(m)
+    if any(m is not type and not (isinstance(m, type) and _gx_std(m)) for m in metas):
+        return True, ents
+    if any("__init_subclass__" in c.__dict__ and not _gx_std(c) for e in ents for c in e.__mro__[:-1]):
+        return True, ents
+    if not known or not all(_gx_faithful(c) for e in ents + metas for c in getattr(e, "__mro__", ())):
+        return None, ents
+    return False, ents
+_gx_subs = {}  # id(class) -> (class, [(where, own __subclasshook__)]): hidden class statements subclassing it
+_gx_type_subclasses = type.__dict__["__subclasses__"]
+def _gx_abc_checks():
+    # the code that asks a class for its subclasses only to answer isinstance or issubclass:
+    # ABCMeta's, and typing's Protocol checks, which call ABCMeta's C helpers themselves
+    ms = [getattr(_gsys.modules.get(m), n, None) for m, n in (
+        ("abc", "ABCMeta"), ("_py_abc", "ABCMeta"), ("typing", "_ProtocolMeta"),
+        ("typing_extensions", "_ProtocolMeta"))]
+    return _gx_codes(*(vars(m).get(k) for m in ms if isinstance(m, type)
+                       for k in ("__subclasscheck__", "__instancecheck__")))
+class _GhostSubclasses(object):
+    """Stands for type.__subclasses__ on a class that class statements the reconstruction lacks
+    subclass: asking it for its subclasses (plugin discovery) is a gap at each of them, since the
+    answer would list them. ABCMeta asks too, to answer isinstance, but a hidden subclass changes
+    that answer only through a __subclasshook__ of its own. A data descriptor, so that a scan of
+    vars(cls) does not take it for a method; an instance keeps any attribute of its own."""
+    __slots__ = ()
+    def __get__(self, obj, typ=None):
+        if obj is not None:
+            if not isinstance(obj, type):
+                d = _gx_idict(obj)
+                if d is not None and "__subclasses__" in d:
+                    return d["__subclasses__"]
+                raise AttributeError("__subclasses__")
+            typ = obj
+        real = _gx_type_subclasses.__get__(typ, type(typ))
+        e = _gx_subs.get(id(typ))
+        if e is None or e[0] is not typ:
+            return real
+        probe = _gsys._getframe(1).f_code in _gx_abc_checks()
+        ats = [at for at, hook in e[1] if hook or not probe]
+        if not ats:
+            return real
+        def __subclasses__():
+            for at in ats:
+                _ghost_note("gap", at)
+            return real()
+        return __subclasses__
+    def __set__(self, obj, value):
+        d = _gx_idict(obj)
+        if d is None:
+            raise AttributeError("__subclasses__")
+        d["__subclasses__"] = value
+    def __delete__(self, obj):
+        d = _gx_idict(obj)
+        if d is None or "__subclasses__" not in d:
+            raise AttributeError("__subclasses__")
+        del d["__subclasses__"]
+_GX_SUBCLASSES = _GhostSubclasses()
+def _gx_subclassed(b, at, hook):
+    # note a hidden class statement on a class it subclasses (not on the standard library's)
+    if b is object or _gx_std(b):
+        return
+    e = _gx_subs.get(id(b))
+    if e is None or e[0] is not b:
+        if b.__dict__.get("__subclasses__") is not _GX_SUBCLASSES:
+            if "__subclasses__" in b.__dict__:
+                return  # its own
+            try:
+                type.__setattr__(b, "__subclasses__", _GX_SUBCLASSES)
+            except Exception:
+                return  # a type whose attributes cannot be set
+        e = _gx_subs[id(b)] = (b, [])
+    e[1].append((at, hook))
+def __ghost_class_at__(path, line, bases, keywords, effect, static, hook):
+    # A class statement the reconstruction lacks would run here. Making the class may run code
+    # that registers it: a metaclass's or a base's __init_subclass__ (looked up where the
+    # statement runs; where they cannot be, the static facts' answer stands), or its own body's
+    # (effect). Then it is logged. Code that asks a base for its subclasses would find it: noted
+    # on the base (_GhostSubclasses).
+    at = str(path) + ":" + str(line)
+    try:
+        hooked, ents = _gx_hooks(_gsys._getframe(1), bases, keywords)
+    except Exception:
+        hooked, ents = None, ()
+    if effect or (static if hooked is None else hooked):
+        _ghost_note("gap", at)
+    for b in ents:
+        try:
+            _gx_subclassed(b, at, hook)
+        except Exception:
+            pass
 builtins.__ghost_gap_at__ = __ghost_gap_at__
 builtins.__ghost_note_at__ = __ghost_note_at__
 builtins.__ghost_deco__ = __ghost_deco__
 builtins.__ghost_attr__ = __ghost_attr__
+builtins.__ghost_sig__ = __ghost_sig__
+builtins.__ghost_built__ = __ghost_built__
+builtins.__ghost_field_at__ = __ghost_field_at__
+builtins.__ghost_class_at__ = __ghost_class_at__
 def _gx_own(A, scope):
     # the nodes evaluated in scope's own namespace (see ghostrepo.scope._own)
     stack = list(getattr(scope, "body", []))
@@ -2391,17 +2765,24 @@ def _gx_unsure(names, ghost_bind):
     # the names a namespace binds on a line the reconstruction lacks
     return {n for n, ls in names.items() if any(L not in ghost_bind.get(n, ()) for L in ls)}
 _GX_COMPOUND = ("If", "For", "AsyncFor", "While", "With", "AsyncWith", "Try", "TryStar", "Match")
+def _gx_ghostly(A, x):
+    # an expression the gap filler or this loader wrote (it calls or raises a __ghost name)
+    return any(isinstance(y, A.Name) and y.id.startswith("__ghost") for y in A.walk(x))
 def _gx_filler(A, st):
-    # a statement the gap filler or this loader wrote (it calls or raises a __ghost name)
-    return isinstance(st, A.Pass) or any(isinstance(x, A.Name) and x.id.startswith("__ghost")
-                                         for h in _gx_header(A, st) for x in A.walk(h))
+    # a statement the gap filler or this loader wrote: a pass, or a header that is _gx_ghostly
+    return isinstance(st, A.Pass) or any(_gx_ghostly(A, h) for h in _gx_header(A, st))
 def _gx_effects(A, scope):
     # lines of scope's own statements that do more than bind names (ghostrepo.scope._effects),
-    # leaving out what the filler wrote: a hidden effect's line may hold the filler's pass
+    # leaving out what the filler wrote: a hidden effect's line may hold the filler's pass. The
+    # lines of definitions that may register themselves are their decorators' and the class line:
+    # all of them are listed here, and the facts say which matter.
     out = set()
     def visit(body, top):
         for i, st in enumerate(body):
             if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+                out.update(d.lineno for d in st.decorator_list if not _gx_ghostly(A, d))
+                if isinstance(st, A.ClassDef):
+                    out.add(st.lineno)
                 continue
             t = getattr(st, "test", None)
             if (isinstance(st, A.If) and isinstance(t, A.Compare) and isinstance(t.left, A.Name)
@@ -2464,81 +2845,230 @@ def _gx_spot(A, heads, chain, line):
                 return st, lst, at
         at = c[0]
     return None
-def _gx_note_in(A, anchor, lst, at, path, line):
-    call = A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(path), A.Constant(line)], []))
+def _gx_located(A, st, loc):
+    for x in A.walk(st):
+        if "lineno" in x._attributes:
+            A.copy_location(x, loc)
+    return st
+def _gx_note(A, path, line, hook="__ghost_note_at__"):
+    return A.Expr(A.Call(A.Name(hook, A.Load()), [A.Constant(path), A.Constant(line)], []))
+def _gx_insert(A, anchor, lst, at, sts):
+    # into a witnessed clause, after its statements up to line at (where the hidden code starts)
     i = 0
     while i < len(lst) and lst[i].lineno <= at:
         i += 1
-    lst.insert(i, A.copy_location(call, lst[i - 1] if i else anchor))
-def _gx_namespace(A, node, f, path, top_notes):
-    # A module or class name the reconstruction binds keeps its witnessed value unless hidden code
-    # rebinds it later. Hidden code inside a branch whose header was witnessed runs only when the
-    # branch does: it is signalled there. Hidden code at the top level of the body (or under
-    # hidden headers only) may run on every import: the name is then stale, unless a top-level
-    # statement the reconstruction has rebinds it after. Returns the stale (line, name); hidden
-    # side effects (assumption A1) are signalled the same way, or listed in top_notes.
-    names = f.get("names", {})
-    where = f.get("where", {})
-    gb = _gx_bindlines(A, node)
+    loc = lst[i - 1] if i else anchor
+    lst[i:i] = [_gx_located(A, st, loc) for st in sts]
+def _gx_top(A, node):
+    # name -> the last line where a top-level statement of the reconstruction's body binds it (a
+    # del does not count: it needs the binding before it)
     top = {}
     for st in node.body:
-        if type(st).__name__ in _GX_COMPOUND or (isinstance(st, A.AnnAssign) and st.value is None):
+        if (type(st).__name__ in _GX_COMPOUND or isinstance(st, A.Delete)
+                or (isinstance(st, A.AnnAssign) and st.value is None)):
             continue
         nm, _ = _gx_names(A, _gx_header(A, st))
         if isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
             nm.add(st.name)
         for n in nm:
             top[n] = max(top.get(n, 0), st.lineno)
+    return top
+def _gx_plain(scopes, line, name):
+    # the facts of the undecorated function that line defines under that name, or None
+    s = scopes.get(str(line))
+    if s and s.get("name") == name and s.get("kind") in ("def", "async") and not s.get("decorators"):
+        return s
+    return None
+def _gx_standin(A, f, scopes, path, name, at, final):
+    # Statements that bind a class name whose last binding (on line final) is hidden. A plain def
+    # becomes a function of the same kind whose every call is a gap (and its signature and
+    # docstring): it stays a function for whatever tells functions apart (type slots, Enum, ABC,
+    # mock, registries that filter on inspect.isfunction). Anything else becomes a _GhostAttr.
+    # __module__ and __qualname__ must stay strings: their binding is signalled where it runs.
+    if name in ("__module__", "__qualname__"):
+        return [_gx_note(A, path, at)]
+    s = _gx_plain(scopes, final, name)
+    if s is not None:
+        src = ("async def " if s["kind"] == "async" else "def ") + name + "(*args, **kwargs):\n"
+        src += "    __ghost_gap_at__(%r, %d)\n" % (path, at) + ("    yield\n" if s.get("yields") else "")
+        src += "%s.__doc__ = %s.__signature__ = __ghost_attr__(%r, %d)\n" % (name, name, path, at)
+    else:
+        d = scopes.get(str(final)) or {}
+        data = d.get("name") == name and d.get("kind") in ("def", "async")  # a decorated definition
+        lit = name if final in f.get("literals", ()) else None  # a literal: a value, not a method
+        src = "%s = __ghost_attr__(%r, %d, %r, %r, %r)\n" % (name, path, at, data, name in f.get("abstract", ()), lit)
+    return A.parse(src).body
+def _gx_pure(scopes, f, line, name):
+    # whether line defines name as a method whose decorators are all pure (a property, a
+    # classmethod): the class machinery the loader logs for (dataclass, Enum, NamedTuple) makes
+    # no field or member of it
+    s = scopes.get(str(line)) or {}
+    return (s.get("name") == name and s.get("kind") in ("def", "async")
+            and not set(s.get("decorators", ())) & set(f.get("effects", ())))
+def _gx_fields(A, node, f, scopes):
+    # Hidden lines that bind a class name to something besides a method (plain, or with pure
+    # decorators only), or annotate one without a value: what a dataclass, NamedTuple, Enum or
+    # metaclass builds the class from. Returns the first of them that runs whenever the class body
+    # does (None if none), and the spots of those in witnessed branches, which only count if their
+    # branch runs.
+    gb, top, heads, where = _gx_bindlines(A, node), _gx_top(A, node), _gx_heads(A, node), f.get("where", {})
+    hidden = {L for n, ls in f.get("names", {}).items() for L in ls
+              if L not in gb.get(n, ()) and top.get(n, 0) <= L and not _gx_pure(scopes, f, L, n)}
+    ann = {x.lineno for x in _gx_own(A, node) if isinstance(x, A.AnnAssign) and x.value is None}
+    hidden |= {L for L in f.get("annotations", ()) if L not in ann}
+    first, branch = None, []
+    for L in sorted(hidden):
+        spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
+        if spot is not None:
+            branch.append((spot, L))
+        elif first is None:
+            first = L
+    return first, branch
+def _gx_namespace(A, node, f, path, top_notes, scopes=None, classes=None):
+    # A module or class name the reconstruction binds keeps its witnessed value unless hidden code
+    # rebinds it later. Hidden code inside a branch whose header was witnessed runs only when the
+    # branch does: it is signalled there. Hidden code at the top level of the body (or under
+    # hidden headers only) may run on every import: the name is then stale, unless a top-level
+    # statement the reconstruction has rebinds it after. A class name that only hidden lines bind
+    # (``scopes``, the module's definitions, is given for a class body) would resolve to an
+    # inherited one, or to the metaclass's: it gets a stand-in (_gx_standin), in the branch its
+    # binding sits in or, like a stale name, in the body. Returns the stale (line, name, line of
+    # the name's last hidden binding); hidden side effects (assumption A1), and the hidden class
+    # statements in ``classes`` (line -> the statement that stands in for it), are placed like
+    # hidden bindings in branches, or listed in top_notes.
+    names = f.get("names", {})
+    where = f.get("where", {})
+    gb = _gx_bindlines(A, node)
+    top = _gx_top(A, node)
     heads = _gx_heads(A, node)
-    stale, notes = [], []
+    stale, notes, binds = [], [], []
     for n, ls in sorted(names.items()):
-        if not gb.get(n):
-            continue  # never bound here: a lookup of it is logged as undefined
+        mine = gb.get(n, ())
+        if not mine and scopes is None:
+            continue  # a module name never bound here: a lookup of it is logged as undefined
         spots = []
         for L in ls:
-            if L in gb[n] or top.get(n, 0) > L:
+            if L in mine or top.get(n, 0) > L:
                 continue  # the reconstruction has it, or rebinds the name unconditionally after it
             spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
             if spot is None:
-                stale.append((L, n))
+                stale.append((L, n, max(x for x in ls if x >= L and x not in mine)))
                 break
             spots.append((spot, L))
         else:
-            notes.extend(spots)
-    have = _gx_effects(A, node)
-    for L in f.get("effects", ()):
-        if L not in have:
-            spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
-            if spot is None:
-                top_notes.append(L)
+            if mine:
+                notes.extend(spots)
             else:
-                notes.append((spot, L))
+                binds.extend((spot, L, n) for spot, L in spots)
+    have = _gx_effects(A, node)
+    classes = classes or {}
+    for L in sorted(set(f.get("effects", ())) - have | set(classes)):
+        spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
+        if spot is None:
+            top_notes.append(L)
+        elif L in classes:
+            _gx_insert(A, spot[0], spot[1], spot[2] - 1, [classes[L]])  # before a filler def there
+        else:
+            notes.append((spot, L))
     placed = set()
     for (st, lst, at), L in notes:
         if (id(lst), at) not in placed:
             placed.add((id(lst), at))
-            _gx_note_in(A, st, lst, at, path, L)
+            _gx_insert(A, st, lst, at, [_gx_note(A, path, L)])
+    for (st, lst, at), L, n in binds:
+        _gx_insert(A, st, lst, at, _gx_standin(A, f, scopes, path, n, L, L))
     return stale
+def _gx_fillers(A, tree, scopes, patched, path):
+    # The gap filler's def for a definition hidden under a witnessed decorator (named for its own
+    # line) takes the definition's name, kind and line: a registry keyed by name gets the right
+    # key, and a call of it is a gap, as are its signature, annotations and docstring
+    # (__ghost_sig__); a hidden class becomes a _GhostObj. Returns the ids of the class ones.
+    deco_of = {d: k for k, f in scopes.items() for d in f.get("decorators", ())}
+    nodes = list(A.walk(tree))
+    have = {(n.lineno, n.name) for n in nodes if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef))}
+    out = set()
+    for n in nodes:
+        if not (isinstance(n, A.FunctionDef) and n.decorator_list and n.name == "__ghost_fn_%d__" % n.lineno):
+            continue
+        k = deco_of.get(n.decorator_list[-1].lineno)
+        f = scopes.get(k) or {}
+        L = int(k) if k is not None else 0
+        if L < n.lineno or L in patched or (L, f.get("name")) in have:
+            continue
+        have.add((L, f["name"]))
+        n.name, n.lineno, n.end_lineno = f["name"], L, max(L, n.end_lineno or L)
+        hook = "__ghost_deco__" if f.get("kind") == "class" else "__ghost_sig__"
+        call = A.Call(A.Name(hook, A.Load()), [A.Constant(path), A.Constant(L)], [])
+        n.decorator_list.append(A.copy_location(call, n))
+        if f.get("kind") == "class":
+            out.add(id(n))
+        elif f.get("kind") == "async":
+            new = A.copy_location(A.AsyncFunctionDef(**{x: getattr(n, x) for x in n._fields
+                                                        if getattr(n, x, None) is not None}), n)
+            for p in nodes:
+                for x in p._fields:
+                    v = getattr(p, x, None)
+                    if isinstance(v, list) and any(y is n for y in v):
+                        v[[y is n for y in v].index(True)] = new
+    return out
+def _gx_folded(scopes, key):
+    # whether a class body, or the body of a class it defines, does more than bind names
+    f = scopes.get(key) or {}
+    return bool(f.get("effects")) or any(
+        _gx_folded(scopes, str(L)) for n, ls in f.get("names", {}).items() for L in ls
+        if str(L) != key and (scopes.get(str(L)) or {}).get("kind") == "class" and scopes[str(L)].get("name") == n)
+def _gx_classes(A, facts, defs, patched, path, mod_unsure, cls_unsure, star):
+    # The class statements the reconstruction lacks, by the scope whose namespace they run in (""
+    # for the module; one inside a function runs only when the function does, which is a gap):
+    # line -> the __ghost_class_at__ call that stands in for it. A base or metaclass name that a
+    # hidden line of the scope (or of the module) binds is passed as unknown.
+    scopes, out = facts.get("scopes", {}), {}
+    for key, f in scopes.items():
+        L, name = int(key), f.get("name")
+        if f.get("kind") != "class" or L in patched or (L, name) in defs:
+            continue
+        if L in facts.get("names", {}).get(name, ()):
+            parent, effects, bad = "", facts.get("effects", ()), mod_unsure
+        else:
+            parent = next((k for k, s in scopes.items() if k != key and s.get("kind") == "class"
+                           and L in s.get("names", {}).get(name, ())), None)
+            if parent is None:
+                continue
+            effects, bad = scopes[parent].get("effects", ()), mod_unsure | cls_unsure.get(parent, set())
+
+        def known(d):
+            return None if d is None or star or d.split(".")[0].split("[")[0] in bad else d
+        bases = tuple(known(b) for b in f["bases"]) if "bases" in f else None
+        kws = tuple((k, known(v)) for k, v in f.get("keywords", ()))
+        src = "__ghost_class_at__(%r, %d, %r, %r, %r, %r, %r)\n" % (
+            path, L, bases, kws, _gx_folded(scopes, key), L in effects, "__subclasshook__" in f.get("names", {}))
+        out.setdefault(parent, {})[L] = A.parse(src).body[0]
+    return out
 def _ghost_facts_code(src, facts, filename):
     import ast as A
     import __future__ as F
     tree = A.parse(src, filename)
     patched = set(facts.get("patched", ()))
+    scopes = facts.get("scopes", {})
+    fillers = _gx_fillers(A, tree, scopes, patched, filename)
     defs = {}
     for n in A.walk(tree):
-        if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)):
+        if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)) and id(n) not in fillers:
             defs[(n.lineno, n.name)] = n
     # names a hidden line of the module, or of one of its classes, binds: a lookup that misses
     # anything else misses in the real module too (unless a star import may bind it: then None)
     mod_unsure = _gx_unsure(facts.get("names", {}), _gx_bindlines(A, tree))
-    any_unsure = set(mod_unsure)
-    for key, f in facts.get("scopes", {}).items():
+    any_unsure, cls_unsure = set(mod_unsure), {}
+    for key, f in scopes.items():
         if f.get("kind") == "class":
             node = defs.get((int(key), f.get("name")))
-            any_unsure |= (_gx_unsure(f.get("names", {}), _gx_bindlines(A, node)) if node is not None
-                           else set(f.get("names", {})))
-    unsure = None if facts.get("star", [0]) else (mod_unsure, any_unsure)
-    for key, f in facts.get("scopes", {}).items():
+            cls_unsure[key] = (_gx_unsure(f.get("names", {}), _gx_bindlines(A, node)) if node is not None
+                               else set(f.get("names", {})))
+            any_unsure |= cls_unsure[key]
+    star = bool(facts.get("star", [0]))
+    unsure = None if star else (mod_unsure, any_unsure)
+    classes = _gx_classes(A, facts, defs, patched, filename, mod_unsure, cls_unsure, star)
+    for key, f in scopes.items():
         node = defs.get((int(key), f.get("name")))
         if node is None or node.lineno in patched:
             continue
@@ -2549,29 +3079,44 @@ def _ghost_facts_code(src, facts, filename):
                 pos = sum(1 for x in node.decorator_list if x.lineno < d)
                 node.decorator_list.insert(pos, A.copy_location(call, node))
         if f.get("kind") == "class":
-            top_notes = []
-            for last, n in _gx_namespace(A, node, f, filename, top_notes):
-                val = A.Call(A.Name("__ghost_attr__", A.Load()), [A.Constant(filename), A.Constant(last)], [])
-                node.body.append(A.copy_location(A.Assign([A.Name(n, A.Store())], val), node.body[-1]))
+            top_notes, mine = [], classes.get(key, {})
+            first, branch = _gx_fields(A, node, f, scopes)
+            decorated = any(not _gx_ghostly(A, d) for d in node.decorator_list)
+            dels = {t.id for x in _gx_own(A, node) if isinstance(x, A.Delete)
+                    for t in x.targets if isinstance(t, A.Name)}
+            for at, n, final in _gx_namespace(A, node, f, filename, top_notes, scopes, mine):
+                sts = _gx_standin(A, f, scopes, filename, n, at, final)
+                d = scopes.get(str(final)) or {}
+                if n in dels or (d.get("name") == n and d.get("kind") in ("def", "async")):
+                    # a hidden method is bound where it is defined: the body after it may use it
+                    # (__radd__ = __add__; an Enum's _generate_next_value_). So is any name the
+                    # body deletes: a witnessed `del _tmp` needs the binding before it.
+                    _gx_insert(A, node, node.body, at, sts)
+                else:
+                    loc = node.body[-1]
+                    node.body.extend(_gx_located(A, st, loc) for st in sts)
             for L in top_notes:
-                call = A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], [])
-                node.body.append(A.copy_location(A.Expr(call), node.body[-1]))
+                _gx_insert(A, node, node.body, L - 1 if L in mine else L, [mine.get(L) or _gx_note(A, filename, L)])
+            for (st, lst, at), L in branch:
+                _gx_insert(A, st, lst, at, [_gx_note(A, filename, L, "__ghost_field_at__")])
+            if first is not None or branch:  # innermost: it sees the class the class statement made
+                call = A.Call(A.Name("__ghost_built__", A.Load()),
+                              [A.Constant(filename), A.Constant(first), A.Constant(decorated),
+                               A.Tuple([A.Constant(L) for _, L in branch], A.Load())], [])
+                node.decorator_list.append(A.copy_location(call, node))
         else:
             _gx_func(A, node, f, filename, patched)
-    top_notes = []
-    stale = [n for _, n in _gx_namespace(A, tree, facts, filename, top_notes)]
-    notes = [A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(filename), A.Constant(L)], []))
-             for L in top_notes]
-    if notes:
-        # after the docstring and __future__ imports, which must stay first
-        i = 0
-        while i < len(tree.body) and (
-                (i == 0 and isinstance(tree.body[0], A.Expr) and isinstance(tree.body[0].value, A.Constant))
-                or (isinstance(tree.body[i], A.ImportFrom) and tree.body[i].module == "__future__")):
-            i += 1
-        anchor = tree.body[min(i, len(tree.body) - 1)] if tree.body else None
-        for st in reversed(notes):
-            tree.body.insert(i, A.copy_location(st, anchor) if anchor is not None else st)
+    top_notes, mine = [], classes.get("", {})
+    stale = [n for _, n, _ in _gx_namespace(A, tree, facts, filename, top_notes, classes=mine)]
+    for L in top_notes:
+        # where the hidden statement would run: after the statements before its line (the
+        # docstring and __future__ imports stay first), so not when a witnessed raise ends the
+        # import before it; a class statement before the filler def that stands for it, if any
+        st = mine.get(L) or _gx_note(A, filename, L)
+        if tree.body:
+            _gx_insert(A, tree.body[0], tree.body, L - 1 if L in mine else L, [st])
+        else:
+            tree.body.append(st)
     A.fix_missing_locations(tree)
     flags = 0
     for name in facts.get("future", ()):
@@ -3682,6 +4227,19 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
             g["names"] = names(f.get("names", {}))
             g["effects"] = ls(f.get("effects", []))
             g["where"] = where(f.get("where", {}))
+            if "annotations" in f:
+                g["annotations"] = ls(f["annotations"])
+            if "literals" in f:
+                g["literals"] = ls(f["literals"])
+            if "abstract" in f:  # a name stays abstract only while the patch keeps its last binding
+                g["abstract"] = [n for n in f["abstract"] if (f.get("names", {}).get(n) or [0])[-1] in new_of]
+            h = f.get("head", a)  # the header's bases hold only while the patch left all its lines
+            if h in new_of and not any(new_of[a] < t <= new_of[h] for t in touched):
+                if "head" in f:
+                    g["head"] = new_of[h]
+            else:
+                for k in ("bases", "keywords", "head"):
+                    g.pop(k, None)
         else:
             g["yields"] = ls(f.get("yields", []))
             g["decls"] = {n: [k, new_of[x]] for n, (k, x) in f.get("decls", {}).items() if x in new_of}

@@ -20,9 +20,11 @@ their findings were cross-examined. Every repro in the next two sections was the
 pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no main-tier signal (`"differs": true,
 "main_hits": []`).
 
-None of the red team's holes is fixed in the harness that ran the audit or in this repository.
-The one under [The harness's own hooks](#the-harnesss-own-hooks) was found by the audit and is
-fixed.
+None of these holes is fixed in the harness that ran the audit. Since then, with static facts, every
+class-level repro below logs a gap on both Pythons; the class-level cases that stay silent are listed
+under Known holes in the [README](../README.md#soundness-contract). The file-system fixes made since
+are listed under [Fixes](#fixes). The one under [The harness's own hooks](#the-harnesss-own-hooks) was
+found by the audit and is fixed.
 
 ## Class level
 
@@ -92,17 +94,24 @@ cases (`gap` for (a), `datagap` for (b) and (c)).
 |---|---|---|---|
 | `readers/code_read_not_run.py` (case (a) needs numba) | (a) numba compiling a function whose body the trace never saw; (b) a source compiler parsing it from `inspect.getsource`; (c) a linter reading the module through `tokenize.open` | the filler logs only when it runs; numba reads bytecode, and the open hook counted reads through `tokenize` and `linecache` (which `inspect` reads through) as source display | a harness bug: the filler stands for unknown code wherever it is read |
 
-## Fixes, not yet made
+## Fixes
 
 Each fix below costs coverage, and only a re-run of the audit can measure how much.
 
-* For every name a hidden class-level line binds (the static facts give the names), put a stand-in in
-  the class namespace that raises a gap on any use: attribute read, call, comparison, iteration,
-  hashing. This would make overrides, dunders, `hasattr` probes and consumed stand-ins loud.
-* A class that a decorator or a metaclass other than `type` builds from its namespace logs a gap when
-  it is created, if a hidden line binds a non-function name in it.
-* Wrap the `stat` family:
-  * a probe of a path the reconstruction lacks logs `nofile` (any tier);
-  * a probe of a path known to exist but not written logs at the main tier.
-* Give namespace stand-ins a `__file__` that logs when read. Log `__init__.py` probes of directories
-  whose `__init__.py` is unknown.
+Made since the audit, for class bodies with static facts: a stand-in for every name only hidden
+lines bind, which logs a gap on any use (attribute read, call, comparison, iteration, hashing); a log
+when a decorator, a metaclass or a base's hook builds a class from a namespace in which a hidden line
+binds a field; a log where a hidden definition that may register itself would run, and on a base
+asked for its `__subclasses__()`.
+
+Made since the audit, for the file system: `os.stat`, `os.lstat` and `os.access` are wrapped (and
+pathlib's accessor on Python 3.9 and 3.10). A probe of a path the reconstruction lacks logs `nofile`
+(any tier); a probe, read, listing or run of a path known to exist but not written (`.ghost_unmade`:
+names an `ls` showed without an extension, and directories only above them) logs `pathgap` (main
+tier). A namespace stand-in logs `nsinit` when its `__file__`, `__cached__`, `spec.origin` or its
+loader's data is asked for, and so does a probe of its unknown `__init__.py` (pytest's). With these,
+`lsname_paths_dropped`, `nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both
+Pythons; `absent_path_probes` logs `nofile` only, by design (the trace never saw those paths).
+
+Not yet made: `present_file_bytes`. A file known to exist but never shown is still written empty and
+its size probes read 0; a file shown whole still loses its carriage returns and gains a final newline.

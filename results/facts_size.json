@@ -1,11 +1,11 @@
 {
  "files": 5339,
  "repos": 120,
- "median_ratio_per_file": 0.5135548753825973,
+ "median_ratio_per_file": 0.5245775729646698,
  "quartiles_per_file": [
-  0.36890243902439024,
-  0.76875
+  0.37316443818906875,
+  0.786054903982472
  ],
- "median_ratio_per_repo": 0.46823460777912695,
- "pooled_ratio": 0.4242392182416323
+ "median_ratio_per_repo": 0.4755934611529914,
+ "pooled_ratio": 0.43453727009649984
 }
