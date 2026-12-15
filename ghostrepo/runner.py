@@ -44,7 +44,9 @@ SETUPTOOLS_FLOOR = "2023-06-30T00:00:00Z"
 STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 
 # What a run in a reconstruction logs about reaching what the reconstruction does not know, in
-# tiers. Core: it executed a filled gap or imported a stub module. Main, the abstaining grader's
+# tiers. Core: it executed a filled gap or imported a stub module, or the hooks did not load
+# ("hookfail"), or the candidate patch could not be applied to the reconstruction ("patchfail":
+# what was applied before the failure is not the patched program). Main, the abstaining grader's
 # signal: core, or it looked up a name a partial module lacks, or a failing run looked up a name the
 # reconstruction defines nowhere, or it read a data file the reconstruction has only in part, or it
 # found missing, or used otherwise, a path known to exist that the reconstruction lacks or a path
@@ -56,7 +58,7 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # produce too (optional dependencies, probing for files), and other programs a test started (which
 # may read the reconstruction's files unmonitored). A child Python that runs without the hooks
 # ("child") is main: a gap there is an unlogged NameError.
-SIGNAL_CORE = ("gap", "stub", "hookfail")
+SIGNAL_CORE = ("gap", "stub", "hookfail", "patchfail")
 SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap",
                              "pathgap")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile", "extproc")
@@ -805,7 +807,10 @@ class TaskEnv:
 
     # -- test runs ----------------------------------------------------------------------------
     def run_tests(self, tree: str, test_files: list[str], known: set[str], timeout=300,
-                  trace_out: Optional[str] = None, open_log: Optional[str] = None) -> dict:
+                  trace_out: Optional[str] = None, open_log: Optional[str] = None,
+                  patchfail: Optional[str] = None) -> dict:
+        """``patchfail``: why the candidate patch could not be applied to ``tree`` (a
+        ``ghost.PatchFailed``), if it could not. The run is logged with it."""
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV", "COV_"))}
         paths = [self.site, tree] + ([os.path.join(tree, "src")] if os.path.isdir(os.path.join(tree, "src")) else [])
         for r in self.import_roots:
@@ -842,6 +847,10 @@ class TaskEnv:
             hits["hookfail"] = out.count(HOOKFAIL_MARK)
             examples.append("hookfail " + HOOKFAIL_MARK)
             distinct.setdefault("hookfail", None)
+        if patchfail is not None:
+            hits["patchfail"] = 1
+            examples.append(("patchfail " + patchfail)[:200])
+            distinct.setdefault("patchfail " + patchfail, None)
         if os.path.exists(hit_log):
             with open(hit_log, errors="replace") as fh:
                 for ln in fh:

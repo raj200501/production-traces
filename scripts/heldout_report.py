@@ -75,7 +75,9 @@ def report(out_dir: str) -> dict:
                   "errors": sorted(t["instance_id"] for t in tasks if t.get("error")),
                   "candidates": sum(len(t["candidates"]) for t in done),
                   "candidates_real_pass": sum(c["real"] for t in done for c in t["candidates"]),
-                  "interpreters": A.interpreters(done)},
+                  "interpreters": A.interpreters(done),
+                  # drawn, but the real checkout could not take the patch: no ground truth, not graded
+                  "candidates_not_applied": sum(len(t.get("not_applied", ())) for t in done)},
         # 1. silent errors: every reconstruction regime pooled, then the primary footprint regime
         "silent_all_reconstructions": silent(recon),
         "silent_control_full": silent(regs.get("control_full", [])),
@@ -116,7 +118,8 @@ def main() -> None:
         tk = r["tasks"]
         print(f"== {r['out_dir']}")
         print(f"tasks: {tk['done']} graded of {tk['attempted']} attempted {tk['stages']}; "
-              f"{tk['candidates']} candidate patches ({tk['candidates_real_pass']} pass in the real repository)")
+              f"{tk['candidates']} candidate patches ({tk['candidates_real_pass']} pass in the real repository; "
+              f"{tk['candidates_not_applied']} more left out, the real checkout could not take them)")
         print(f"interpreters: {tk['interpreters']}")
         s = r["silent_all_reconstructions"]
         print(f"1. silent errors, all reconstruction regimes: {s['silent']}/{s['verdicts']} verdicts "

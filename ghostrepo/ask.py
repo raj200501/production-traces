@@ -473,7 +473,8 @@ def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str, patch: st
 
 
 def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str], regime_dir: str) -> list[tuple]:
-    """Requests for everything a run reached and the reconstruction did not know."""
+    """Requests for everything a run reached and the reconstruction did not know. A patch the
+    reconstruction could not take ("patchfail") asks for nothing: it contradicts what is known."""
     root = os.path.realpath(regime_dir)
     reqs: list[tuple] = []
 

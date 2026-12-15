@@ -153,7 +153,10 @@ def grade(task: dict, reg: dict) -> dict:
     runs = reg["runs"]
     gold = runs["gold"]["status"]
     base = runs["base"]["status"]
-    ok_tests = [t for t in req if gold.get(t) == "PASSED"]
+    # the validated grader keeps the tests the reconstruction's gold run passes: none if the
+    # reconstruction could not take the gold patch, since what ran was not the gold program
+    gold_taken = not (runs["gold"].get("hits") or {}).get("patchfail")
+    ok_tests = [t for t in req if gold.get(t) == "PASSED"] if gold_taken else []
     discr_ghost = [t for t in ok_tests if t in f2p and base.get(t) != "PASSED"]
     valid_v = bool(discr_ghost)
     c = Counter()
@@ -296,6 +299,8 @@ def main() -> None:
     warn_mixed_interpreters(summary["task_interpreters"], "the graded tasks")
     cands = [c for t in done for c in t["candidates"]]
     summary["n_candidates"] = len(cands)
+    # drawn, but the real checkout could not take the patch: no ground truth, graded nowhere
+    summary["n_candidates_not_applied"] = sum(len(t.get("not_applied", ())) for t in done)
     summary["n_candidates_real_pass"] = sum(c["real"] for c in cands)
     summary["real_vs_nebius_agreement"] = sum(c["real"] == c["nebius"] for c in cands) / max(1, len(cands))
     summary["tasks_full_agreement"] = sum(1 for t in done if t.get("nebius_agreement") == 1.0)
