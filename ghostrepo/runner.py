@@ -16,10 +16,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
-from typing import Optional
+from typing import Container, Iterable, Mapping, Optional
 
-from .ghost import SITECUSTOMIZE
+from .ghost import COMPLETE_DIRS_MANIFEST, SITECUSTOMIZE
 
 UV = shutil.which("uv") or "/root/.local/bin/uv"
 PY = os.environ.get("GHOST_PY", "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9")
@@ -286,21 +288,176 @@ def python_text(tree: str) -> str:
     return "\n".join(texts)
 
 
-def unresolved(tree: str, names: list[str], local_tops: set[str], before: str = "") -> list[str]:
+# Run by an environment's interpreter from an empty directory, with the path of a file to write: what
+# it imports with no tree on sys.path, as {name: kind}. Kinds: "module", "stdlib" (a module of the
+# standard library that is not a package), "package" (a regular one) and "namespace": a directory
+# with no __init__.py on sys.path, or a package that extends its path over sys.path the old way
+# (pkgutil, pkg_resources). A repository may hold a portion of a namespace package, so what the
+# portions hold is listed too (three levels deep), read off the file system: importing a package
+# runs its code, while find_spec finds a top-level name without importing it.
+_IMPORTABLE_PROBE = r"""
+import importlib.util, json, os, pkgutil, re, sys, sysconfig
+sys.path[:] = [p for p in sys.path if p]  # -c puts the working directory first
+STD = os.path.realpath(sysconfig.get_paths()["stdlib"]) + os.sep
+OLD_NS = re.compile(r"extend_path\(\s*__path__|declare_namespace\(\s*__name__")
+
+
+def old_namespace(init):
+    try:
+        with open(init, errors="replace") as fh:
+            return bool(OLD_NS.search(fh.read()))
+    except OSError:
+        return False
+
+
+def kind(name):
+    try:
+        spec = importlib.util.find_spec(name)
+    except Exception:  # a module that a .pth line made at startup with no spec
+        mod = sys.modules.get(name)
+        return None if mod is None else "namespace" if hasattr(mod, "__path__") else "module"
+    if spec is None:
+        return None
+    if spec.submodule_search_locations is None:
+        where = os.path.realpath(spec.origin or "")
+        std = spec.origin in ("built-in", "frozen") or (
+            where.startswith(STD) and not {"site-packages", "dist-packages"} & set(where.split(os.sep)))
+        return "stdlib" if std else "module"
+    return "namespace" if spec.origin in (None, "namespace") or old_namespace(spec.origin) else "package"
+
+
+def dirs(path):
+    try:
+        return {e for e in os.listdir(path)
+                if e.isidentifier() and e != "__pycache__" and os.path.isdir(os.path.join(path, e))}
+    except OSError:  # a zip archive, or a path that does not exist
+        return set()
+
+
+names = set(sys.builtin_module_names) | set(getattr(sys, "stdlib_module_names", ()))
+names |= {n.split(".")[0] for n in sys.modules} | {m.name for m in pkgutil.iter_modules()}
+names |= {e for p in sys.path for e in dirs(p)}
+out = {n: k for n, k in ((n, kind(n)) for n in names) if k}
+todo = [(n, [os.path.join(p, n) for p in sys.path]) for n, k in out.items() if k == "namespace"]
+while todo:
+    name, locs = todo.pop()
+    for m in pkgutil.iter_modules(locs):  # a module or a regular package in any portion comes first
+        init = os.path.join(getattr(m.module_finder, "path", ""), m.name, "__init__.py")
+        out.setdefault(name + "." + m.name,
+                       "namespace" if m.ispkg and old_namespace(init) else "package" if m.ispkg else "module")
+    for e in {e for d in locs for e in dirs(d)}:
+        if out.setdefault(name + "." + e, "namespace") == "namespace" and name.count(".") < 2:
+            todo.append((name + "." + e, [os.path.join(d, e) for d in locs]))
+with open(sys.argv[1], "w") as fh:
+    json.dump(out, fh)
+"""
+
+
+def importable_tops(python: str) -> dict[str, str]:
+    """The modules ``python`` imports without any repository tree, the standard library and what
+    is installed, with their kinds (see ``_IMPORTABLE_PROBE``): top-level names, and the names
+    below namespace packages. One run of the interpreter, from an empty directory and with no
+    PYTHONPATH; it writes to a file, so what the interpreter prints at startup does not matter. An
+    installed copy of the project would make the project importable; the audit's environments have
+    the hooks of its editable install scrubbed (``TaskEnv.scrub_editable``)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV", "GHOST_"))}
+    with tempfile.TemporaryDirectory(prefix="ghost_tops_") as cwd:
+        listing = os.path.join(cwd, "modules.json")
+        p = subprocess.run([python, "-c", _IMPORTABLE_PROBE, listing], cwd=cwd, env=env, capture_output=True,
+                           text=True, errors="replace", timeout=600)
+        if p.returncode != 0 or not os.path.exists(listing):
+            raise RuntimeError(f"{python} could not list its importable modules: {p.stderr[-1000:]}")
+        with open(listing) as fh:
+            return json.load(fh)
+
+
+def module_tops(paths: Iterable[str], roots: Iterable[str] = ()) -> set[str]:
+    """The top-level module names that repository-relative ``paths`` show: each path's first part
+    and, under an import root (``src/`` and ``roots``), the part after it (``src/pkg/a.py`` shows
+    ``src`` and ``pkg``), without ``.py``."""
+    prefixes = {os.path.normpath(r).replace(os.sep, "/") + "/" for r in ("src", *roots)} - {"./"}
+    out = set()
+    for p in paths:
+        p = p.replace(os.sep, "/")
+        for x in [p] + [p[len(r):] for r in prefixes if p.startswith(r)]:
+            x = x.split("/")[0]
+            x = x[:-3] if x.endswith(".py") else x
+            if x.isidentifier():
+                out.add(x)
+    return out
+
+
+class RepoTops:
+    """Which modules are the repository's, for a grader without its file list: ``unresolved``'s
+    ``local_tops``, asked about whole module names (``"pkg.sub" in tops``).
+
+    A module whose top-level name the reconstruction ``tree`` has at an import root (its root,
+    ``src/`` and ``roots``), or that the trace ``shown`` (``module_tops``), is the repository's.
+    Otherwise, when the tree knows each import root whole (or knows it absent) from
+    ``.ghost_complete_dirs``, it is not. Otherwise it is unless the environment provides it
+    (``importable``, from ``importable_tops``; None if the environment could not be listed): the
+    first part of its name that is not a namespace package there decides, since the repository may
+    hold a portion of a namespace package. A module or a regular package provides what is below
+    it, but a submodule of a standard-library module ("'calendar' is not a package") can only be
+    the repository's. The standard-library names of the grader's own Python count as provided: on
+    an older interpreter the real repository lacks tomllib too. Without whole import roots this
+    errs toward the repository: an optional dependency that is not installed counts, so a run that
+    reports it missing gets no verdict."""
+
+    def __init__(self, importable: Optional[Mapping[str, str]], tree: str, shown: Iterable[str] = (),
+                 roots: Iterable[str] = ()):
+        roots = sorted({"src"} | {os.path.normpath(r) for r in roots} - {"."})
+        try:
+            with open(os.path.join(tree, COMPLETE_DIRS_MANIFEST)) as fh:
+                whole = {os.path.normpath(ln.strip()) for ln in fh if ln.strip()}
+        except OSError:
+            whole = set()
+        listed = os.listdir(tree)
+        self.complete = "." in whole
+        for r in roots:
+            if os.path.isdir(os.path.join(tree, r)):
+                listed += [r + "/" + x for x in os.listdir(os.path.join(tree, r))]
+                self.complete &= r in whole
+            else:  # absent: the repository lacks it too if the directory above it is known whole
+                up = os.path.dirname(r)
+                while up and not os.path.isdir(os.path.join(tree, up)):
+                    up = os.path.dirname(up)
+                self.complete &= (up or ".") in whole
+        self.known = module_tops(listed, roots) | set(shown)
+        self.provided = {} if importable is None else {
+            **dict.fromkeys(getattr(sys, "stdlib_module_names", ()), "stdlib"), **importable}
+
+    def __contains__(self, module: object) -> bool:
+        parts = str(module).split(".")
+        if parts[0] in self.known:
+            return True
+        if self.complete:
+            return False  # no import root of the repository holds it
+        for k in range(1, len(parts) + 1):
+            kind = self.provided.get(".".join(parts[:k]))
+            if kind != "namespace":
+                return kind is None or (kind == "stdlib" and k < len(parts))
+        return True  # a namespace package in the environment: the repository may hold a portion
+
+
+def unresolved(tree: str, names: list[str], local_tops: Container[str], before: str = "") -> list[str]:
     """The missing names (see runner.missing_names) that no Python file in ``tree`` defines.
 
     In a reconstruction, a lookup that fails for a name the reconstruction defines nowhere points
     at the reconstruction (an unwitnessed definition, a star-import from a partial module), not
-    necessarily at the patch. Module attributes count only for modules of the repository.
+    necessarily at the patch. Module attributes and missing modules count only for modules of the
+    repository: those whose top-level name is in ``local_tops``, or, when the grader does not have
+    the repository, those a ``RepoTops`` takes for the repository's.
 
     ``before``: the Python source of the reconstruction before the patch was applied
     (``python_text``). A name it defines was witnessed with its definition; if the patched tree
     lacks it, the patch deleted it, and the real repository fails the same way."""
     wanted: dict[str, str] = {}
     out_mods = []
+    whole = isinstance(local_tops, RepoTops)  # it decides on whole module names, a set on top-level ones
     for e in names:
         parts = e.split(":")
-        if parts[0] in ("mod", "nomod") and parts[1].split(".")[0] not in local_tops:
+        if parts[0] in ("mod", "nomod") and (parts[1] if whole else parts[1].split(".")[0]) not in local_tops:
             continue
         if parts[0] == "nomod":  # a module of the repository that the reconstruction lacks
             rel = parts[1].replace(".", os.sep)

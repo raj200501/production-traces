@@ -37,7 +37,7 @@ from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, l
 from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritten_lines, split_patch_ops,
                              through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
-from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
+from ghostrepo.runner import RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, sh, unresolved
 from ghostrepo.scope import scope_facts
 
 WORK = os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn"))
@@ -305,6 +305,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     F2P, P2P = meta["FAIL_TO_PASS"], meta["PASS_TO_PASS"]
     known = set(F2P) | set(P2P)
     test_files = sorted({t.split("::")[0] for t in known if os.path.exists(os.path.join(tp_tree, t.split("::")[0]))})
+    # the real repository's top-level names, only to tell which modules the real runs lack are
+    # dependencies to install; graders in reconstructions decide without them (RepoTops)
     local_tops = {p.split("/")[0] for p in manifest} | {p.split("/")[1] for p in manifest if p.startswith("src/") and "/" in p[4:]}
     local_tops = {x[:-3] if x.endswith(".py") else x for x in local_tops}
 
@@ -581,14 +583,21 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                      "facts_files": len(fx), "facts_bytes": len(json.dumps(fx)) if fx else 0}
 
     res["regimes"] = {}
+    # which missing modules are the repository's, decided as a grader without its file list would
+    # (RepoTops): from the reconstruction, its world and what the environment imports without a tree
+    # (one probe; the environment no longer changes)
+    importable = importable_tops(env.py)
     for name, (world, whole_files) in regimes.items():
         dst, bstats = build(name, world, whole_files)
         reg = {"disclosure": disclosure(world["lines"], whole_files), "build": bstats, "runs": {}}
         before = python_text(dst)
+        shown = module_tops(set(world["lines"]) | set(world["exists"]) | set(world.get("files_exist", ()))
+                            | set(world.get("dirs_exist", ())) | whole_files, env.import_roots)
+        repo_tops = RepoTops(importable, dst, shown, env.import_roots)
         for label, patch in [("base", ""), ("gold", meta["patch"])] + [(h, uniq[h]["patch"]) for h in cands]:
             r = run(dst, patch, "edits", timeout)
             hits = dict(r["hits"])
-            un = unresolved(run_dir, r["missing_names"], local_tops, before) if (
+            un = unresolved(run_dir, r["missing_names"], repo_tops, before) if (
                 name != "control_full" and r["missing_names"]) else []
             if un:
                 hits["undef_out"] = len(un)

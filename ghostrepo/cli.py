@@ -35,7 +35,8 @@ from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
-from .runner import SITE_EXTRA, TaskEnv, missing_names, python_text, unresolved
+from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, missing_names, module_tops, python_text,
+                     unresolved)
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -64,6 +65,7 @@ def _ensure_parent(path: str) -> None:
 
 WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "absent", "gone")
 GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the repository lacks
+TOPS_FILE = ".ghost_tops.json"  # in a reconstruction: the top-level module names its world shows
 
 
 def load_world_extra(path: str) -> dict:
@@ -159,6 +161,10 @@ def cmd_build(a: argparse.Namespace) -> int:
             json.dump(sorted(extra["gone"]), fh)
     elif os.path.exists(gone):
         os.remove(gone)
+    # for grade's module check: a path the world shows need not be in the tree (an ls entry with no
+    # extension is not created), and grade sees only the tree
+    with open(os.path.join(a.out_dir, TOPS_FILE), "w") as fh:
+        json.dump(sorted(module_tops(set(lines) | exists | extra["files_exist"] | extra["dirs_exist"])), fh)
     print(json.dumps({"files": g.summary(), "py_witnessed": sum(f.witnessed for f in g.files.values()),
                       "py_kept": sum(f.kept for f in g.files.values() if f.path.endswith(".py"))}))
     return 0
@@ -282,8 +288,19 @@ def cmd_grade(a: argparse.Namespace) -> int:
     from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run
 
     hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
-    tops = {p.split(os.sep)[0].removesuffix(".py") for p in os.listdir(tree)}
-    un = unresolved(tree, missing_names(out), tops, before)
+    tops_path = os.path.join(a.ghost_dir, TOPS_FILE)
+    shown = json.load(open(tops_path)) if os.path.exists(tops_path) else []
+    names = missing_names(out)
+    importable: Optional[dict] = {}  # listed only when the run missed a module
+    if any(n.split(":")[0] in ("mod", "nomod") for n in names):
+        try:
+            importable = importable_tops(a.python)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as ex:
+            # abstain rather than crash after the run: a crash exits 1, which reads as "fail"
+            print(f"ghostrepo grade: {ex}; every module the run missed counts as the repository's",
+                  file=sys.stderr)
+            importable = None
+    un = unresolved(tree, names, RepoTops(importable, a.ghost_dir, shown), before)
     gone_path = os.path.join(a.ghost_dir, GONE_FILE)
     if os.path.exists(gone_path):  # a name or module the owner said the repository lacks is no gap
         with open(gone_path) as fh:
