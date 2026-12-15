@@ -69,11 +69,11 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 
 Not the red team's: the audit found this one (EZyRB's 12 silent false rejects), and it is fixed.
 On the tasks' Python 3.9 the repro printed `"differs": true, "main_hits": []` before the fix and
-prints `"differs": false` since; on Python 3.13 it never diverged.
+prints `"differs": false` since; on Python 3.11.18, 3.12.3 and 3.13 it never diverged.
 
 | repro | what diverged, with nothing logged | why | against the contract |
 |---|---|---|---|
-| `hooks/partial_builtins_read_raw.py` | code in a module with a hidden line pickles a bound method, a builtin method or an iterator with the C pickler (`pickle.dump`, `pickle.dumps`, `Pickler.dump`), or calls such an object's `__reduce_ex__`: `AttributeError: getattr` (`iter` or `reversed` for an iterator). `copy`, `joblib`, `multiprocessing` and `torch.save` run a frame of their own in between and were not affected | a partial module runs with a dict subclass as `__builtins__` that looks names up in the live builtins module, so that misses can be logged; Python 3.9 and 3.10 read `getattr`, `iter`, `reversed` and `__import__` of the running frame from the dict itself, which held only `__import__` | a harness bug: the hooks changed what the interpreter saw. Fixed: the dict holds a copy of the builtins, and `__import__` stays a trampoline that tests can patch |
+| `hooks/partial_builtins_read_raw.py` | code in a module with a hidden line pickles a bound method, a builtin method or an iterator with the C pickler (`pickle.dump`, `pickle.dumps`, `Pickler.dump`), or calls such an object's `__reduce_ex__`: `AttributeError: getattr` (`iter` or `reversed` for an iterator). `copy`, `joblib`, `multiprocessing` and `torch.save` run a frame of their own in between and were not affected | a partial module runs with a dict subclass as `__builtins__` that looks names up in the live builtins module, so that misses can be logged; CPython before 3.11.8 and 3.12.2 (3.9 and 3.10 included) reads `getattr`, `iter`, `reversed` and `__import__` of the running frame from the dict itself, which held only `__import__` | a harness bug: the hooks changed what the interpreter saw. Fixed: the dict holds a copy of the builtins, and `__import__` stays a trampoline that tests can patch |
 
 ## Fixes, not yet made
 

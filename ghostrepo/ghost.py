@@ -1167,12 +1167,12 @@ def _ghost_import(*a, **k):
     return builtins.__import__(*a, **k)
 class _GhostBuiltins(dict):
     # Reads the live builtins module on every lookup, so a test that patches a builtin
-    # (mock.patch("builtins.open")) is seen by a partial module as by any other. Python 3.9 and
-    # 3.10 also read the running frame's builtins from the dict itself, without __getitem__:
-    # __import__ for an import statement, and getattr, iter and reversed when the module's code
-    # reduces a method or an iterator (the C pickler, a __reduce__ call), which failed with a bare
-    # "AttributeError: getattr" while the dict was empty. So the dict holds a copy of the
-    # builtins, and a trampoline for __import__, which tests patch.
+    # (mock.patch("builtins.open")) is seen by a partial module as by any other. Before 3.11.8 and
+    # 3.12.2 (the tasks run 3.9), CPython also reads the running frame's builtins from the dict
+    # itself, without __getitem__: __import__ for an import statement, and getattr, iter and
+    # reversed when the module's code reduces a method or an iterator (the C pickler, a __reduce__
+    # call); a dict without them fails there with a bare "AttributeError: getattr". So the dict
+    # holds a copy of the builtins, and a trampoline for __import__, which tests patch.
     __slots__ = ("_where", "_unsure")
     def __init__(self):
         dict.__init__(self, builtins.__dict__, __import__=_ghost_import)

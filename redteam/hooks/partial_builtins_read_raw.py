@@ -3,11 +3,11 @@
 
 Self-contained repro (hooks red-team surface: what the harness's own startup hooks change). A module
 with any hidden line is partial, and the loader runs it with a dict subclass as __builtins__ that
-looks names up in the live builtins module (so that misses can be logged). Python 3.9 and 3.10
-also read some builtins straight from that dict: getattr when a method is reduced, iter and
-reversed when an iterator is, __import__ for an import statement. Before the fix the dict held only
-__import__, so the C pickler, called from the module's own code, failed on any object graph holding
-a bound method (EZyRB's model: a POD that keeps self._svd, scipy's Rbf) with
+looks names up in the live builtins module (so that misses can be logged). CPython before 3.11.8
+and 3.12.2 also reads some builtins straight from that dict: getattr when a method is reduced, iter
+and reversed when an iterator is, __import__ for an import statement. Before the fix the dict held
+only __import__, so the C pickler, called from the module's own code, failed on any object graph
+holding a bound method (EZyRB's model: a POD that keeps self._svd, scipy's Rbf) with
 "AttributeError: getattr", and nothing was logged. The mapping now holds a copy of the builtins.
 
 It writes the real files into a temp dir, builds the ghost the way the audit does
@@ -15,8 +15,9 @@ It writes the real files into a temp dir, builds the ghost the way the audit doe
 known, static facts of the partial files on, write_unknown_inits), runs DRIVER in both trees on the
 interpreter argv[1] (default python3), and prints one JSON line. Hits: the hit log, plus the
 audit's post-hoc undef_out (runner.missing_names over the run's output, runner.unresolved against
-the ghost tree), as scripts/dyn_run.py computes it. Python 3.11 and later read these builtins
-through __getitem__, so only an interpreter before 3.11 (the tasks' 3.9) can show the divergence.
+the ghost tree), as scripts/dyn_run.py computes it. Later CPython reads these builtins through
+__getitem__, so only an older interpreter (the tasks' 3.9) can show the divergence; 3.11.18, 3.12.3
+and 3.13 do not.
 """
 import json
 import os

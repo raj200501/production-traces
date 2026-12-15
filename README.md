@@ -61,7 +61,7 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
    1,009 verdicts; without the facts it answers 58%. One failed trace leaves it answering
    7%. Over the 16 reconstruction regimes it made 118 silent errors in 8,460
    verdicts. Every one was a false reject. They come from 8 tasks, and the cause is
-   identified in all but one. A pipeline that instead validates its
+   identified in all of them. A pipeline that instead validates its
    environments on the gold patch keeps 12 of the 102 one-trace environments, and in those
    accepts 6% of wrong patches. ([details](#reward-fidelity))
 5. **Hidden code changes the meaning of visible code without running.** In 7.5% of the trajectories
@@ -422,9 +422,18 @@ and every silent error, by task and regime, in
     The file's indentation profile puts the hidden line after both blocks, so one raise would have
     been enough; the filler did not use it here. The fix is open: it changes other builds too, and
     the audit would have to be run again.
-  * EZyRB, in `fp_base`, `fp_gold` and `fp_both` (12): the three tests that pickle a model
-    fail with an `AttributeError`; the only signal is an unrelated external process (`lscpu`, any
-    tier). Not isolated.
+  * EZyRB, in `fp_base`, `fp_gold` and `fp_both` (12): a harness bug. At line grain
+    `reducedordermodel.py` lacks two lines of `save()`, in branches the tests never take (at
+    function grain it is whole), so it is a partial module, and the loader runs it with a builtins
+    mapping that looks names up in the live builtins module, so that a miss can be logged. That
+    dict subclass held only `__import__` in its own storage, and Python 3.9 reads some builtins of
+    the running frame from that storage directly. `save()` pickles the model, which holds bound
+    methods (`POD` keeps `self._svd`, scipy's `Rbf` its basis function), and the C pickler reduces
+    a method with a `getattr` read that way: the three tests that pickle a model failed with a bare
+    `AttributeError: getattr`. No hook sees such a read, the check after the run does not parse
+    the message, and the only signal was an external process that every run of the complete
+    control starts too (`lscpu`, any tier). Fixed since: the mapping holds a copy of the builtins
+    (`c21e923`; [`redteam/hooks/partial_builtins_read_raw.py`](redteam/hooks/partial_builtins_read_raw.py)).
   * vector and flake8-bugbear, in the function-grain footprints (4, in `fp_base_funcs` and
     `fp_both_funcs`; 18, in all three): code read without being run. numba compiles vector's functions from their bytecode, so a function it
     compiles never runs as Python; the footprint leaves out the bodies it did not see run, and
@@ -511,7 +520,7 @@ script, and fall into three classes.
   carriage returns and gains a final newline (repros in `redteam/classbody/` and
   `redteam/filesystem/`).
 
-The audit itself found three more:
+The audit itself found four more:
 
 * **Definitions the filler gives up.** When a sound fill needs more lines than a gap has, the filler
   widens the gap over the witnessed lines after it. If one of them is a `def` or `class` line outside
@@ -528,6 +537,16 @@ The audit itself found three more:
   flake8-bugbear). Both are under [Reward fidelity](#reward-fidelity). The same holds for any tool
   that reads code without running it in a monitored Python frame: a separate process, a compiler of
   bytecode, or `inspect`, `linecache` and `tokenize`.
+* **Builtins the interpreter reads itself.** A partial module runs with a builtins mapping that
+  looks names up in the live builtins module, so that a miss can be logged. CPython before 3.11.8
+  and 3.12.2, the tasks' 3.9 among them, also reads the running frame's builtins from the
+  mapping's own storage, without a lookup: `getattr` when a method is reduced, `iter` and
+  `reversed` when an iterator is, `__import__` for an import statement. The storage held only
+  `__import__`, so code in a partial module that pickled a bound method, a builtin method or an
+  iterator with the C pickler failed with a bare `AttributeError` naming the builtin, and nothing
+  was logged (EZyRB, under [Reward fidelity](#reward-fidelity)). `copy`, `joblib`,
+  `multiprocessing` and `torch.save` run a frame of their own in between and were not affected.
+  Fixed since (`c21e923`).
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
@@ -560,9 +579,10 @@ give the details).
 | first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
 | silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and mkdocs and nothing was logged | after the audit, the audit script gives them the footprint's tree facts (`1944dc8`); the numbers above for these two regimes use the old construction |
 | the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs; the change alters only builds that crashed (`51caf73`). Regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises`. The task's re-run did not finish in time for the results above |
-| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (not isolated) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
+| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (isolated and fixed since: the last row) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
 | red team after the audit (agents; every repro re-run on Python 3.13 and on the tasks' Python 3.9) | class-level hidden code changes behaviour with nothing logged (failed lookups, overrides, dunders, dataclass and Enum fields, `hasattr`, definitions that register themselves); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/` (`2538d74`), prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
 | fact-checking this README against the code (agents) | it said class-level lookups and unknown top-level modules were logged at run time: both are caught only after the run, from the test output, and the audit decided the module check from the real repository's file list; `dyn_silent.py` counted the complete control's directory listings as signals | the text now says what is logged where ([Reward-fidelity audit](#5-reward-fidelity-audit), [Known holes](#soundness-contract)); `dyn_silent.py` counts the control as `analyze_dyn.py` does. **Open**: a module check without the real file list, and `grade`'s handling of a `src/` layout |
+| isolating EZyRB's silent errors (its `fp_base` rebuilt, the pickling tests run with full tracebacks) | a partial module's builtins mapping held only `__import__` in its own storage, where Python 3.9 reads `getattr`, `iter` and `reversed` when a method or an iterator is reduced: code in such a module could not pickle a bound method or an iterator with the C pickler (`AttributeError: getattr`), and nothing was logged (EZyRB's 12 silent false rejects) | the mapping holds a copy of the builtins (`c21e923`). Regression test `tests/test_fix_ezyrb.py`; repro `redteam/hooks/partial_builtins_read_raw.py`. EZyRB re-run alone with the fix: in `fp_base`, `fp_gold` and `fp_both` the gold patch and the four candidates that had been falsely rejected now pass with no main-tier hit; each of these regimes still gives a verdict on 9 of the 12 candidates, now all right, and the other regimes' outcomes are unchanged. The numbers above predate the fix |
 
 ## Reproduce
 
@@ -629,9 +649,10 @@ python scripts/figures_memo.py results/llmfill_memorization.json results/figures
   without a signal ([Known holes](#soundness-contract), [`redteam/`](redteam/README.md)).
 * Beyond the assumptions, the builder gave up a witnessed definition to make room for a fill
   (yamlsettings) and turned a file into a directory (ipopo), tools that read code instead of running
-  it saw the filler (vector, flake8-bugbear), and the whole-file baselines were built without tree
-  facts (diff_cover, mkdocs). These caused 76 of the 118 silent errors; 30
-  (submitit) come from an unlogged existence probe (A2), and 12 (EZyRB) are unexplained.
+  it saw the filler (vector, flake8-bugbear), the whole-file baselines were built without tree
+  facts (diff_cover, mkdocs), and the loader's builtins mapping hid `getattr` from the C pickler
+  (EZyRB). These caused 88 of the 118 silent errors; 30 (submitit) come from an unlogged
+  existence probe (A2).
 * The audit's check for a missing module of the repository used the real repository's file list
   ([Reward-fidelity audit](#5-reward-fidelity-audit)); a grader that lacks it would have made
   30 more silent errors here.
@@ -639,7 +660,8 @@ python scripts/figures_memo.py results/llmfill_memorization.json results/figures
   attacked two surfaces, class bodies and the file system (the import system only through
   file-system probes). Introspection of hidden text, control flow around gaps, patch application and
   process boundaries were not attacked, and the audit itself found silent errors in the first
-  (flake8 and numba reading the filler).
+  (flake8 and numba reading the filler). Nor were the harness's own hooks, which the interpreter
+  sees too: the audit found a silent bug there as well (EZyRB's builtins).
 * The LLM fills come from one model family, and the memorization test uses string literals as the
   probe. The link between recall and grading errors is a correlation across 23 repositories: it
   does not show that recall causes the accuracy (repositories a model knows well may also be easier
