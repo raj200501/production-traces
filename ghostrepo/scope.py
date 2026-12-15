@@ -30,8 +30,13 @@ import warnings
 from typing import Callable, Iterable, Iterator, Optional
 
 _BUILTINS = frozenset(dir(builtins))
-# (3.10+; computed on 3.9, the facts count every import as another module's, which is only louder)
-_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ()))
+# (3.10+; computed on 3.9, the facts count almost every import as another module's, which is only
+# louder). The tasks run 3.9: the modules removed since count too, and typing's backport.
+_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {
+    "typing_extensions", "aifc", "asynchat", "asyncore", "audioop", "binhex", "cgi", "cgitb", "chunk",
+    "crypt", "distutils", "formatter", "imghdr", "imp", "lib2to3", "mailcap", "msilib", "nis", "nntplib",
+    "ossaudiodev", "parser", "pipes", "smtpd", "sndhdr", "spwd", "sunau", "symbol", "telnetlib", "uu",
+    "xdrlib"}
 
 # Decorators that hand back the function or class they get (or a plain wrapper or descriptor of it)
 # without registering it anywhere, by last name (``functools.wraps(f)`` is ``wraps``). A hidden
@@ -40,7 +45,8 @@ PURE_DECORATORS = frozenset({
     "property", "staticmethod", "classmethod", "wraps", "lru_cache", "cache", "cached_property",
     "contextmanager", "asynccontextmanager", "overload", "abstractmethod", "abstractproperty",
     "setter", "getter", "deleter", "total_ordering", "dataclass", "unique", "final", "override",
-    "singledispatch", "singledispatchmethod", "runtime_checkable", "no_type_check"})
+    "singledispatch", "singledispatchmethod", "runtime_checkable", "no_type_check",
+    "abstractclassmethod", "abstractstaticmethod"})
 _ABSTRACT = frozenset({"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"})
 
 
@@ -340,6 +346,49 @@ def _abstract(cls: ast.ClassDef) -> list[str]:
     return sorted(out)
 
 
+def _dotted(e: ast.expr) -> Optional[str]:
+    """A base or metaclass expression the loader can look up where the class statement runs:
+    ``a.b.C`` for a name or attribute chain, ``a.b.C[]`` for one subscripted once; else None."""
+    sub = isinstance(e, ast.Subscript)
+    if sub:
+        e = e.value
+    parts = []
+    while isinstance(e, ast.Attribute):
+        parts.append(e.attr)
+        e = e.value
+    if not isinstance(e, ast.Name):
+        return None
+    return ".".join([e.id] + parts[::-1]) + ("[]" if sub else "")
+
+
+def _literal(e: ast.expr) -> bool:
+    """Whether an expression makes a plain value whatever the names in it are bound to: a
+    constant, an f-string, a list, tuple, set or dict display or comprehension, or arithmetic on
+    such (``60 * 60``)."""
+    if isinstance(e, ast.UnaryOp):
+        return _literal(e.operand)
+    if isinstance(e, ast.BinOp):
+        return _literal(e.left) and _literal(e.right)
+    return isinstance(e, (ast.Constant, ast.JoinedStr, ast.List, ast.Tuple, ast.Set, ast.Dict,
+                          ast.ListComp, ast.SetComp, ast.DictComp))
+
+
+def _literals(cls: ast.ClassDef) -> list[int]:
+    """The lines of a class body whose every binding binds a plain name to a literal (``TIMEOUT =
+    30``): what code that tells methods from values (callable(), inspect, mock, collectors) needs."""
+    lit = set()
+    for n in _own(cls):
+        if isinstance(n, ast.Assign) and all(isinstance(t, ast.Name) for t in n.targets) and _literal(n.value):
+            lit.update(id(t) for t in n.targets)
+        elif isinstance(n, ast.AnnAssign) and n.value is not None and isinstance(n.target, ast.Name) \
+                and _literal(n.value):
+            lit.add(id(n.target))
+    yes, no = set(), set()
+    for _, n, _ in _binders(cls, namespace=True):
+        (yes if id(n) in lit else no).add(n.lineno)
+    return sorted(yes - no)
+
+
 def scope_facts(src: str) -> Optional[dict]:
     """The static facts of a Python file, or None if it does not parse. JSON-ready:
 
@@ -352,7 +401,9 @@ def scope_facts(src: str) -> Optional[dict]:
                                  "decls": {name: ["global"|"nonlocal", line]},
                                  # classes
                                  "names": {name: [lines]}, "effects": [lines], "where": {...},
-                                 "abstract": [names], "annotations": [lines]}}}``
+                                 "abstract": [names], "annotations": [lines], "literals": [lines],
+                                 "bases": [dotted name or None], "keywords": [[keyword, dotted name or None]],
+                                 "head": line}}}``
 
     ``names`` are the lines that bind (or delete) each name in the module or class namespace;
     ``locals`` the function's local names (as the compiler decides them) with the lines that bind them
@@ -361,7 +412,11 @@ def scope_facts(src: str) -> Optional[dict]:
     :func:`_effects`); ``where`` the compound statements around the nested ones of those lines and of
     a class's annotations (see :func:`_where`); ``abstract`` (if any) the class's names whose last
     binding is an abstract method; ``annotations`` (if any) the lines of its annotations without a
-    value (``port: int``), which bind nothing but make a dataclass or NamedTuple field."""
+    value (``port: int``), which bind nothing but make a dataclass or NamedTuple field; ``literals``
+    (if any) the lines that bind names to literals only (:func:`_literals`). ``bases`` and
+    ``keywords`` name what the class statement's header evaluates (:func:`_dotted`; the metaclass
+    keyword's, the others' as None), and ``head`` (if not the class line) is the header's last
+    line: the loader looks them up when it stands in for a hidden class statement."""
     try:
         tree = _parse(src)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -392,6 +447,15 @@ def scope_facts(src: str) -> Optional[dict]:
                 f["abstract"] = abstract
             if ann:
                 f["annotations"] = ann
+            lit = _literals(node)
+            if lit:
+                f["literals"] = lit
+            f["bases"] = [_dotted(b) for b in node.bases]
+            if node.keywords:
+                f["keywords"] = [[k.arg, _dotted(k.value) if k.arg == "metaclass" else None] for k in node.keywords]
+            head = max([x.end_lineno for x in node.bases] + [k.value.end_lineno for k in node.keywords] + [node.lineno])
+            if head != node.lineno:
+                f["head"] = head
         else:
             f["yields"] = _yield_lines(node)
             f["decls"] = _decls(node)
