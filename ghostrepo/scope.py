@@ -11,7 +11,9 @@ and nothing is logged:
 * a function that returns before its hidden ``yield`` returns a value, not a generator;
 * a method whose ``@property`` line is hidden returns a bound method instead of a value;
 * a name a hidden line binds is global to the function instead of local to it;
-* a name a hidden later line rebinds keeps the value of its witnessed earlier binding.
+* a name a hidden later line rebinds keeps the value of its witnessed earlier binding;
+* a class attribute only a hidden line binds resolves to an inherited one, or to nothing;
+* a hidden decorator or class statement may have registered the definition somewhere.
 
 The facts here carry no code, only names and line numbers, so a data owner can disclose them for
 a file in addition to (or instead of) its lines. :func:`scope_facts` computes them from the real
@@ -23,10 +25,23 @@ from __future__ import annotations
 
 import ast
 import builtins
+import sys
 import warnings
-from typing import Iterable, Iterator, Optional
+from typing import Callable, Iterable, Iterator, Optional
 
 _BUILTINS = frozenset(dir(builtins))
+# (3.10+; computed on 3.9, the facts count every import as another module's, which is only louder)
+_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ()))
+
+# Decorators that hand back the function or class they get (or a plain wrapper or descriptor of it)
+# without registering it anywhere, by last name (``functools.wraps(f)`` is ``wraps``). A hidden
+# definition under any other decorator may have registered itself on import (assumption A1).
+PURE_DECORATORS = frozenset({
+    "property", "staticmethod", "classmethod", "wraps", "lru_cache", "cache", "cached_property",
+    "contextmanager", "asynccontextmanager", "overload", "abstractmethod", "abstractproperty",
+    "setter", "getter", "deleter", "total_ordering", "dataclass", "unique", "final", "override",
+    "singledispatch", "singledispatchmethod", "runtime_checkable", "no_type_check"})
+_ABSTRACT = frozenset({"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"})
 
 
 def _parse(src: str) -> ast.Module:
@@ -64,14 +79,10 @@ def _own(scope: ast.AST) -> Iterator[ast.AST]:
             stack.extend(ast.iter_child_nodes(n))
 
 
-def _bindings(scope: ast.AST, namespace: bool) -> dict[str, list[int]]:
-    """Lines where each name is bound (or deleted) in ``scope``'s own namespace. ``namespace``:
-    a module or class body, where an annotation without a value binds nothing."""
-    out: dict[str, set[int]] = {}
-
-    def add(name: str, line: int) -> None:
-        out.setdefault(name, set()).add(line)
-
+def _binders(scope: ast.AST, namespace: bool) -> Iterator[tuple[str, ast.AST, Optional[ast.alias]]]:
+    """Each binding (or deletion) of a name in ``scope``'s own namespace: the name, the node that
+    makes it and, for an import, the alias. ``namespace``: a module or class body, where an
+    annotation without a value binds nothing."""
     bare_ann: set[int] = set()
     if namespace:
         for n in _own(scope):
@@ -80,19 +91,26 @@ def _bindings(scope: ast.AST, namespace: bool) -> dict[str, list[int]]:
     for n in _own(scope):
         if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
             if id(n) not in bare_ann:
-                add(n.id, n.lineno)
+                yield n.id, n, None
         elif isinstance(n, (ast.Import, ast.ImportFrom)):
             for a in n.names:
                 if a.name != "*":
-                    add(a.asname or a.name.split(".")[0], n.lineno)
+                    yield a.asname or a.name.split(".")[0], n, a
         elif isinstance(n, (*_FUNCS, ast.ClassDef)):
-            add(n.name, n.lineno)
+            yield n.name, n, None
         elif isinstance(n, ast.ExceptHandler) and n.name:
-            add(n.name, n.lineno)
+            yield n.name, n, None
         elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and getattr(n, "name", None):
-            add(n.name, n.lineno)
+            yield n.name, n, None
         elif isinstance(n, ast.MatchMapping) and n.rest:
-            add(n.rest, n.lineno)
+            yield n.rest, n, None
+
+
+def _bindings(scope: ast.AST, namespace: bool) -> dict[str, list[int]]:
+    """Lines where each name is bound (or deleted) in ``scope``'s own namespace (:func:`_binders`)."""
+    out: dict[str, set[int]] = {}
+    for name, n, _ in _binders(scope, namespace):
+        out.setdefault(name, set()).add(n.lineno)
     return {k: sorted(v) for k, v in out.items()}
 
 
@@ -103,12 +121,68 @@ def _is_main_guard(n: ast.AST) -> bool:
             and isinstance(t.comparators[0], ast.Constant) and t.comparators[0].value == "__main__")
 
 
-def _effects(scope: ast.AST) -> list[int]:
+def _deco_name(d: ast.expr) -> Optional[str]:
+    """A decorator's last name: ``a.b(x)`` and ``a.b[x]`` are ``b``."""
+    while isinstance(d, (ast.Call, ast.Subscript)):
+        d = d.func if isinstance(d, ast.Call) else d.value
+    if isinstance(d, ast.Attribute):
+        return d.attr
+    return d.id if isinstance(d, ast.Name) else None
+
+
+def _class_hooks(tree: ast.Module) -> Callable[[ast.ClassDef], bool]:
+    """Whether a class statement of the module may run code besides ``type.__new__`` when it runs:
+    a metaclass's, or an ``__init_subclass__`` a base defines (either may register the class). A
+    base or metaclass is quiet if it is a builtin, comes from the standard library, or is a class
+    of this module with pure decorators, no ``__init_subclass__``, no metaclass and quiet bases;
+    anything else (another module's class, a call, a keyword for a hook) may not be."""
+    binds: dict[str, list] = {}  # name -> what binds it: True (a stdlib import), a class, or False
+    for name, n, a in _binders(tree, namespace=True):
+        if isinstance(n, ast.Import):
+            b = a.name.split(".")[0] in _STDLIB
+        elif isinstance(n, ast.ImportFrom):
+            b = not n.level and (n.module or "").split(".")[0] in _STDLIB
+        else:
+            b = n if isinstance(n, ast.ClassDef) else False  # an assignment, a def, a loop...
+        binds.setdefault(name, []).append(b)
+    known: dict[int, bool] = {}
+
+    def quiet(e: ast.expr, cls_ok: bool) -> bool:
+        attr = False
+        while isinstance(e, (ast.Attribute, ast.Subscript)):  # enum.Enum, Generic[T]
+            attr = attr or isinstance(e, ast.Attribute)
+            e = e.value
+        if not isinstance(e, ast.Name):
+            return False
+        bs = binds.get(e.id)
+        if bs is None:
+            return not attr and e.id in _BUILTINS
+        return all(b is True or (cls_ok and not attr and isinstance(b, ast.ClassDef) and base_quiet(b))
+                   for b in bs)
+
+    def base_quiet(c: ast.ClassDef) -> bool:
+        if id(c) not in known:
+            known[id(c)] = False  # a cycle is not quiet
+            known[id(c)] = (all(_deco_name(d) in PURE_DECORATORS for d in c.decorator_list)
+                            and "__init_subclass__" not in _bindings(c, namespace=True) and not hooked(c))
+        return known[id(c)]
+
+    def hooked(c: ast.ClassDef) -> bool:
+        # a metaclass of this module's own runs its code: only a standard one is quiet
+        return not (all(quiet(b, True) for b in c.bases)
+                    and all(k.arg == "metaclass" and quiet(k.value, False) for k in c.keywords))
+
+    return hooked
+
+
+def _effects(scope: ast.AST, hooked: Callable[[ast.ClassDef], bool]) -> list[int]:
     """Lines of the statements of a module or class body (outside its functions and classes) that
     do something besides binding names of that namespace: calls and other expression statements,
-    and assignments to attributes or items (``registry[k] = f``, ``os.environ["X"] = "1"``). A
-    hidden one breaks assumption A1. The ``if __name__ == "__main__":`` block does not run on
-    import and is left out; so is a docstring."""
+    and assignments to attributes or items (``registry[k] = f``, ``os.environ["X"] = "1"``); and
+    the definitions that may register themselves: a decorator line whose decorator is not in
+    :data:`PURE_DECORATORS`, a class statement that may run a hook (:func:`_class_hooks`). A hidden
+    one breaks assumption A1. The ``if __name__ == "__main__":`` block does not run on import and
+    is left out; so is a docstring."""
     out: set[int] = set()
 
     def visit(body: list[ast.stmt], top: bool) -> None:
@@ -116,6 +190,9 @@ def _effects(scope: ast.AST) -> list[int]:
             if _is_main_guard(st):
                 continue
             if isinstance(st, (*_FUNCS, ast.ClassDef)):
+                out.update(d.lineno for d in st.decorator_list if _deco_name(d) not in PURE_DECORATORS)
+                if isinstance(st, ast.ClassDef) and hooked(st):
+                    out.add(st.lineno)
                 continue
             if isinstance(st, ast.Expr):
                 if not (top and i == 0 and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str)):
@@ -252,6 +329,17 @@ def _lines_of(names: dict[str, list[int]], effects: list[int]) -> set[int]:
     return {L for ls in names.values() for L in ls} | set(effects)
 
 
+def _abstract(cls: ast.ClassDef) -> list[str]:
+    """The names of a class whose last binding is an abstract method (ABCMeta counts them)."""
+    defs = {(n.lineno, n.name): n for n in _own(cls) if isinstance(n, _FUNCS)}
+    out = []
+    for name, ls in _bindings(cls, namespace=True).items():
+        d = defs.get((ls[-1], name))
+        if d is not None and any(_deco_name(x) in _ABSTRACT for x in d.decorator_list):
+            out.append(name)
+    return sorted(out)
+
+
 def scope_facts(src: str) -> Optional[dict]:
     """The static facts of a Python file, or None if it does not parse. JSON-ready:
 
@@ -263,13 +351,17 @@ def scope_facts(src: str) -> Optional[dict]:
                                  "yields": [lines], "locals": {name: [lines]},
                                  "decls": {name: ["global"|"nonlocal", line]},
                                  # classes
-                                 "names": {name: [lines]}, "effects": [lines], "where": {...}}}}``
+                                 "names": {name: [lines]}, "effects": [lines], "where": {...},
+                                 "abstract": [names], "annotations": [lines]}}}``
 
     ``names`` are the lines that bind (or delete) each name in the module or class namespace;
     ``locals`` the function's local names (as the compiler decides them) with the lines that bind them
     (a parameter has none); ``yields`` the lines of the function's own ``yield``s; ``effects`` the
-    lines of a module or class body's statements that do more than bind its names; ``where`` the
-    compound statements around the nested ones of those lines (see :func:`_where`)."""
+    lines of a module or class body's statements that do more than bind its names (see
+    :func:`_effects`); ``where`` the compound statements around the nested ones of those lines (see
+    :func:`_where`); ``abstract`` (if any) the class's names whose last binding is an abstract method;
+    ``annotations`` (if any) the lines of its annotations without a value (``port: int``), which bind
+    nothing but make a dataclass or NamedTuple field."""
     try:
         tree = _parse(src)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -277,7 +369,8 @@ def scope_facts(src: str) -> Optional[dict]:
     future = sorted({a.name for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "__future__"
                      for a in n.names})
     mod_names = _bindings(tree, namespace=True)
-    effects = _effects(tree)
+    hooked = _class_hooks(tree)
+    effects = _effects(tree, hooked)
     # a star import binds names no line names: the loader then treats every name as unknown
     star = sorted({n.lineno for n in _own(tree) if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)})
     facts: dict = {"future": future, "names": mod_names, "all": "__all__" in mod_names, "star": star,
@@ -290,8 +383,15 @@ def scope_facts(src: str) -> Optional[dict]:
                    "decorators": sorted(d.lineno for d in node.decorator_list)}
         if isinstance(node, ast.ClassDef):
             f["names"] = _bindings(node, namespace=True)
-            f["effects"] = _effects(node)
+            f["effects"] = _effects(node, hooked)
             f["where"] = _where(node, _lines_of(f["names"], f["effects"]))
+            abstract = _abstract(node)
+            ann = sorted(n.lineno for n in _own(node)
+                         if isinstance(n, ast.AnnAssign) and n.value is None and isinstance(n.target, ast.Name))
+            if abstract:
+                f["abstract"] = abstract
+            if ann:
+                f["annotations"] = ann
         else:
             f["yields"] = _yield_lines(node)
             f["decls"] = _decls(node)
