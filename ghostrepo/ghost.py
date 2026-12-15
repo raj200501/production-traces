@@ -1462,7 +1462,8 @@ def _gx_codes(*fs):
             out.add(c)
             todo.extend(c.co_consts)
     return out
-_gx_rootp = tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
+_gx_rootp = (tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep})
+             if _ghost_root else ())
 def _gx_in_repo(f):
     # whether a frame runs the repository's own code (or its tests), not a library's
     fn = f.f_code.co_filename
@@ -1518,7 +1519,7 @@ class _GhostValue(object):
     __slots__ = ("_ghost_at_",)
     def _gx(self, *a, **k):
         raise __GhostGap__(0, _ghost_at=object.__getattribute__(self, "_ghost_at_"))
-    __getitem__ = __setitem__ = __delitem__ = __iter__ = __reversed__ = __fspath__ = _gx
+    __getitem__ = __setitem__ = __delitem__ = __iter__ = __reversed__ = __fspath__ = __dir__ = _gx
     __len__ = __bool__ = __contains__ = __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = __hash__ = _gx
     __int__ = __float__ = __complex__ = __index__ = __round__ = __trunc__ = __floor__ = __ceil__ = _gx
     __bytes__ = __format__ = __reduce__ = __reduce_ex__ = __copy__ = __deepcopy__ = _gx
@@ -1553,7 +1554,7 @@ class _GhostAttr(_GhostValue):
                 return True
             raise AttributeError(name)
         self._gx()
-    __call__ = __next__ = __dir__ = __enter__ = __exit__ = __aenter__ = __aexit__ = _GhostValue._gx
+    __call__ = __next__ = __enter__ = __exit__ = __aenter__ = __aexit__ = _GhostValue._gx
     __await__ = __aiter__ = __anext__ = _GhostValue._gx
     __doc__ = __module__ = property(_GhostValue._gx)
 class _GhostDataAttr(_GhostAttr):
@@ -1621,12 +1622,18 @@ class _GhostAnnotations(dict):
     def __repr__(self):
         _ghost_note("gap", self._ghost_at_)
         return "<ghost of undisclosed annotations>"
+class _GhostSig(_GhostAttr):
+    # a filler's docstring or signature: code that asks what it is (inspect.signature and getdoc,
+    # doctest) wants it, whoever runs it
+    __slots__ = ()
+    __class__ = property(_GhostValue._gx)
 def __ghost_sig__(path, line):
     # the gap filler's function for a definition hidden under a witnessed decorator: the decorator
     # sees its name and kind; its signature, annotations and docstring are gaps, like its calls
     def deco(f):
-        f.__doc__ = f.__signature__ = __ghost_attr__(path, line)
-        f.__annotations__ = _GhostAnnotations(str(path) + ":" + str(line))
+        at = str(path) + ":" + str(line)
+        f.__doc__ = f.__signature__ = _GhostSig(at)
+        f.__annotations__ = _GhostAnnotations(at)
         return f
     return deco
 def _gx_builds(cls):
@@ -1771,8 +1778,10 @@ def _gx_abc_checks():
     # the code that asks a class for its subclasses only to answer isinstance or issubclass:
     # ABCMeta's, and typing's Protocol checks, which call ABCMeta's C helpers themselves
     ms = [getattr(_gsys.modules.get(m), n, None) for m, n in (
-        ("abc", "ABCMeta"), ("_py_abc", "ABCMeta"), ("typing", "_ProtocolMeta"), ("typing_extensions", "_ProtocolMeta"))]
-    return _gx_codes(*(vars(m).get(k) for m in ms if isinstance(m, type) for k in ("__subclasscheck__", "__instancecheck__")))
+        ("abc", "ABCMeta"), ("_py_abc", "ABCMeta"), ("typing", "_ProtocolMeta"),
+        ("typing_extensions", "_ProtocolMeta"))]
+    return _gx_codes(*(vars(m).get(k) for m in ms if isinstance(m, type)
+                       for k in ("__subclasscheck__", "__instancecheck__")))
 class _GhostSubclasses(object):
     """Stands for type.__subclasses__ on a class that class statements the reconstruction lacks
     subclass: asking it for its subclasses (plugin discovery) is a gap at each of them, since the
