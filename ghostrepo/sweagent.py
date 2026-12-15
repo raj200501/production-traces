@@ -41,6 +41,13 @@ DIFF_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 HYPOTHETICAL = "This is how your edit would have looked if applied"
 ORIGINAL = "This is the original code before your edit"
 NO_OUTPUT = "Your command ran successfully and did not produce any output."
+TIMED_OUT = "EXECUTION TIMED OUT"  # SWE-agent's notice after a command it stopped
+# a word the shell expands before the program sees it: a glob, a substitution, ~, braces
+SHELL_EXPANDS = re.compile(r"[*?[$`]|^~|\{[^}]*,")
+# what separates two names on a line of ls's output: it prints one a line to a pipe (SWE-agent's
+# output), and columns (-C, -x) at least two places apart, padded with tabs where they reach a tab
+# stop and spaces after them ("a10\t a11"), so a single space alone is part of a name
+LS_GAP = re.compile(r"[ \t]*\t[ \t]*| {2,}")
 
 # shell commands that may write files; targets are resolved where the syntax allows it
 WRITE_CMDS = {"rm", "mv", "cp", "touch", "tee", "truncate", "patch", "chmod", "ln", "dd", "install"}
@@ -429,15 +436,18 @@ class SweAgentParser:
     def _parse_listing(self, prog: str, toks: list[str], obs: str) -> None:
         body = _strip_footer(obs)
         if prog == "find":
-            for ln in body.split("\n"):
+            # a path from its starting point on each line: several starting points need nothing more
+            for ln in _whole_lines(body):
                 ln = ln.strip()
                 if ln and not ln.startswith("find:") and " " not in ln:
                     self.exists(self.resolve(ln))
         else:
+            flags = "".join(t for t in toks[1:] if t.startswith("-"))
             args = [t for t in toks[1:] if not t.startswith("-")]
-            if set("".join(t for t in toks[1:] if t.startswith("-"))) & set("lnogsiZ") or len(args) > 1:
+            if set(flags) & set("lnogsiZ") or len(args) > 1 or any(SHELL_EXPANDS.search(a) for a in args):
                 # the long format (also -n, -o, -g) and the flags that add a column (-s, -i, -Z) print
-                # more than names; several operands print one listing each
+                # more than names; several operands print one listing each, and so may a word the
+                # shell expands, which names no directory itself
                 return
             if body.lstrip().startswith("ls:") or body.strip() == NO_OUTPUT:
                 # an error (no such path, bad option) lists nothing. An empty listing shows a
@@ -451,9 +461,17 @@ class SweAgentParser:
                 # prints the same: the operand exists either way
                 self.exists(d)
                 return
-            for name in (t.rstrip("/*@=|") for t in body.split()):
-                if name and name not in (".", "..") and not name.startswith("ls:"):
-                    self.exists(posixpath.join(d, name))
+            # an error message, which stderr may put anywhere in the output, lists nothing
+            rows = [r for r in _whole_lines(body) if not r.startswith("ls:")]
+            # -R lists every directory in a section headed by its path, which starts with the
+            # operand as given and so resolves like it
+            sections = [(self.resolve(h), e) for h, e in _ls_sections(rows)] if "R" in flags else [(d, rows)]
+            for sd, entries in sections:
+                if sd != d and not sd.startswith(d.rstrip("/") + "/"):
+                    continue  # not under the operand: not a section of this listing
+                for name in (t.rstrip("/*@=|") for r in entries for t in LS_GAP.split(r.strip())):
+                    if name and name not in (".", ".."):
+                        self.exists(posixpath.join(sd, name))
 
     def _desync_path(self, tok: str) -> None:
         tok = tok.strip().strip("'\"")
@@ -622,6 +640,36 @@ def _strip_footer(obs: str) -> str:
         if i == 0:
             return ""
     return obs[:i] if i != -1 else obs
+
+
+def _whole_lines(out: str) -> list[str]:
+    """The lines of a command's output that it printed whole. Output cut short (by a timeout,
+    whose notice ends it, or by truncation, which leaves no final newline) may end in part of a
+    name: that line is dropped."""
+    i = out.find(TIMED_OUT)
+    if i != -1:
+        out = out[:i].rstrip("\n")
+    return out.split("\n")[:-1]
+
+
+def _ls_sections(rows: list[str]) -> list[tuple[str, list[str]]]:
+    """``ls -R``'s output as (header, entries). GNU ls heads every directory's section, the first
+    one's too, with its path and a colon, and puts a blank line between sections: a line ending in
+    a colon anywhere else is an entry, and the lines of a section that does not start with a
+    header belong to no directory."""
+    out: list[tuple[str, list[str]]] = []
+    cur: Optional[list[str]] = None
+    start = True
+    for r in rows:
+        if not r:
+            cur, start = None, True
+        elif start:
+            start, cur = False, ([] if r.endswith(":") else None)
+            if cur is not None:
+                out.append((r[:-1], cur))
+        elif cur is not None:
+            cur.append(r)
+    return out
 
 
 def parse_trajectory(traj, root: Optional[str] = None) -> SweAgentParser:
