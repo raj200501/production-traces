@@ -538,9 +538,15 @@ script, and fall into three classes.
 * **Harness bugs.** A package whose `__init__.py` is unknown has no `__file__`, so
   `importlib.resources` and `pkgutil.get_data` fail on it; a data file known to exist but never shown
   is written empty, so size probes read 0 bytes; a file shown whole loses its carriage returns and
-  gains a final newline (repros in `redteam/filesystem/`). The stand-in for a class attribute whose
-  last binding is hidden was used silently as a NamedTuple default or iterated as `__slots__`; it now
-  logs a gap there (`redteam/classbody/stale_standin_consumed.py`).
+  gains a final newline (repros in `redteam/filesystem/`). pytest's assertion rewriter imports a
+  partial module itself, so the ghost loader never sees it, when the module is named on pytest's
+  command line (`pytest --doctest-modules pkg/mod.py`) or loaded as a plugin (`pytest_plugins`): a
+  gap inside a function is still logged, but a lookup of a name the module lacks is caught only
+  after the run, from the test output, and its static facts are not enforced (found in the review of
+  the class-level fix; the test files and `conftest.py` it also imports are given whole). The
+  stand-in for a class attribute whose last binding is hidden was used silently as a NamedTuple
+  default or iterated as `__slots__`; it now logs a gap there
+  (`redteam/classbody/stale_standin_consumed.py`).
 
 The audit itself found three more:
 
