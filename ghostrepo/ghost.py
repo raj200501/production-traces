@@ -470,7 +470,7 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
     fill: list[str] = []
     if info["last_first"] == "@" and not info["last_colon"]:
         # a decorator waiting for its def or class: give it a function that raises when called
-        fill.append(f"{_ind(info['last_width'])}def __ghost_fn_{lineno}__(*a, **k): raise {GAP_EXC}({lineno})")
+        fill.append(_ind(info["last_width"]) + _WAITING.format(lineno))
     levels = [[w, kd, False] for w, kd in stack]
     hw = info["last_width"] or 0
     if info["last_colon"]:
@@ -496,6 +496,17 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
         b0 = levels[i_def][0]
         if region and region[0][1] < b0:
             return None  # shallower than the body it would belong to: not this function's
+        reach = _reach(prof, levels) if prof else None
+        if (prof and not fill and not need and reach is not None and prof[0] < b0
+                and all(lv[1] != "try" for lv in levels[i_def + 1:])):
+            # by the profile the first hidden statement sits outside every function the prefix
+            # leaves open: they end where the witnessed code does, and falling off them returns
+            # as in the real file, so the gap is closed as outside functions, with no raise (an
+            # open try would need a handler in the gap: the profile then does not fit)
+            fill += _module_close(levels[:i_def], run, rl[0] if rl else None, lineno)
+            if len(fill) > n and not unlimited:
+                return None
+            return fill + [""] * max(0, n - len(fill))
         # the guard's level: the function's body, or deeper when the gap is one line that cannot
         # reach further out (nothing hidden can then sit between that level and the body)
         g_i = i_def
@@ -505,7 +516,6 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
         # with the profile, a block that no hidden statement sits in directly ends as witnessed:
         # falling out of it (a loop's next iteration included) runs no hidden code, so it needs
         # no closer of its own; a block whose fall-through reaches hidden code passes it outward
-        reach = _reach(prof, levels) if prof else None
         carry = False
         for idx in range(len(levels) - 1, g_i, -1):
             w, kd, nd = levels[idx]
@@ -1137,6 +1147,7 @@ _DEF_START = re.compile(r"\s*(?:@|(?:async\s+)?def\s|class\s)")
 _DEF_NAME = re.compile(r"\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)")
 _DECO = "__ghost_deco__(__file__, {})"  # replaces what it decorates with a _GhostObj: every use logs
 _STAND_IN = _DECO + "(None)"
+_WAITING = "def __ghost_fn_{0}__(*a, **k): raise " + GAP_EXC + "({0})"  # the fill's def for waiting decorators
 
 
 def _defined_name(lines: dict[int, str], k: int) -> Optional[tuple[str, int]]:
@@ -1181,28 +1192,198 @@ def _enclosing(tree: ast.Module, col, L: int, w: int, last: int) -> list[tuple[a
         body, limit = kids, end
 
 
-def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: dict) -> Optional[str]:
+def _compiles(src: str) -> bool:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            compile(src, "<ghost>", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    return True
+
+
+def _header_end(lines: dict[int, str], k: int) -> Optional[int]:
+    """The last line of the decorator, def or class header that starts on witnessed line ``k`` (a
+    signature or a decorator's call can run over several lines), or None if it does not end on
+    witnessed lines, as a stale view may never."""
+    text = lines[k].lstrip()
+    tails = ("\ndef _(): pass",) if text.startswith("@") else ("", "\n pass")
+    for e in range(k, k + 40):
+        if e > k:
+            if e not in lines:
+                return None
+            text += "\n" + lines[e]
+        for t in tails:
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    ast.parse(text + t)
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
+                continue
+            return e
+    return None
+
+
+def _body_end(lines: dict[int, str], k: int, indent: Optional[list]) -> int:
+    """The last line of the body of the def or class whose header starts on witnessed line ``k``,
+    as far as the witnessed lines and the indentation profile (where known) show it: up to the
+    next statement no deeper than the header. An unwitnessed line that the profile does not place
+    ends it too: it may hold such a statement."""
+    w = _width(lines[k])
+    e = _header_end(lines, k) or k
+    while True:
+        y = e + 1
+        v = indent[y - 1] if indent is not None and y <= len(indent) else None
+        if v is None:
+            if y not in lines or (_has_code(lines[y]) and _width(lines[y]) <= w):
+                return e
+        elif 0 <= v <= w:
+            return e
+        e = y
+
+
+def _put_back(wit: dict, heads: list[int], lines: dict[int, str], total: Optional[int],
+              indent: Optional[list], ends: dict[int, int], deadline: float) -> None:
+    """Put the given-up definition lines ``heads`` (each with the rest of its header) back into
+    ``wit`` where the file can keep them: it still compiles and keeps every line of code it kept.
+    All at once if they fit, else one by one in line order, leaving out a line inside a def or
+    class that stays given up (``ends``: the last line of each one's body), which would join
+    whatever block comes before it."""
+    def fits(base, extra):
+        cand = dict(base)
+        cand.update({x: lines[x] for x in extra})
+        if not _compiles("\n".join(_assemble(cand, total, indent)) + "\n"):
+            return None
+        dropped = _FILL_FLAGS.get("dropped", ())
+        if any(_has_code(cand[x]) for x in dropped if x in cand):
+            return None
+        for x in dropped:
+            cand.pop(x, None)
+        return cand
+    groups = {k: range(k, (_header_end(lines, k) or k) + 1) for k in heads}
+    got = fits(wit, [x for g in groups.values() for x in g])
+    if got is None:
+        got = dict(wit)
+        for k in heads:
+            if time.process_time() > deadline:
+                break
+            if not any(D < k <= e for D, e in ends.items() if D not in got):
+                got = fits(got, groups[k]) or got
+    wit.clear()
+    wit.update(got)
+
+
+def _orphans(src: str, lines: dict[int, str], kept: dict, ends: dict[int, int]) -> set[int]:
+    """The kept lines that belong to a def or class outside every function whose header the build
+    gave up (``ends``: the last line of each one's body): its body, and a class's decorators.
+    Left in, they would join whatever block comes before (a method of the class above, a
+    function the fill raises in), where a ``yield`` or a binding among them changes what that
+    block means, and they would hold the place a stand-in for the definition needs."""
+    out = src.split("\n")
+    tree = ast.parse(src)
+
+    def col(n):
+        return len(out[n.lineno - 1][:n.col_offset].expandtabs(8))
+    orphans: set[int] = set()
+    for D, e in ends.items():
+        w = _width(lines[D])
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+               for n, _ in _enclosing(tree, col, D, w, len(out))):
+            continue  # in a function: the fill raises before anything after it runs
+        orphans |= {x for x in range(D + 1, e + 1) if x in kept}
+        m = _DEF_NAME.match(lines[D])
+        if m and lines[D].lstrip().startswith("class"):
+            orphans |= {d for d in range(max(1, D - 40), D) if d in kept and lines[d].lstrip().startswith("@")
+                        and _defined_name(lines, d) == (m.group(1), D)}
+    return orphans
+
+
+def _mangled(cls: str, name: str) -> str:
+    """``name`` as Python stores it when a statement in class ``cls`` binds it."""
+    if name.startswith("__") and not name.endswith("__") and cls.lstrip("_"):
+        return "_" + cls.lstrip("_") + name
+    return name
+
+
+def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: dict,
+                   ends: dict[int, int], indent: Optional[list] = None) -> Optional[str]:
     """Bind the name of each witnessed definition outside every function that the build gave up
     (``lost``: def or class lines, or decorators) to a stand-in that logs when used. Given up, a
-    method would just be missing from its class: an AttributeError nobody logs. A decorator given
-    up before a def or class that is kept becomes one that stands in for it, where the lines up
-    to the definition are free. Any other stand-in goes into the class body right after the
-    class, on a blank line there (a witnessed blank line taken for it is given up from
-    ``kept``), else at the end of the module, unless a later statement of its scope binds the
-    name again. A module-level name gets one only if something else in the module could answer
-    a lookup of it (another binding, a star import, a module ``__getattr__``): the
-    partial-module hooks log every lookup that fails, while an ``except`` clause or an ``is``
-    test would use a stand-in silently. Left alone: a definition inside a function (the fill
-    there raises), and one whose class the reconstruction does not have (looking the class up
-    fails, and is logged). None if the result does not compile."""
+    method would just be missing from its class: an AttributeError nobody logs.
+
+    A def given up with no decorator, or whose decorators are kept, becomes a function that
+    raises a gap at its line when called: a class that looks at the functions in its body (an
+    ABC, attrs, pydantic, pytest's collection) sees one. Any other definition (a class, a def
+    whose decorator was given up too or may be hidden) becomes ``__ghost_deco__``'s object, which
+    raises on every use. A decorator given up before a def or class that is kept becomes one that
+    stands in for it.
+
+    A stand-in goes on a blank line from the definition's own line on, in the same blocks, before
+    anything else there (a witnessed blank line taken for it is given up from ``kept``): it is
+    bound when and where the definition would be, in the branch it is in. Else, for a definition
+    whose blocks are all classes, unless a later statement of its scope binds the name again: on
+    a blank line after the class's last statement, else at the end of the module. A module-level
+    name gets one only if something else in the module could answer a lookup of it (another
+    binding, a star import, a module ``__getattr__``): the partial-module hooks log every lookup
+    that fails, while an ``except`` clause or an ``is`` test would use a stand-in silently. Left
+    alone: a definition inside a function (the fill there raises), and one inside a def or class
+    given up too (``ends``: the last line of each one's body), which stands in for it. None if the
+    result does not compile."""
     lost = sorted(lost)
     if not lost:
         return src
     out = src.split("\n")[:-1]
     tree = ast.parse(src)
 
-    def col(n):  # in the filler's units: a tab reaches the next multiple of 8
-        return len(out[n.lineno - 1][:n.col_offset].expandtabs(8))
+    def col_in(rows):  # in the filler's units: a tab reaches the next multiple of 8
+        return lambda n: len(rows[n.lineno - 1][:n.col_offset].expandtabs(8))
+
+    def blocks(t, rows, L, w):
+        return [n for n, _ in _enclosing(t, col_in(rows), L, w, len(rows))]
+
+    def place(start, w, want, text, own=None) -> bool:
+        # text (own[1] on line own[0], if given) on the first blank line from start on where it
+        # sits in the blocks want, before any statement shallower than w and any kept one at w
+        nonlocal tree
+        tries = 0
+        for x in range(start, len(out) + 1):
+            t = out[x - 1]
+            if _has_code(t):
+                if _width(t) < w or (_width(t) == w and x in kept):
+                    return False
+                continue
+            if t.strip():
+                continue
+            tries += 1
+            if tries > 20:
+                return False
+            rows = out[:x - 1] + [own[1] if own and x == own[0] else text] + out[x:]
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    nt = ast.parse("\n".join(rows) + "\n")
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
+                continue
+            got = blocks(nt, rows, x, w)
+            if [(type(n).__name__, n.lineno) for n in got] != want:
+                continue
+            if any(s.lineno == x for s in (_block_children(got[-1]) if got else nt.body)):
+                out[x - 1] = rows[x - 1]
+                kept.pop(x, None)
+                tree = nt
+                return True
+        return False
+
+    def hidden_deco(L, w):
+        # by the profile, a hidden statement as deep as the def right above it: a decorator, maybe
+        # (without the profile, assumption A3 takes hidden lines to change no definition)
+        p = L - 1
+        while p >= 1 and (p not in lines or not _has_code(lines[p])):
+            v = indent[p - 1] if indent is not None and p <= len(indent) else None
+            if p not in lines and v is not None and v >= 0:
+                return v == w
+            p -= 1
+        return False
 
     def rebound(body, name, after):  # a later statement of the body binds the name again
         for x in body:
@@ -1234,57 +1415,66 @@ def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: d
                 return True
         return False
 
-    inner_of: dict = {}  # class node -> (enclosing classes, [(name, line)])
-    module: list = []
+    tail: list[str] = []
     for L in lost:
         named = _defined_name(lines, L)
-        if named is None:
+        if named is None or any(D < L <= e for D, e in ends.items()):
             continue
         name, at = named
+        if at != L and at not in kept:
+            continue  # the decorator of a definition given up too: stood in for with it
         w = _width(lines[L])
-        around = [n for n, _ in _enclosing(tree, col, L, w, len(out))]
-        if w and not (around and w in {col(x) for x in _block_children(around[-1])}):
+        around = blocks(tree, out, L, w)
+        if w and not (around and w in {col_in(out)(x) for x in _block_children(around[-1])}):
             continue
-        scopes = [n for n in around if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
-        if any(not isinstance(n, ast.ClassDef) for n in scopes):
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in around):
             continue
-        if at != L and at in kept and not out[L - 1].strip() and all(
-                not _has_code(out[x - 1]) or out[x - 1].lstrip().startswith("@") for x in range(L + 1, at)):
-            # in place: the definition is never bound undecorated, not even while its scope runs
-            out[L - 1] = _indent(lines[L]) + "@" + _DECO.format(L)
+        cls = [n for n in around if isinstance(n, ast.ClassDef)]
+        ind = _indent(lines[L])
+        want = [(type(n).__name__, n.lineno) for n in around]
+        ghost = f"{ind}{name} = {_STAND_IN.format(L)}"
+        text, own, start = ghost, None, L
+        if at != L:
+            if out[L - 1].strip() in ("", _WAITING.format(L)) and all(
+                    not _has_code(out[x - 1]) or out[x - 1].lstrip().startswith("@") for x in range(L + 1, at)):
+                # in place (of the filler's def for the kept decorators above, if any): the
+                # definition is never bound undecorated, not even while its scope runs
+                out[L - 1] = ind + "@" + _DECO.format(L)
+                continue
+            node = next((s for s in (_block_children(around[-1]) if around else tree.body) if s.lineno == at), None)
+            if node is None:
+                continue
+            start = node.end_lineno + 1
+        else:
+            head = lines[L].lstrip()
+            decos = [d for d in range(max(1, L - 40), L) if d in lines and lines[d].lstrip().startswith("@")
+                     and _defined_name(lines, d) == (name, L)]
+            if not head.startswith("class") and all(d in kept for d in decos):
+                fn = f"{ind}{'async def' if head.startswith('async') else 'def'} {name}(*a, **k): " \
+                     f"__ghost_gap_at__(__file__, {L})"
+                if decos and out[L - 1].strip() == _WAITING.format(L):
+                    out[L - 1] = fn  # the def that the kept decorators wait for
+                    continue
+                if not decos:
+                    # at its own line the loader of static facts gives it any hidden decorator
+                    own = (L, fn)
+                    if not hidden_deco(L, w):
+                        text = fn
+        if not cls and not answered(name):
             continue
-        if rebound(scopes[-1].body if scopes else tree.body, name, at) or not (scopes or answered(name)):
+        if place(start, w, want, text, own):
             continue
-        entry = inner_of.setdefault(scopes[-1], (scopes, []))[1] if scopes else module
-        if name not in [x[0] for x in entry]:
-            entry.append((name, L))
-    tail = [f"{nm} = {_STAND_IN.format(L)}" for nm, L in module]
-    taken: set = set()
-    for cls, (path, items) in sorted(inner_of.items(), key=lambda kv: -col(kv[0])):  # nested: inner first
-        slot = cls.end_lineno + 1
-        while slot in taken or (slot <= len(out) and out[slot - 1].strip().startswith("#")):
-            slot += 1
-        if cls.body[0].lineno > cls.lineno and (slot > len(out) or not out[slot - 1].strip()):
-            # one line in the class body right after its last statement: bound with the class
-            text = _indent(out[cls.body[0].lineno - 1]) + "; ".join(f"{nm} = {_STAND_IN.format(L)}"
-                                                                      for nm, L in items)
-            out += [""] * (slot - len(out))
-            out[slot - 1] = text
-            kept.pop(slot, None)
-            taken.add(slot)
-            continue
-        dotted = ".".join(c.name for c in path)
-        for nm, L in items:
-            tail += [f"try: {dotted}.{nm} = {_STAND_IN.format(L)}",
+        if any(not isinstance(n, ast.ClassDef) for n in around) or rebound(
+                cls[-1].body if cls else tree.body, name, at):
+            continue  # in a branch, or bound again later: a stand-in out of place would be wrong
+        if not cls:
+            tail.append(text)
+        elif not place(cls[-1].end_lineno + 1, w, want, text):
+            path = cls[0].name + "".join("." + _mangled(p.name, c.name) for p, c in zip(cls, cls[1:]))
+            tail += [f"try: {path}.{_mangled(cls[-1].name, name)} = {_STAND_IN.format(L)}",
                      f"except (Exception, {GAP_EXC}): {DATAGAP_NAME}({L})"]
     new = "\n".join(out + tail) + "\n"
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            compile(new, "<ghost>", "exec", dont_inherit=True)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-    return new
+    return new if _compiles(new) else None
 
 
 def build_python_file(lines: dict[int, str], total: Optional[int],
@@ -1295,7 +1485,9 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
     parse (typically a window that starts inside a string or bracket, or inside a block whose
     opener was never witnessed), the first line of the offending witnessed segment is *demoted*
     to a gap and the file is rebuilt; ``build_python_file.last_kept`` records how many
-    witnessed lines survived.
+    witnessed lines survived. Def and class lines (and decorators) given up that way, or to make
+    room for a fill, are put back where the file can keep them; the kept body of one that cannot
+    be is given up with it, and its name gets a stand-in (``_stand_in_lost``).
 
     ``indent``: the file's indentation profile (``ghostrepo.scope._indent_profile``; None where
     unknown), when its owner disclosed it. The filler then knows how far out each gap's hidden
@@ -1320,6 +1512,7 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
     wit = dict(lines)
     t0 = time.process_time()
     strikes: dict[tuple[int, int], int] = {}
+    tried: set[int] = set()  # definition lines given up whose putting back was tried
     for _ in range(MAX_REPAIRS):
         if not wit or time.process_time() - t0 > REPAIR_SECONDS:
             return None, "stub"
@@ -1332,11 +1525,27 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
                 # under -W error a SyntaxWarning (an invalid escape) would read as a failure
                 warnings.simplefilter("ignore")
                 compile(src, "<ghost>", "exec", dont_inherit=True)
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as ex:
+            L = getattr(ex, "lineno", None) or len(out)
+            msg = str(getattr(ex, "msg", ex))
+        else:
             for j in _FILL_FLAGS.get("dropped", ()):
                 wit.pop(j, None)
             lost = {k: t for k, t in lines.items() if k not in wit and _DEF_START.match(t)
                     and (indent is None or k > len(indent) or indent[k - 1] != -1)}  # -1: inside a string
-            src = _stand_in_lost(_neutralize_openers(src), lost, lines, wit)
+            ends = {D: _body_end(lines, D, indent) for D, t in lost.items() if not t.lstrip().startswith("@")}
+            new = [k for k in sorted(lost) if k not in tried
+                   and not any(D < k <= e for D, e in ends.items() if D in tried)]
+            if new:
+                tried.update(new)
+                _put_back(wit, new, lines, total, indent, ends, t0 + REPAIR_SECONDS / 2)
+                continue  # assemble what was put back: the file is always the last assembly
+            orphans = _orphans(src, lines, wit, ends)
+            if orphans:
+                for j in orphans:
+                    del wit[j]
+                continue
+            src = _stand_in_lost(_neutralize_openers(src), lost, lines, wit, ends, indent)
             if src is None:
                 return None, "stub"
             build_python_file.last_kept = len(wit)
@@ -1346,9 +1555,6 @@ def build_python_file(lines: dict[int, str], total: Optional[int],
             build_python_file.last_kept_lines = sorted(wit)
             build_python_file.last_lost = lost
             return src, "filled"
-        except (SyntaxError, ValueError, RecursionError, MemoryError) as ex:
-            L = getattr(ex, "lineno", None) or len(out)
-            msg = str(getattr(ex, "msg", ex))
         keys = sorted(wit)
         segs = _segments(keys)
         # the segment containing L, else the next segment after the gap at L, else the last one

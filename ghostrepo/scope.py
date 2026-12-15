@@ -229,7 +229,7 @@ def _indent_profile(src: str) -> Optional[list[int]]:
 
     n = len(src.split("\n")) - (1 if src.endswith("\n") else 0)
     out = [-1] * n
-    start = True
+    start, semi, width = True, False, 0
     try:
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
             if tok.type in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING):
@@ -239,11 +239,17 @@ def _indent_profile(src: str) -> Optional[list[int]]:
                 continue
             if tok.type == tokenize.ENDMARKER:
                 break
+            r, c = tok.start
             if start:
-                r, c = tok.start
+                width = len(tok.line[:c].expandtabs(8))
                 if 1 <= r <= n:
-                    out[r - 1] = len(tok.line[:c].expandtabs(8))
+                    out[r - 1] = width
                 start = False
+            elif semi and 1 <= r <= n and out[r - 1] < 0:
+                # a statement after ';' on a line that no logical line starts on (a docstring's
+                # closing line): code starts there all the same, in the logical line's block
+                out[r - 1] = width
+            semi = tok.type == tokenize.OP and tok.string == ";"
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
     return out
