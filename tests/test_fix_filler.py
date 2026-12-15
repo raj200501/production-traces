@@ -256,6 +256,22 @@ def test_a_decorator_the_filler_gives_up_makes_its_definition_a_stand_in(tmp_pat
     assert any(h.startswith("gap ") and h.endswith("m.py:5") for h in _hits(log)), _hits(log)
 
 
+def test_a_given_up_decorator_stands_in_where_it_was(tmp_path, py):
+    """A setter decorates the property later in the class body: had the def been bound
+    undecorated until the class ends, ``size.setter`` would fail the import with an
+    AttributeError that nothing logs."""
+    known = {1: "class A:", 2: "    def f(self):", 3: "        return 1",  # 4 hidden
+             5: "    @property)",            # stale: no longer the real line
+             6: "    def size(self):", 7: "        return 3",
+             8: "    @size.setter", 9: "    def size(self, v):", 10: "        pass"}
+    src, kind = build_python_file(known, 10)
+    assert kind == "filled" and src.split("\n")[4] == "    @__ghost_deco__(__file__, 5)"
+    root, log, env = _ghost_known(tmp_path, known, 10)
+    r = _run(py, root, env, "from pkg.m import A\n")
+    assert "__GhostGap__" in r.stderr and "AttributeError" not in r.stderr, r.stderr
+    assert any(h.startswith("gap ") and h.endswith("m.py:5") for h in _hits(log)), _hits(log)
+
+
 def test_the_stand_ins_survive_a_patch_to_the_file(tmp_path, py):
     import json
     from ghostrepo.ghost import KNOWN_SIDECAR, apply_patch_edits

@@ -1135,7 +1135,8 @@ def _neutralize_openers(src: str) -> str:
 
 _DEF_START = re.compile(r"\s*(?:@|(?:async\s+)?def\s|class\s)")
 _DEF_NAME = re.compile(r"\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)")
-_STAND_IN = "__ghost_deco__(__file__, {})(None)"  # a _GhostObj: every use of it is logged as a gap
+_DECO = "__ghost_deco__(__file__, {})"  # replaces what it decorates with a _GhostObj: every use logs
+_STAND_IN = _DECO + "(None)"
 
 
 def _defined_name(lines: dict[int, str], k: int) -> Optional[tuple[str, int]]:
@@ -1183,14 +1184,16 @@ def _enclosing(tree: ast.Module, col, L: int, w: int, last: int) -> list[tuple[a
 def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: dict) -> Optional[str]:
     """Bind the name of each witnessed definition outside every function that the build gave up
     (``lost``: def or class lines, or decorators) to a stand-in that logs when used. Given up, a
-    method would just be missing from its class: an AttributeError nobody logs. The stand-in goes
-    into the class body right after the class, on a blank line there (a witnessed blank line
-    taken for it is given up from ``kept``), else at the end of the module. A module-level name
-    gets one only if something else in the module could answer a lookup of it (another binding,
-    a star import, a module ``__getattr__``): the partial-module hooks log every lookup that
-    fails, while an ``except`` clause or an ``is`` test would use a stand-in silently. Left
-    alone: a definition inside a function (the fill there raises), one that a later statement of
-    its scope rebinds, and one whose class the reconstruction does not have (looking the class up
+    method would just be missing from its class: an AttributeError nobody logs. A decorator given
+    up before a def or class that is kept becomes one that stands in for it, where the lines up
+    to the definition are free. Any other stand-in goes into the class body right after the
+    class, on a blank line there (a witnessed blank line taken for it is given up from
+    ``kept``), else at the end of the module, unless a later statement of its scope binds the
+    name again. A module-level name gets one only if something else in the module could answer
+    a lookup of it (another binding, a star import, a module ``__getattr__``): the
+    partial-module hooks log every lookup that fails, while an ``except`` clause or an ``is``
+    test would use a stand-in silently. Left alone: a definition inside a function (the fill
+    there raises), and one whose class the reconstruction does not have (looking the class up
     fails, and is logged). None if the result does not compile."""
     lost = sorted(lost)
     if not lost:
@@ -1244,6 +1247,11 @@ def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: d
             continue
         scopes = [n for n in around if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
         if any(not isinstance(n, ast.ClassDef) for n in scopes):
+            continue
+        if at != L and at in kept and not out[L - 1].strip() and all(
+                not _has_code(out[x - 1]) or out[x - 1].lstrip().startswith("@") for x in range(L + 1, at)):
+            # in place: the definition is never bound undecorated, not even while its scope runs
+            out[L - 1] = _indent(lines[L]) + "@" + _DECO.format(L)
             continue
         if rebound(scopes[-1].body if scopes else tree.body, name, at) or not (scopes or answered(name)):
             continue
