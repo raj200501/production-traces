@@ -2154,7 +2154,7 @@ def _ghost_facts_code(src, facts, filename):
 _READ_HOOKS = r'''
 _ghost_open = open  # bound now: a test may mock open later
 _ghost_known = None
-def _ghost_rel(path):
+def _ghost_relreal(path):
     return _gos.path.relpath(_gos.path.realpath(path), _gos.path.realpath(_ghost_root)).replace(_gos.sep, "/")
 def _ghost_unknown(path, ks, text=True):
     # the first of the lines ks of path whose code the reconstruction lacks, or with text, whose
@@ -2170,7 +2170,7 @@ def _ghost_unknown(path, ks, text=True):
                                 for p, e in json.load(fh).items()}
         except Exception:
             _ghost_known = {}
-    kept, held = _ghost_known.get(_ghost_rel(path), (set(), ()))
+    kept, held = _ghost_known.get(_ghost_relreal(path), (set(), ()))
     for k in ks:
         if (kept is not None and k not in kept) or (text and k in held):
             return k
@@ -2192,7 +2192,7 @@ def _ghost_alone_lines(path, first, n):
     # but the other definitions, which typeguard drops or (nested off the path to it) compiles
     # apart; their names it keeps. Only static facts tell definitions from hidden code around
     # them; None without facts of the file
-    fx = _ghost_facts.get(_ghost_rel(path)) or {}
+    fx = _ghost_facts.get(_ghost_relreal(path)) or {}
     spans = [(min([int(k)] + list(s.get("decorators", ()))), s.get("end", int(k)), int(k))
              for k, s in fx.get("scopes", {}).items()]
     ends = [e for a, e, _ in spans if a == first]
@@ -2210,7 +2210,7 @@ def _ghost_rival_lines(mod, path, cls, lines, lnum):
     # facts, the lines of the classes of that name and of the definitions around them (they make
     # the qualname); without, every line one could be on
     upto = lnum if (hasattr(mod, "_ClassFinder") or not lines[0][:1].isspace()) else 1 << 30
-    fx = _ghost_facts.get(_ghost_rel(path))
+    fx = _ghost_facts.get(_ghost_relreal(path))
     if fx is None:
         import linecache
         return range(1, min(upto, len(linecache.getlines(path)) + 1))
