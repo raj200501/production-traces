@@ -61,9 +61,10 @@ if _forbid:
     import atexit as _atexit0
     _forbid_roots = tuple({_os.path.abspath(_forbid) + _os.sep, _os.path.realpath(_forbid) + _os.sep})
     def _leak_open(ev, args):
+        # (os and os.path as the hooks bound them at startup: a test's mock sees none of this)
         if ev == "open" and args and isinstance(args[0], (str, bytes, _os.PathLike)):
             try:
-                p = _os.path.abspath(_os.fsdecode(_os.fspath(args[0])))
+                p = _gp.abspath(_gosn.fsdecode(_gosn.fspath(args[0])))
             except Exception:
                 return
             if p.startswith(_forbid_roots):
@@ -73,7 +74,7 @@ if _forbid:
         for _n, _m in list(_sys.modules.items()):
             _f = getattr(_m, "__file__", None)
             try:
-                if _f and _os.path.realpath(_f).startswith(_forbid_roots):
+                if _f and _gp.realpath(_f).startswith(_forbid_roots):
                     _ghost_note("leak", "module:" + _n)
             except Exception:
                 pass
@@ -85,22 +86,25 @@ if _root:
 if _log and _root:
     # what a run reads from the repository besides executing it: files opened ("path"), directories
     # listed ("D path") and paths probed for existence ("S path"; os.path.exists and friends raise
-    # no audit event, so os.stat is wrapped). One file per process, merged by the reader.
-    _fh = open("%s.%d" % (_log, _os.getpid()), "a")
+    # no audit event, so os.stat is wrapped). One file per process, merged by the reader. Nothing
+    # here may change what the run does: names are written as os.fsdecode gives them (bytes that
+    # are no UTF-8 as surrogates), nothing raises into the program, and os.stat stays a builtin to
+    # it (_GhostOsFunc: in os.supports_*, not bound as a method in a class body).
+    _fh = open("%s.%d" % (_log, _os.getpid()), "a", encoding="utf-8", errors="surrogateescape")
     _seen_paths = set()
     def _note_path(tag, p):
         try:
-            p = _os.path.abspath(_os.fsdecode(_os.fspath(p)))
+            p = _gp.abspath(_gosn.fsdecode(_gosn.fspath(p)))
+            for r in _roots:
+                if p.startswith(r) or p + _os.sep == r:
+                    rec = tag + p[len(r):]
+                    if rec not in _seen_paths:
+                        _seen_paths.add(rec)
+                        _fh.write(rec + "\n")
+                        _fh.flush()
+                    return
         except Exception:
-            return
-        for r in _roots:
-            if p.startswith(r) or p + _os.sep == r:
-                rec = tag + p[len(r):]
-                if rec not in _seen_paths:
-                    _seen_paths.add(rec)
-                    _fh.write(rec + "\n")
-                    _fh.flush()
-                return
+            pass
     def _hook(ev, args):
         if not args:
             return
@@ -109,18 +113,14 @@ if _log and _root:
         elif ev in ("os.listdir", "os.scandir") and isinstance(args[0], (str, bytes, _os.PathLike)):
             _note_path("D ", args[0])
     _sys.addaudithook(_hook)
-    _real_stat = _os.stat
-    def _stat(path, *a, **k):
-        if isinstance(path, (str, bytes, _os.PathLike)):
-            _note_path("S ", path)
-        return _real_stat(path, *a, **k)
-    _os.stat = _stat
-    try:
-        import pathlib as _pathlib
-        if hasattr(_pathlib, "_NormalAccessor"):  # Python < 3.11 binds os.stat at import
-            _pathlib._NormalAccessor.stat = staticmethod(_stat)
-    except Exception:
-        pass
+    class _FootprintStat(_GhostOsFunc):
+        __slots__ = ()
+        def __call__(self, *a, **k):
+            p = a[0] if a else k.get("path")
+            if isinstance(p, (str, bytes, _os.PathLike)):
+                _note_path("S ", p)
+            return self._f(*a, **k)
+    _ghost_wrap_os("stat", _FootprintStat)
 if _trace and _root:
     # a minimal line tracer (no third-party dependency): every line executed in files under the
     # root, keyed by repository-relative path
@@ -772,7 +772,7 @@ class TaskEnv:
         recs: dict[str, None] = {}
         for fp in [open_log] + sorted(glob.glob(glob.escape(open_log) + ".*")):
             if os.path.isfile(fp):
-                with open(fp, errors="replace") as fh:
+                with open(fp, encoding="utf-8", errors="surrogateescape") as fh:
                     for ln in fh:
                         if ln.strip():
                             recs.setdefault(ln.rstrip("\n"), None)

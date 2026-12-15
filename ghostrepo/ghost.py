@@ -1607,8 +1607,8 @@ STUB_SRC = "__ghost_missing__(__name__)\n"
 _PARTIAL_HOOKS = """
 def _ghost_partial_set():
     try:
-        with open(_gos.path.join(_ghost_root, ".ghost_partial")) as fh:
-            return {_gos.path.realpath(_gos.path.join(_ghost_root, ln.strip())) for ln in fh if ln.strip()}
+        with open(_gp.join(_ghost_root, ".ghost_partial")) as fh:
+            return {_gp.realpath(_gp.join(_ghost_root, ln.strip())) for ln in fh if ln.strip()}
     except Exception:
         return set()
 _ghost_partial = _ghost_partial_set() if _ghost_root else set()
@@ -1675,8 +1675,8 @@ def _ghost_getattr(modname, where, pkgdir, unsure=None):
     # a hidden line of the module binds; only those can be missing because of the reconstruction)
     def __getattr__(name):
         if not (name.startswith("__") and name.endswith("__")) or name in _GHOST_EXPORTS:
-            sub = pkgdir and (_gos.path.exists(_gos.path.join(pkgdir, name + ".py"))
-                              or _gos.path.isdir(_gos.path.join(pkgdir, name)))
+            sub = pkgdir and (_gp.exists(_gp.join(pkgdir, name + ".py"))
+                              or _gp.isdir(_gp.join(pkgdir, name)))
             if not sub and (unsure is None or name in unsure):
                 _ghost_note("undef", where + "." + name)
         raise AttributeError("module " + repr(modname) + " has no attribute " + repr(name))
@@ -1693,7 +1693,7 @@ class _GhostPartialLoader:
         b._where = self._where
         d["__builtins__"] = b
         origin = getattr(module, "__file__", None) or ""
-        pkgdir = _gos.path.dirname(origin) if origin.endswith("__init__.py") else None
+        pkgdir = _gp.dirname(origin) if origin.endswith("__init__.py") else None
         d["__getattr__"] = _ghost_getattr(module.__name__, self._where, pkgdir)
         facts = _ghost_facts.get(self._where)
         if facts:
@@ -1716,14 +1716,20 @@ class _GhostPartialLoader:
         if name in ("_inner", "_where"):  # a copy or an unpickled loader has no state yet: no recursion
             raise AttributeError(name)
         return getattr(self._inner, name)
+# exec_module is a frame between a module's code and the import system: filed under the import
+# system's name, which warnings skip, a module that warns at import with stacklevel=2 names its
+# importer (and module-scoped warning filters match) as in the real repository
+_ghost_frozen_external = "<frozen importlib._bootstrap_external>"
+_GhostPartialLoader.exec_module.__code__ = _GhostPartialLoader.exec_module.__code__.replace(
+    co_filename=_ghost_frozen_external)
 def _ghost_manifest(name):
     try:
-        with open(_gos.path.join(_ghost_root, name)) as fh:
+        with open(_gp.join(_ghost_root, name)) as fh:
             return {ln.rstrip("\\n") for ln in fh if ln.strip()}
     except Exception:
         return set()
 _ghost_nsrel = _ghost_manifest(".ghost_nsdirs") if _ghost_root else set()
-_ghost_nsdirs = {_gos.path.realpath(_gos.path.join(_ghost_root, d)) for d in _ghost_nsrel}
+_ghost_nsdirs = {_gp.realpath(_gp.join(_ghost_root, d)) for d in _ghost_nsrel}
 # The real package of a namespace stand-in is a regular one: it has a file (a location, a cached
 # file, a source), its loader reads its data and resources, and its names include what the file
 # defines. Asking the stand-in for any of these is logged ("nsinit").
@@ -1731,7 +1737,7 @@ def _ghost_ns_asked(loader):
     # unless the import system or a tool asks
     try:
         if not _ghost_by_importer():
-            _ghost_note("nsinit", _gos.path.dirname(loader._where))
+            _ghost_note("nsinit", _gp.dirname(loader._where))
     except Exception:
         pass
 def _ghost_ns_getattr(modname, where, pkgdir):
@@ -1741,7 +1747,7 @@ def _ghost_ns_getattr(modname, where, pkgdir):
             f = _gsys._getframe(1).f_code
             # inspect.getmodule asks every module in turn, to map a file to its module
             if not (f.co_name == "getmodule" and f.co_filename.endswith("inspect.py")) and not _ghost_by_importer():
-                _ghost_note("nsinit", _gos.path.dirname(where))
+                _ghost_note("nsinit", _gp.dirname(where))
         return names(name)
     return __getattr__
 class _GhostNamespaceLoader:
@@ -1761,12 +1767,12 @@ class _GhostNamespaceLoader:
     def is_package(self, fullname):
         return True
     def get_data(self, path):  # pkgutil.get_data
-        _ghost_note("nsinit", _gos.path.dirname(self._where))
+        _ghost_note("nsinit", _gp.dirname(self._where))
         import io
         with io.FileIO(path, "r") as fh:
             return fh.read()
     def get_resource_reader(self, fullname):  # importlib.resources: none, as for a namespace
-        _ghost_note("nsinit", _gos.path.dirname(self._where))
+        _ghost_note("nsinit", _gp.dirname(self._where))
         return None
     def __getattr__(self, name):  # get_filename, get_source, get_code
         if not name.startswith("_"):
@@ -1807,35 +1813,44 @@ def _ghost_check_paths():
             continue
         _ghost_paths_seen.add(p)
         try:
-            rp = _gos.path.realpath(p or _gos.getcwd())
+            rp = _gp.realpath(p or _gosn.getcwd())
         except Exception:
             continue
         if rp in _ghost_nsdirs:
-            _ghost_note("nsinit", _gos.path.relpath(rp, _ghost_root))
+            _ghost_note("nsinit", _gp.relpath(rp, _ghost_root))
+def _ghost_finders_after(cls):
+    # the finders the import system asks after cls (all of them if cls is not on sys.meta_path):
+    # the ones before it were asked already, and a finder asked twice shows it to a test
+    mp = _gsys.meta_path
+    i = next((k for k, f in enumerate(mp) if f is cls), -1)
+    return [f for f in mp[i + 1:] if f is not _GhostMissingFinder and hasattr(f, "find_spec")]
 class _GhostPartialFinder:
+    # Asks the finders after it, as the import system would next (one that raises raises as it
+    # would there), and fits the loader of a partial module or of a namespace stand-in to what they
+    # find. Its own work never raises where the import would not (built-in modules after the run's
+    # working directory was removed, say).
     @classmethod
     def find_spec(cls, name, path=None, target=None):
         if _ghost_nsdirs:
             _ghost_check_paths()
-        for f in _gsys.meta_path:
-            if f is cls or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
-                continue
-            try:
-                spec = f.find_spec(name, path, target)
-            except Exception:
-                continue
+        for f in _ghost_finders_after(cls):
+            spec = f.find_spec(name, path, target)
             if spec is None:
                 continue
-            o = spec.origin
-            if o and spec.loader is not None and _gos.path.realpath(o) in _ghost_partial:
-                spec.loader = _GhostPartialLoader(spec.loader, _gos.path.relpath(o, _ghost_root))
-            elif spec.loader is None and spec.submodule_search_locations is not None and _ghost_nsdirs:
-                for loc in list(spec.submodule_search_locations):
-                    if _gos.path.realpath(loc) in _ghost_nsdirs:
-                        where = _gos.path.join(_gos.path.relpath(loc, _ghost_root), "__init__.py")
-                        spec.loader = _GhostNamespaceLoader(where, loc)
-                        spec.__class__ = _GhostNamespaceSpec
-                        break
+            try:
+                o = spec.origin
+                if (o and spec.loader is not None and _gp.isabs(o)  # not "built-in" or "frozen"
+                        and _gp.realpath(o) in _ghost_partial):
+                    spec.loader = _GhostPartialLoader(spec.loader, _gp.relpath(o, _ghost_root))
+                elif spec.loader is None and spec.submodule_search_locations is not None and _ghost_nsdirs:
+                    for loc in list(spec.submodule_search_locations):
+                        if _gp.realpath(loc) in _ghost_nsdirs:
+                            where = _gp.join(_gp.relpath(loc, _ghost_root), "__init__.py")
+                            spec.loader = _GhostNamespaceLoader(where, loc)
+                            spec.__class__ = _GhostNamespaceSpec
+                            break
+            except Exception:
+                pass
             return spec
         return None
 if _ghost_partial or _ghost_nsdirs:
@@ -1862,7 +1877,7 @@ def _ghost_by_importer():
         f = _gsys._getframe(1)
     except Exception:
         return False
-    rootp = _gos.path.realpath(_ghost_root) + _gos.sep if _ghost_root else None
+    rootp = _gp.realpath(_ghost_root) + _gos.sep if _ghost_root else None
     while f is not None:
         fn = f.f_code.co_filename
         if fn != _ghost_here:
@@ -1871,7 +1886,7 @@ def _ghost_by_importer():
                         f.f_code.co_name not in _ghost_load_reads
                         or f.f_back is None or f.f_back.f_code.co_name == "get_code"):
                     return True
-            elif rootp and _gos.path.realpath(fn).startswith(rootp):
+            elif rootp and _gp.realpath(fn).startswith(rootp):
                 return False  # the repository's own code (or its tests)
             elif any(x in fn for x in _ghost_tool_parts):
                 return True
@@ -1887,7 +1902,60 @@ def _ghost_by_importer():
 # programs probe for optional files all the time ("nofile", the lowest tier). Tests are copied
 # whole; caches and package metadata are not the reconstruction's to know.
 _g_stat, _g_lstat, _g_access = _gos.stat, _gos.lstat, _gos.access  # unwrapped (see below)
-_ghost_rootp = tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
+class _GhostOsFunc:
+    # A function of os that the hooks wrap (the probes below; a footprint's os.stat): an object, not
+    # a function, since pathlib's accessor (Python < 3.11) takes os.stat into its class body, where
+    # a function would bind as a method. To a program it is the builtin it wraps: its name, module,
+    # docs, signature (through __wrapped__) and kind (inspect.isbuiltin), its copies are itself,
+    # and it pickles as the attribute of os it is. What still shows: its type, and its frame, in a
+    # traceback and against the recursion limit.
+    __slots__ = ("_f",)
+    def __init__(self, f):
+        self._f = f
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        for k in ("__module__", "__doc__"):  # a class statement sets its own
+            type.__setattr__(cls, k, _GhostOsFunc.__dict__[k])
+    def __call__(self, *a, **k):
+        return self._f(*a, **k)
+    def __getattr__(self, name):  # __name__, __qualname__, __self__, __text_signature__
+        if name == "_f":  # not set yet: no recursion
+            raise AttributeError(name)
+        return getattr(self._f, name)
+    __doc__ = property(lambda self: self._f.__doc__)
+    __module__ = property(lambda self: self._f.__module__)
+    __wrapped__ = property(lambda self: self._f)
+    __class__ = property(lambda self: self._f.__class__)
+    def __repr__(self):
+        return repr(self._f)
+    def __reduce__(self):
+        return getattr, (_GhostImport(_gos.__name__), self._f.__name__)
+    def __copy__(self):
+        return self
+    def __deepcopy__(self, memo):
+        return self
+class _GhostImport:
+    # pickled, an import of the named module (a module itself cannot be pickled)
+    __slots__ = ("_n",)
+    def __init__(self, n):
+        self._n = n
+    def __reduce__(self):
+        return __import__, (self._n,)
+def _ghost_wrap_os(name, cls):
+    # os.<name> becomes cls(os.<name>), in os, in the os.supports_* sets that say what it accepts
+    # (shutil.rmtree picks its method by them), and in pathlib's accessor if pathlib was imported
+    # before these hooks (a .pth file)
+    f = getattr(_gos, name)
+    w = cls(f)
+    for s in (_gos.supports_dir_fd, _gos.supports_fd, _gos.supports_follow_symlinks, _gos.supports_effective_ids):
+        if f in s:
+            s.add(w)
+    setattr(_gos, name, w)
+    pl = _gsys.modules.get("pathlib")
+    if pl is not None and hasattr(pl, "_NormalAccessor") and name in ("stat", "lstat"):
+        setattr(pl._NormalAccessor, name, w)
+    return w
+_ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
 def _ghost_rel(path):
     for r in _ghost_rootp:
@@ -1902,11 +1970,11 @@ def _ghost_unmade_at(rel):
     while rel:
         if rel in _ghost_unmade:
             try:
-                _g_lstat(_gos.path.join(_ghost_root, rel))
+                _g_lstat(_gp.join(_ghost_root, rel))
             except OSError:
                 return rel
             return None  # copied in whole by the build, or made by the run (which was logged)
-        rel = _gos.path.dirname(rel)
+        rel = _gp.dirname(rel)
     return None
 def _ghost_absent(rel):
     # (kind, what) to log for a missing path, or None
@@ -1916,20 +1984,20 @@ def _ghost_absent(rel):
     u = _ghost_unmade_at(rel)
     if u:
         return "pathgap", u
-    if parts[-1] == "__init__.py" and _gos.path.dirname(rel) in _ghost_nsrel:
-        return "nsinit", _gos.path.dirname(rel)
+    if parts[-1] == "__init__.py" and _gp.dirname(rel) in _ghost_nsrel:
+        return "nsinit", _gp.dirname(rel)
     if parts[-1].endswith((".py", ".pyc")):
         return None
     return "nofile", rel
 # Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
 # part ("datagap"), or a path it does not have at all (see above), is logged: such a read can fail
 # or return wrong content that looks like an ordinary bug.
-_ghost_data_manifest = _gos.path.join(_ghost_root, ".ghost_partial_data") if _ghost_root else None
+_ghost_data_manifest = _gp.join(_ghost_root, ".ghost_partial_data") if _ghost_root else None
 _ghost_data = set()
-if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
+if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     try:
         with open(_ghost_data_manifest) as _gfh:
-            _ghost_data = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+            _ghost_data = {_gp.realpath(_gp.join(_ghost_root, _ln.rstrip("\\n")))
                            for _ln in _gfh if _ln.strip()}
     except Exception:
         _ghost_data = set()
@@ -1948,7 +2016,7 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
     def _ghost_used(p):
         if p is None or isinstance(p, int):
             return
-        rel = _ghost_rel(_gos.path.abspath(_gos.fsdecode(_gos.fspath(p))))
+        rel = _ghost_rel(_gp.abspath(_gosn.fsdecode(_gosn.fspath(p))))
         u = rel is not None and not _ghost_whole(rel.split(_gos.sep)) and _ghost_unmade_at(rel)
         if u and ("pathgap", u) not in _ghost_probes_noted:
             _ghost_probes_noted.add(("pathgap", u))
@@ -1982,7 +2050,7 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
             if write:
                 _ghost_used(p)
                 return
-            path = _gos.path.abspath(_gos.fsdecode(_gos.fspath(p)))
+            path = _gp.abspath(_gosn.fsdecode(_gosn.fspath(p)))
             rel = _ghost_rel(path)
             if rel is None:
                 return
@@ -1991,16 +2059,16 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
                 return  # a pseudo-file of compiled code ("<unknown>", "<string>") that a traceback probes
             if parts[-1].endswith(".py") and "__pycache__" not in parts:
                 # a reconstructed module read as text (a license-header check, a source scan)
-                if _gos.path.realpath(path) in _ghost_data and not _ghost_by_importer():
+                if _gp.realpath(path) in _ghost_data and not _ghost_by_importer():
                     _ghost_note("datagap", rel)
                     return
             elif (not (parts[-1].endswith(".pyc") or _ghost_whole(parts[:-1]))
-                  and _gos.path.realpath(path) in _ghost_data):
+                  and _gp.realpath(path) in _ghost_data):
                 # tests are whole; package metadata is probed by importlib.metadata
                 _ghost_note("datagap", rel)
                 return
             gap = _ghost_absent(rel)
-            if gap and not _gos.path.exists(path):
+            if gap and not _gp.exists(path):
                 _ghost_note(*gap)
         except Exception:
             pass
@@ -2019,13 +2087,37 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
             return not (s.isinitpath(p, with_parents=True) or any(i in p.parents for i in s._initialpaths))
         except Exception:
             return False
+    _ghost_probes_done = set()  # absolute paths whose probes can log nothing more (a polling loop)
+    def _ghost_probes_settle(a, rel):
+        # remember a: it is outside the root, or what a probe of it logs cannot change (no directory
+        # it is in is one the run could make or remove: see _ghost_unmade_at)
+        r = rel
+        while r:
+            if r in _ghost_unmade:
+                return
+            r = _gp.dirname(r)
+        if len(_ghost_probes_done) >= 4096:
+            _ghost_probes_done.clear()
+        _ghost_probes_done.add(a)
     def _ghost_probed(p, k):
         try:
             if isinstance(p, int) or k.get("dir_fd") is not None:
                 return
-            rel = _ghost_rel(_gos.path.abspath(_gos.fsdecode(_gos.fspath(p))))
+            if type(p) is str and p[:1] != "." and _gos.sep + "." not in p and _gos.sep + _gos.sep not in p:
+                # what abspath answers, without its work: no part of p is "." or ".." or empty (and
+                # the working directory is a normalized absolute path)
+                if p[:1] != _gos.sep:
+                    c = _gosn.getcwd()
+                    p = (c if c != _gos.sep else "") + _gos.sep + p
+                a = p[:-1] if len(p) > 1 and p[-1] == _gos.sep else p
+            else:
+                a = _gp.abspath(_gosn.fsdecode(_gosn.fspath(p)))
+            if a in _ghost_probes_done:
+                return
+            rel = _ghost_rel(a)
             gap = rel is not None and _ghost_absent(rel)
             if not gap or gap in _ghost_probes_noted:
+                _ghost_probes_settle(a, rel)
                 return
             f = _gsys._getframe(2)  # who called the wrapper, past the path libraries (frozen in 3.11+)
             while f is not None and (f.f_code.co_filename.startswith("<frozen ")
@@ -2036,40 +2128,29 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
             if gap[0] != "nofile" or not _ghost_by_importer():
                 _ghost_probes_noted.add(gap)
                 _ghost_note(*gap)
+                _ghost_probes_settle(a, rel)
         except Exception:
             pass
-    class _GhostProbe:
-        # os.stat, os.lstat or os.access, wrapped: an object, not a function, since pathlib's
-        # accessor (Python < 3.11) takes os.stat into its class body, where a function would bind
-        # as a method
-        __slots__ = ("_f",)
-        def __init__(self, f):
-            self._f = f
-        def __call__(self, path, *a, **k):
+    class _GhostProbe(_GhostOsFunc):
+        # os.stat, os.lstat or os.access: a probe of a path the reconstruction lacks is noted
+        __slots__ = ()
+        def __call__(self, *a, **k):
             try:
-                r = self._f(path, *a, **k)
+                r = self._f(*a, **k)
             except (FileNotFoundError, NotADirectoryError):
-                _ghost_probed(path, k)
+                _ghost_probed(a[0] if a else k.get("path"), k)
                 raise
             if r is False and k.get("dir_fd") is None:  # os.access answers instead of raising
+                p = a[0] if a else k.get("path")
                 try:
-                    _g_stat(path)
+                    _g_stat(p)
                 except (FileNotFoundError, NotADirectoryError):
-                    _ghost_probed(path, k)
+                    _ghost_probed(p, k)
                 except Exception:
                     pass
             return r
     for _gn in ("stat", "lstat", "access"):
-        _gf = getattr(_gos, _gn)
-        _gw = _GhostProbe(_gf)
-        for _gset in (_gos.supports_dir_fd, _gos.supports_fd, _gos.supports_follow_symlinks,
-                      _gos.supports_effective_ids):
-            if _gf in _gset:  # shutil.rmtree, for one, picks its method by these
-                _gset.add(_gw)
-        setattr(_gos, _gn, _gw)
-    _gpl = _gsys.modules.get("pathlib")
-    if _gpl is not None and hasattr(_gpl, "_NormalAccessor"):  # imported before these hooks (a .pth file)
-        _gpl._NormalAccessor.stat, _gpl._NormalAccessor.lstat = _gos.stat, _gos.lstat
+        _ghost_wrap_os(_gn, _GhostProbe)
     if _gsys.version_info < (3, 10):
         # importlib.resources.is_resource asks the package's loader, which stats through posix
         import _frozen_importlib_external as _gfx
@@ -2077,7 +2158,7 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
         def _ghost_is_resource(self, name):
             r = _g_is_resource(self, name)
             if not r and _gos.sep not in name:
-                p = _gos.path.join(_gos.path.dirname(self.path), name)
+                p = _gp.join(_gp.dirname(self.path), name)
                 try:
                     _g_stat(p)
                 except (FileNotFoundError, NotADirectoryError):
@@ -2090,21 +2171,21 @@ if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
 # holds only some entries of lists short (plugin discovery, template scans), so listing it is
 # logged ("dirgap") unless it is known complete. Test directories are copied whole. Listing one the
 # ghost does not have is logged as a missing path.
-_ghost_cd_manifest = _gos.path.join(_ghost_root, ".ghost_complete_dirs") if _ghost_root else None
-if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
+_ghost_cd_manifest = _gp.join(_ghost_root, ".ghost_complete_dirs") if _ghost_root else None
+if _ghost_cd_manifest and _gp.exists(_ghost_cd_manifest):
     try:
         with open(_ghost_cd_manifest) as _gfh:
-            _ghost_cdirs = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+            _ghost_cdirs = {_gp.realpath(_gp.join(_ghost_root, _ln.rstrip("\\n")))
                             for _ln in _gfh if _ln.strip()}
     except Exception:
         _ghost_cdirs = set()
     try:
-        with open(_gos.path.join(_ghost_root, ".ghost_name_only")) as _gfh:
-            _ghost_named = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+        with open(_gp.join(_ghost_root, ".ghost_name_only")) as _gfh:
+            _ghost_named = {_gp.realpath(_gp.join(_ghost_root, _ln.rstrip("\\n")))
                             for _ln in _gfh if _ln.strip()}
     except Exception:
         _ghost_named = set()
-    _ghost_rootr = _gos.path.realpath(_ghost_root)
+    _ghost_rootr = _gp.realpath(_ghost_root)
     def _ghost_list_hook(ev, args):
         if ev != "os.listdir" and ev != "os.scandir":
             return
@@ -2112,18 +2193,18 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
             p = args[0] if args else None
             if isinstance(p, int):
                 return
-            rp = _gos.path.realpath(_gos.fsdecode(_gos.fspath(p)) if p is not None else ".")
+            rp = _gp.realpath(_gosn.fsdecode(_gosn.fspath(p)) if p is not None else ".")
             if rp in _ghost_named:
                 # a name a trace showed with a dot in it is written as an empty file, but it may be a
                 # directory of the repository (changelog.d): listing it is a gap, not an error
                 if not _ghost_by_importer():
-                    _ghost_note("dirgap", _gos.path.relpath(rp, _ghost_rootr))
+                    _ghost_note("dirgap", _gp.relpath(rp, _ghost_rootr))
                 return
             if rp in _ghost_cdirs or not (rp == _ghost_rootr or rp.startswith(_ghost_rootr + _gos.sep)):
                 return
-            rel = _gos.path.relpath(rp, _ghost_rootr)
-            if not _gos.path.isdir(rp):
-                gap = None if _gos.path.exists(rp) else _ghost_absent(rel)
+            rel = _gp.relpath(rp, _ghost_rootr)
+            if not _gp.isdir(rp):
+                gap = None if _gp.exists(rp) else _ghost_absent(rel)
                 if gap and (gap[0] != "nofile" or not _ghost_by_importer()):
                     _ghost_note(*gap)
             elif not _ghost_whole(rel.split(_gos.sep)) and not _ghost_by_importer():
@@ -2143,10 +2224,10 @@ FACTS_MANIFEST = ".ghost_facts.json"  # static facts (ghostrepo.scope) of partia
 _FACTS_HOOKS = r'''
 import types as _gtypes
 _ghost_facts = {}
-if _ghost_root and _gos.path.exists(_gos.path.join(_ghost_root, ".ghost_facts.json")):
+if _ghost_root and _gp.exists(_gp.join(_ghost_root, ".ghost_facts.json")):
     try:
         import json as _gjson
-        with open(_gos.path.join(_ghost_root, ".ghost_facts.json")) as _gfh:
+        with open(_gp.join(_ghost_root, ".ghost_facts.json")) as _gfh:
             _ghost_facts = _gjson.load(_gfh)
     except Exception:
         _ghost_note("hookfail", "facts manifest")
@@ -2164,18 +2245,26 @@ def _gx_codes(*fs):
             out.add(c)
             todo.extend(c.co_consts)
     return out
-_gx_rootp = (tuple({_gos.path.abspath(_ghost_root) + _gos.sep, _gos.path.realpath(_ghost_root) + _gos.sep})
+_gx_rootp = (tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep})
              if _ghost_root else ())
 def _gx_in_repo(f):
-    # whether a frame runs the repository's own code (or its tests), not a library's
+    # whether a frame runs the repository's own code (or its tests), not a library's. Code with no
+    # file (frozen modules, code compiled from a string: dataclasses' and attrs' methods) is no
+    # file of it, whatever the working directory; a doctest's examples are its own.
     fn = f.f_code.co_filename
+    if fn.startswith("<doctest "):
+        return True
     return (bool(_gx_rootp) and fn != _ghost_here and "-packages" + _gos.sep not in fn
-            and _gos.path.abspath(fn).startswith(_gx_rootp))
+            and _gp.isabs(fn) and _gp.abspath(fn).startswith(_gx_rootp))
 def _gx_class(self):
     # isinstance() falls back on __class__: the repository's own code asking a stand-in what it is
     # (a scan of vars(cls) for Field objects) gets a gap; library code (dataclasses, enum, inspect,
-    # mock, pytest) gets the stand-in's own class
-    if _gx_in_repo(_gsys._getframe(1)):
+    # mock, pytest) gets the stand-in's own class. An ABC's or a protocol's __instancecheck__ asks
+    # for whoever called isinstance.
+    f, checks = _gsys._getframe(1), _gx_abc_checks()
+    while f is not None and f.f_code in checks:
+        f = f.f_back
+    if f is not None and _gx_in_repo(f):
         raise __GhostGap__(0, _ghost_at=object.__getattribute__(self, "_ghost_at_"))
     return type(self)
 class _GhostObj(object):
@@ -2379,7 +2468,7 @@ def __ghost_built__(path, line, decorated, branch=()):
             _ghost_note("gap", str(path) + ":" + str(at))
         return cls
     return deco
-_gx_stdlib = _gos.path.dirname(_gos.path.realpath(_gos.__file__)) + _gos.sep
+_gx_stdlib = _gp.dirname(_gp.realpath(_gos.__file__)) + _gos.sep
 _gx_stdmods = {}
 def _gx_stdmod(name):
     # whether a module comes with Python (or is typing's backport): its metaclasses and hooks
@@ -2394,7 +2483,7 @@ def _gx_stdmod(name):
     m = _gsys.modules.get(top)
     if m is None:
         return False
-    f = _gos.path.realpath(getattr(m, "__file__", None) or "")
+    f = _gp.realpath(getattr(m, "__file__", None) or "")
     _gx_stdmods[top] = f.startswith(_gx_stdlib) and "-packages" not in f[len(_gx_stdlib):]
     return _gx_stdmods[top]
 def _gx_modname(c):
@@ -2409,8 +2498,8 @@ def _gx_faithful(c):
     # the module's facts (else a hidden __init_subclass__ of it is just missing)
     try:
         f = getattr(_gsys.modules.get(_gx_modname(c)), "__file__", None)
-        return (not f or _gos.path.realpath(f) not in _ghost_partial
-                or _gos.path.relpath(f, _ghost_root) in _ghost_facts)
+        return (not f or _gp.realpath(f) not in _ghost_partial
+                or _gp.relpath(f, _ghost_root) in _ghost_facts)
     except Exception:
         return False
 _gx_none = object()
@@ -2524,8 +2613,10 @@ class _GhostSubclasses(object):
         del d["__subclasses__"]
 _GX_SUBCLASSES = _GhostSubclasses()
 def _gx_subclassed(b, at, hook):
-    # note a hidden class statement on a class it subclasses (not on the standard library's)
-    if b is object or _gx_std(b):
+    # note a hidden class statement on a class it subclasses (not on the standard library's, nor
+    # on a typing.Protocol: every name in a protocol's __dict__ is a member that a runtime check
+    # asks an object for, and no object has __subclasses__)
+    if b is object or _gx_std(b) or b.__dict__.get("_is_protocol"):
         return
     e = _gx_subs.get(id(b))
     if e is None or e[0] is not b:
@@ -3143,17 +3234,17 @@ _READ_HOOKS = r'''
 _ghost_open = open  # bound now: a test may mock open later
 _ghost_known = None
 def _ghost_relreal(path):
-    return _gos.path.relpath(_gos.path.realpath(path), _gos.path.realpath(_ghost_root)).replace(_gos.sep, "/")
+    return _gp.relpath(_gp.realpath(path), _gp.realpath(_ghost_root)).replace(_gos.sep, "/")
 def _ghost_unknown(path, ks, text=True):
     # the first of the lines ks of path whose code the reconstruction lacks, or with text, whose
     # text: it writes blank lines in place of comments never disclosed; None if it has them all
     global _ghost_known
-    if _gos.path.realpath(path) not in _ghost_data:
+    if _gp.realpath(path) not in _ghost_data:
         return None
     if _ghost_known is None:
         import json
         try:
-            with _ghost_open(_gos.path.join(_ghost_root, ".ghost_known.json")) as fh:
+            with _ghost_open(_gp.join(_ghost_root, ".ghost_known.json")) as fh:
                 _ghost_known = {p: (set(e["kept"]) if "kept" in e else None, set(e.get("withheld", ())))
                                 for p, e in json.load(fh).items()}
         except Exception:
@@ -3212,7 +3303,7 @@ def _ghost_read_gap(mod, obj, path, lines, lnum):
         if fn is None:
             return _ghost_unknown(path, range(1, len(lines) + 1))
         ks = None
-        if _gos.path.realpath(fn.__code__.co_filename) == _gos.path.realpath(path):
+        if _gp.realpath(fn.__code__.co_filename) == _gp.realpath(path):
             ks = _ghost_alone_lines(path, fn.__code__.co_firstlineno, len(lines))
         return _ghost_unknown(path, range(1, len(lines) + 1) if ks is None else ks, text=False)  # a tree
     k = _ghost_unknown(path, range(lnum, lnum + len(lines)))
@@ -3234,7 +3325,7 @@ def _ghost_patch_inspect(mod):
             path = mod.getsourcefile(obj)
             k = path and _ghost_read_gap(mod, obj, path, lines, lnum)
             if k and not _ghost_by_importer():
-                _ghost_note("datagap", _gos.path.realpath(path) + ":" + str(k))
+                _ghost_note("datagap", _gp.realpath(path) + ":" + str(k))
         except Exception as ex:
             _ghost_note("hookfail", "getsource " + type(ex).__name__)
         return lines, lnum
@@ -3298,10 +3389,14 @@ class _GhostPatchLoader:
         except Exception as ex:  # never silently: what the module reads goes unchecked
             _ghost_note("hookfail", "patch " + module.__name__ + " " + type(ex).__name__)
     def __getattr__(self, name):
+        if name in ("_inner", "_patch"):  # a copy or an unpickled loader has no state yet: no recursion
+            raise AttributeError(name)
         return getattr(self._inner, name)
+_GhostPatchLoader.exec_module.__code__ = _GhostPatchLoader.exec_module.__code__.replace(
+    co_filename=_ghost_frozen_external)  # as the partial loader's
 class _GhostPatchFinder:
     # asks the finders after it, the partial finder among them (a repository's own numba is
-    # reconstructed too); that one asks every finder, so a name being found here is left to it
+    # reconstructed too), so a name being found here is left to it
     _busy = set()
     @classmethod
     def find_spec(cls, name, path=None, target=None):
@@ -3310,9 +3405,7 @@ class _GhostPatchFinder:
             return None
         cls._busy.add(name)
         try:
-            for f in _gsys.meta_path:
-                if f is cls or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
-                    continue
+            for f in _ghost_finders_after(cls):
                 spec = f.find_spec(name, path, target)
                 if spec is not None:
                     if hasattr(spec.loader, "exec_module"):
@@ -3336,6 +3429,27 @@ _ghost_root = _gos.environ.get("GHOST_ROOT")
 # or os.open later must neither swallow a record nor see an extra call.
 _g_osopen, _g_oswrite, _g_osclose = _gos.open, _gos.write, _gos.close
 _g_flags = _gos.O_WRONLY | _gos.O_APPEND | _gos.O_CREAT
+# Everything else these hooks do with paths and files runs on copies of os and os.path made now:
+# their functions are copied, with globals in which os is the copy. A test that patches os.getcwd,
+# os.lstat, os.read or os.path.isfile later (wraps= to count calls, a side_effect list to script
+# answers) then neither sees a call of the hooks nor feeds them its answers, and the hooks' own
+# probes do not pass through the stat family that they wrap below for the program.
+def _ghost_bound_os():
+    import genericpath, types
+    o, p = types.ModuleType(_gos.__name__), types.ModuleType(_gos.path.__name__)
+    for m, srcs in ((o, (_gos,)), (p, (genericpath, _gos.path))):
+        g = m.__dict__
+        for s in srcs:
+            g.update(s.__dict__)
+        g["os"], g["path"] = o, p
+        for k, v in list(g.items()):
+            if type(v) is types.FunctionType and any(v.__globals__ is s.__dict__ for s in srcs):
+                c = types.FunctionType(v.__code__, g, v.__name__, v.__defaults__, v.__closure__)
+                c.__kwdefaults__ = v.__kwdefaults__
+                g[k] = c
+    return o
+_gosn = _ghost_bound_os()
+_gp = _gosn.path
 def _ghost_note(kind, what):
     if _ghost_log:
         try:
@@ -3400,8 +3514,8 @@ class _GhostMissingFinder:
                 x in ("tests", "test", "testing", "conftest") or x.startswith("test_") for x in parts):
             # test modules are copied whole into every reconstruction: a missing one is really missing
             top = parts[0]
-            for base in (_ghost_root, _gos.path.join(_ghost_root, "src")):
-                if _gos.path.isdir(_gos.path.join(base, top)):
+            for base in (_ghost_root, _gp.join(_ghost_root, "src")):
+                if _gp.isdir(_gp.join(base, top)):
                     _ghost_note("nomodule", name)
                     break
         return None
@@ -3415,13 +3529,13 @@ _gsys.meta_path.append(_GhostMissingFinder)
 # A child interpreter that does not load these hooks (a cleaned environment, or -S/-I/-E) runs the
 # reconstruction blind: a gap there is a NameError and nothing is logged ("child"). Other programs
 # started from a test are noted as "extproc": they may read the reconstruction's files unmonitored.
-_ghost_site = _gos.path.dirname(_gos.path.abspath(_ghost_here))
+_ghost_site = _gp.dirname(_gp.abspath(_ghost_here))
 def _ghost_is_python(prog):
-    b = _gos.path.basename(prog)
+    b = _gp.basename(prog)
     if b.startswith("python") and all(c.isdigit() or c == "." for c in b[6:]):
         return True
     try:
-        return _gos.path.realpath(prog) == _gos.path.realpath(_gsys.executable)
+        return _gp.realpath(prog) == _gp.realpath(_gsys.executable)
     except Exception:
         return False
 def _ghost_blind_flags(argv):
@@ -3447,45 +3561,50 @@ def _ghost_blind_flags(argv):
             j += 1
         i += 1
     return False
+# Only in a reconstruction (it holds the manifests GhostRepo.write makes) do the hooks look into the
+# scripts a run starts; in the real checkout they read nothing (a footprint would count the read).
+_ghost_in_ghost = bool(_ghost_root) and _gp.exists(_gp.join(_ghost_root, ".ghost_partial_data"))
 def _ghost_shebang(prog, env, cwd):
     # The interpreter command a script's first line names, if it is a Python: console scripts
     # (flake8, pytest, black) are Python children too. A missing script that the real repository
     # has (an ls name the reconstruction does not make) is a gap, and so is a file of the
     # repository that cannot run: the reconstruction writes files without knowing their mode.
+    if not _ghost_in_ghost:
+        return None
     try:
-        if _gos.path.dirname(prog):
-            c = _gos.path.join(_gos.fsdecode(cwd), prog) if cwd is not None else prog
-            if not _gos.path.isfile(c):
-                rel = _ghost_rel(_gos.path.abspath(c))
+        if _gp.dirname(prog):
+            c = _gp.join(_gosn.fsdecode(cwd), prog) if cwd is not None else prog
+            if not _gp.isfile(c):
+                rel = _ghost_rel(_gp.abspath(c))
                 gap = rel is not None and _ghost_absent(rel)
                 if gap and gap[0] == "pathgap":
                     _ghost_note(*gap)
                 return None
         else:
-            for c in (_gos.path.join(d, prog) for d in _gos.get_exec_path(env)):
-                if _gos.path.isfile(c):
+            for c in (_gp.join(d, prog) for d in _gosn.get_exec_path(_gos.environ if env is None else env)):
+                if _gp.isfile(c):
                     break
             else:
                 return None
-        rel = _ghost_rel(_gos.path.abspath(c))
+        rel = _ghost_rel(_gp.abspath(c))
         if rel is not None and not _ghost_whole(rel.split(_gos.sep)) and not _g_access(c, _gos.X_OK):
             _ghost_note("pathgap", rel)
             return None
         fd = _g_osopen(c, _gos.O_RDONLY)
         try:
-            head = _gos.read(fd, 8192).split(b"\\n", 2)
+            head = _gosn.read(fd, 8192).split(b"\\n", 2)
         finally:
             _g_osclose(fd)
         if not head[0].startswith(b"#!"):
             return None
-        words = _gos.fsdecode(head[0][2:]).split()
+        words = _gosn.fsdecode(head[0][2:]).split()
         if words == ["/bin/sh"] and len(head) == 3 and head[1].startswith(b"'" * 3 + b"exec' "):
             # what pip and uv write when the interpreter's path is too long for #! or has spaces
             import shlex
-            words = shlex.split(_gos.fsdecode(head[1][9:]))
+            words = shlex.split(_gosn.fsdecode(head[1][9:]))
             if words[-2:] == ["$0", "$@"]:
                 words = words[:-2]
-        elif words and _gos.path.basename(words[0]) == "env":
+        elif words and _gp.basename(words[0]) == "env":
             words = words[1:]
             while words and (words[0].startswith("-") or "=" in words[0]):
                 words = words[1:]  # env's own options and assignments
@@ -3495,12 +3614,14 @@ def _ghost_shebang(prog, env, cwd):
 def _ghost_shell(cmd, env, cwd):
     # a command line a shell runs (os.system, shell=True): a file of the repository it starts with
     # is checked as if run directly
+    if not _ghost_in_ghost:
+        return
     try:
         import shlex
-        words = shlex.split(_gos.fsdecode(cmd), comments=True)
+        words = shlex.split(_gosn.fsdecode(cmd), comments=True)
         while words and "=" in words[0] and words[0].split("=", 1)[0].isidentifier():
             words = words[1:]  # assignments before the command
-        if words and _gos.path.dirname(words[0]):
+        if words and _gp.dirname(words[0]):
             _ghost_shebang(words[0], env, cwd)
     except Exception:
         pass
@@ -3521,13 +3642,13 @@ def _ghost_child_hook(ev, args):
             return
         if isinstance(argv, (str, bytes)):
             argv = [argv]
-        argv = [_gos.fsdecode(a) if isinstance(a, (bytes, _gos.PathLike)) else str(a) for a in (argv or ())]
-        prog = _gos.fsdecode(exe) if exe is not None else (argv[0] if argv else "")
-        if len(argv) > 2 and argv[1] == "-c" and _gos.path.basename(prog) in ("sh", "bash", "dash", "zsh", "ksh"):
+        argv = [_gosn.fsdecode(a) if isinstance(a, (bytes, _gos.PathLike)) else str(a) for a in (argv or ())]
+        prog = _gosn.fsdecode(exe) if exe is not None else (argv[0] if argv else "")
+        if len(argv) > 2 and argv[1] == "-c" and _gp.basename(prog) in ("sh", "bash", "dash", "zsh", "ksh"):
             _ghost_shell(argv[2], env, cwd)
         interp = argv if _ghost_is_python(prog) else _ghost_shebang(prog, env, cwd)
         if interp is None:
-            _ghost_note("extproc", _gos.path.basename(prog))
+            _ghost_note("extproc", _gp.basename(prog))
             return
         blind = _ghost_blind_flags(interp)
         if not blind and env is not None:
@@ -3535,12 +3656,12 @@ def _ghost_child_hook(ev, args):
                 v = env.get(k)
                 if v is None:
                     v = env.get(k.encode())
-                return _gos.fsdecode(v) if isinstance(v, bytes) else v
+                return _gosn.fsdecode(v) if isinstance(v, bytes) else v
             pp = (g("PYTHONPATH") or "").split(_gos.pathsep)
             blind = (g("GHOST_ROOT") != _ghost_root or g("GHOST_HIT_LOG") != _ghost_log
-                     or not any(p and _gos.path.abspath(p) == _ghost_site for p in pp))
+                     or not any(p and _gp.abspath(p) == _ghost_site for p in pp))
         if blind:
-            _ghost_note("child", _gos.path.basename(prog) + " " + " ".join(argv[1:4]))
+            _ghost_note("child", _gp.basename(prog) + " " + " ".join(argv[1:4]))
     except Exception:
         pass
 if _ghost_root and _ghost_log:
