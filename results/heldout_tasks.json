@@ -1,0 +1,1037 @@
+[
+{
+"instance_id": "oauthlib__oauthlib-771",
+"repo": "oauthlib/oauthlib",
+"created_at": "2021-08-18 09:02:04+00:00",
+"n_uniq_pass": 22,
+"n_uniq_fail": 24,
+"nf2p": 1,
+"np2p": 35
+},
+{
+"instance_id": "marcelm__cutadapt-750",
+"repo": "marcelm/cutadapt",
+"created_at": "2023-12-19 13:54:33+00:00",
+"n_uniq_pass": 10,
+"n_uniq_fail": 26,
+"nf2p": 1,
+"np2p": 40
+},
+{
+"instance_id": "spiral-project__ihatemoney-1193",
+"repo": "spiral-project/ihatemoney",
+"created_at": "2023-07-15 13:17:27+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 29,
+"nf2p": 1,
+"np2p": 41
+},
+{
+"instance_id": "simonsobs__ocs-332",
+"repo": "simonsobs/ocs",
+"created_at": "2023-05-22 21:00:34+00:00",
+"n_uniq_pass": 18,
+"n_uniq_fail": 16,
+"nf2p": 1,
+"np2p": 42
+},
+{
+"instance_id": "dwavesystems__dwave-cloud-client-431",
+"repo": "dwavesystems/dwave-cloud-client",
+"created_at": "2020-09-23 11:17:55+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 17,
+"nf2p": 2,
+"np2p": 43
+},
+{
+"instance_id": "VirtusLab__git-machete-330",
+"repo": "VirtusLab/git-machete",
+"created_at": "2021-11-03 12:50:09+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 16,
+"nf2p": 1,
+"np2p": 44
+},
+{
+"instance_id": "numpy__numpydoc-283",
+"repo": "numpy/numpydoc",
+"created_at": "2020-07-15 16:30:40+00:00",
+"n_uniq_pass": 27,
+"n_uniq_fail": 31,
+"nf2p": 1,
+"np2p": 45
+},
+{
+"instance_id": "python-metar__python-metar-152",
+"repo": "python-metar/python-metar",
+"created_at": "2021-10-04 11:58:36+00:00",
+"n_uniq_pass": 13,
+"n_uniq_fail": 10,
+"nf2p": 1,
+"np2p": 45
+},
+{
+"instance_id": "geopandas__geopandas-1336",
+"repo": "geopandas/geopandas",
+"created_at": "2020-03-21 11:46:12+00:00",
+"n_uniq_pass": 18,
+"n_uniq_fail": 19,
+"nf2p": 1,
+"np2p": 48
+},
+{
+"instance_id": "oasis-open__cti-python-stix2-342",
+"repo": "oasis-open/cti-python-stix2",
+"created_at": "2020-02-13 22:34:44+00:00",
+"n_uniq_pass": 12,
+"n_uniq_fail": 18,
+"nf2p": 1,
+"np2p": 51
+},
+{
+"instance_id": "elastic__elasticsearch-py-2030",
+"repo": "elastic/elasticsearch-py",
+"created_at": "2022-07-14 11:09:50+00:00",
+"n_uniq_pass": 15,
+"n_uniq_fail": 20,
+"nf2p": 1,
+"np2p": 59
+},
+{
+"instance_id": "pypa__build-339",
+"repo": "pypa/build",
+"created_at": "2021-08-04 09:54:47+00:00",
+"n_uniq_pass": 6,
+"n_uniq_fail": 13,
+"nf2p": 1,
+"np2p": 60
+},
+{
+"instance_id": "googleapis__python-datastore-115",
+"repo": "googleapis/python-datastore",
+"created_at": "2020-11-09 10:39:31+00:00",
+"n_uniq_pass": 22,
+"n_uniq_fail": 24,
+"nf2p": 1,
+"np2p": 74
+},
+{
+"instance_id": "Azure__msrest-for-python-208",
+"repo": "Azure/msrest-for-python",
+"created_at": "2020-06-02 20:55:10+00:00",
+"n_uniq_pass": 58,
+"n_uniq_fail": 29,
+"nf2p": 1,
+"np2p": 76
+},
+{
+"instance_id": "fsspec__filesystem_spec-1452",
+"repo": "fsspec/filesystem_spec",
+"created_at": "2023-12-07 15:55:03+00:00",
+"n_uniq_pass": 10,
+"n_uniq_fail": 19,
+"nf2p": 1,
+"np2p": 78
+},
+{
+"instance_id": "python__cherry-picker-110",
+"repo": "python/cherry-picker",
+"created_at": "2024-01-20 12:25:13+00:00",
+"n_uniq_pass": 13,
+"n_uniq_fail": 12,
+"nf2p": 3,
+"np2p": 78
+},
+{
+"instance_id": "cunla__fakeredis-py-109",
+"repo": "cunla/fakeredis-py",
+"created_at": "2022-12-23 18:17:34+00:00",
+"n_uniq_pass": 13,
+"n_uniq_fail": 20,
+"nf2p": 1,
+"np2p": 81
+},
+{
+"instance_id": "planetlabs__planet-client-python-768",
+"repo": "planetlabs/planet-client-python",
+"created_at": "2022-11-14 23:04:46+00:00",
+"n_uniq_pass": 19,
+"n_uniq_fail": 13,
+"nf2p": 2,
+"np2p": 81
+},
+{
+"instance_id": "marshmallow-code__apispec-811",
+"repo": "marshmallow-code/apispec",
+"created_at": "2022-11-10 16:06:48+00:00",
+"n_uniq_pass": 13,
+"n_uniq_fail": 10,
+"nf2p": 1,
+"np2p": 94
+},
+{
+"instance_id": "mhostetter__galois-219",
+"repo": "mhostetter/galois",
+"created_at": "2022-01-06 20:30:12+00:00",
+"n_uniq_pass": 7,
+"n_uniq_fail": 20,
+"nf2p": 1,
+"np2p": 107
+},
+{
+"instance_id": "keleshev__schema-247",
+"repo": "keleshev/schema",
+"created_at": "2020-11-25 07:01:13+00:00",
+"n_uniq_pass": 8,
+"n_uniq_fail": 24,
+"nf2p": 1,
+"np2p": 108
+},
+{
+"instance_id": "tlsfuzzer__python-ecdsa-281",
+"repo": "tlsfuzzer/python-ecdsa",
+"created_at": "2021-12-27 07:22:35+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 105,
+"nf2p": 1,
+"np2p": 116
+},
+{
+"instance_id": "PyCQA__pyflakes-745",
+"repo": "PyCQA/pyflakes",
+"created_at": "2022-11-24 16:21:09+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 21,
+"nf2p": 1,
+"np2p": 125
+},
+{
+"instance_id": "omry__omegaconf-218",
+"repo": "omry/omegaconf",
+"created_at": "2020-04-21 00:57:59+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 21,
+"nf2p": 4,
+"np2p": 128
+},
+{
+"instance_id": "construct__construct-889",
+"repo": "construct/construct",
+"created_at": "2020-12-20 21:47:42+00:00",
+"n_uniq_pass": 18,
+"n_uniq_fail": 15,
+"nf2p": 1,
+"np2p": 151
+},
+{
+"instance_id": "zulip__zulip-terminal-1350",
+"repo": "zulip/zulip-terminal",
+"created_at": "2023-03-22 17:07:44+00:00",
+"n_uniq_pass": 23,
+"n_uniq_fail": 38,
+"nf2p": 6,
+"np2p": 187
+},
+{
+"instance_id": "cuthbertLab__music21-958",
+"repo": "cuthbertLab/music21",
+"created_at": "2021-04-12 01:07:33+00:00",
+"n_uniq_pass": 31,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 236
+},
+{
+"instance_id": "canonical__operator-860",
+"repo": "canonical/operator",
+"created_at": "2022-11-27 23:22:20+00:00",
+"n_uniq_pass": 19,
+"n_uniq_fail": 22,
+"nf2p": 1,
+"np2p": 284
+},
+{
+"instance_id": "Open-EO__openeo-pg-parser-python-7",
+"repo": "Open-EO/openeo-pg-parser-python",
+"created_at": "2019-12-05 10:35:30+00:00",
+"n_uniq_pass": 6,
+"n_uniq_fail": 24,
+"nf2p": 1,
+"np2p": 0
+},
+{
+"instance_id": "allrod5__parameters-validation-3",
+"repo": "allrod5/parameters-validation",
+"created_at": "2019-06-04 11:41:27+00:00",
+"n_uniq_pass": 23,
+"n_uniq_fail": 6,
+"nf2p": 1,
+"np2p": 0
+},
+{
+"instance_id": "xarg__kuku-4",
+"repo": "xarg/kuku",
+"created_at": "2019-10-03 16:13:45+00:00",
+"n_uniq_pass": 15,
+"n_uniq_fail": 6,
+"nf2p": 1,
+"np2p": 0
+},
+{
+"instance_id": "Erotemic__ubelt-64",
+"repo": "Erotemic/ubelt",
+"created_at": "2019-10-27 22:57:44+00:00",
+"n_uniq_pass": 8,
+"n_uniq_fail": 25,
+"nf2p": 1,
+"np2p": 4
+},
+{
+"instance_id": "glotzerlab__rowan-10",
+"repo": "glotzerlab/rowan",
+"created_at": "2019-03-05 22:11:19+00:00",
+"n_uniq_pass": 20,
+"n_uniq_fail": 10,
+"nf2p": 1,
+"np2p": 5
+},
+{
+"instance_id": "ByteInternet__pip-install-privates-20",
+"repo": "ByteInternet/pip-install-privates",
+"created_at": "2019-04-05 09:51:03+00:00",
+"n_uniq_pass": 23,
+"n_uniq_fail": 16,
+"nf2p": 1,
+"np2p": 6
+},
+{
+"instance_id": "repobee__repobee-207",
+"repo": "repobee/repobee",
+"created_at": "2019-05-29 17:01:56+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 7,
+"nf2p": 1,
+"np2p": 7
+},
+{
+"instance_id": "mozilla__bleach-434",
+"repo": "mozilla/bleach",
+"created_at": "2019-01-09 05:44:16+00:00",
+"n_uniq_pass": 14,
+"n_uniq_fail": 13,
+"nf2p": 1,
+"np2p": 8
+},
+{
+"instance_id": "tianocore__edk2-pytool-extensions-41",
+"repo": "tianocore/edk2-pytool-extensions",
+"created_at": "2019-08-30 18:16:01+00:00",
+"n_uniq_pass": 7,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 10
+},
+{
+"instance_id": "encode__typesystem-16",
+"repo": "encode/typesystem",
+"created_at": "2019-02-28 17:03:18+00:00",
+"n_uniq_pass": 13,
+"n_uniq_fail": 16,
+"nf2p": 1,
+"np2p": 11
+},
+{
+"instance_id": "ilevkivskyi__com2ann-21",
+"repo": "ilevkivskyi/com2ann",
+"created_at": "2019-06-12 01:01:12+00:00",
+"n_uniq_pass": 8,
+"n_uniq_fail": 26,
+"nf2p": 1,
+"np2p": 37
+},
+{
+"instance_id": "joke2k__faker-995",
+"repo": "joke2k/faker",
+"created_at": "2019-09-06 15:00:55+00:00",
+"n_uniq_pass": 16,
+"n_uniq_fail": 19,
+"nf2p": 1,
+"np2p": 56
+},
+{
+"instance_id": "pedrokiefer__aiostomp-17",
+"repo": "pedrokiefer/aiostomp",
+"created_at": "2019-02-11 13:49:21+00:00",
+"n_uniq_pass": 8,
+"n_uniq_fail": 23,
+"nf2p": 1,
+"np2p": 58
+},
+{
+"instance_id": "johnsyweb__python_sparse_list-17",
+"repo": "johnsyweb/python_sparse_list",
+"created_at": "2019-08-19 08:00:40+00:00",
+"n_uniq_pass": 7,
+"n_uniq_fail": 14,
+"nf2p": 1,
+"np2p": 66
+},
+{
+"instance_id": "jd__tenacity-164",
+"repo": "jd/tenacity",
+"created_at": "2019-04-08 09:40:56+00:00",
+"n_uniq_pass": 19,
+"n_uniq_fail": 16,
+"nf2p": 1,
+"np2p": 78
+},
+{
+"instance_id": "pyout__pyout-92",
+"repo": "pyout/pyout",
+"created_at": "2019-10-18 20:46:02+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 21,
+"nf2p": 1,
+"np2p": 84
+},
+{
+"instance_id": "adamjstewart__fiscalyear-9",
+"repo": "adamjstewart/fiscalyear",
+"created_at": "2019-10-23 01:02:35+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 20,
+"nf2p": 15,
+"np2p": 132
+},
+{
+"instance_id": "urllib3__urllib3-1692",
+"repo": "urllib3/urllib3",
+"created_at": "2019-09-24 13:14:45+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 22,
+"nf2p": 1,
+"np2p": 240
+},
+{
+"instance_id": "Viatorus__quom-43",
+"repo": "Viatorus/quom",
+"created_at": "2021-06-15 18:54:32+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 42,
+"nf2p": 1,
+"np2p": 0
+},
+{
+"instance_id": "scikit-hep__hist-247",
+"repo": "scikit-hep/hist",
+"created_at": "2021-06-30 09:35:29+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 30,
+"nf2p": 1,
+"np2p": 1
+},
+{
+"instance_id": "andrasmaroy__pconf-32",
+"repo": "andrasmaroy/pconf",
+"created_at": "2020-12-08 17:40:02+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 9,
+"nf2p": 2,
+"np2p": 2
+},
+{
+"instance_id": "BlueBrain__atlas-densities-25",
+"repo": "BlueBrain/atlas-densities",
+"created_at": "2023-03-06 14:11:32+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 13,
+"nf2p": 1,
+"np2p": 10
+},
+{
+"instance_id": "googleapis__python-spanner-316",
+"repo": "googleapis/python-spanner",
+"created_at": "2021-04-22 13:20:41+00:00",
+"n_uniq_pass": 20,
+"n_uniq_fail": 5,
+"nf2p": 1,
+"np2p": 11
+},
+{
+"instance_id": "kinnala__scikit-fem-634",
+"repo": "kinnala/scikit-fem",
+"created_at": "2021-04-22 07:10:51+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 27,
+"nf2p": 1,
+"np2p": 12
+},
+{
+"instance_id": "Textualize__textual-441",
+"repo": "Textualize/textual",
+"created_at": "2022-04-28 09:27:13+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 36,
+"nf2p": 1,
+"np2p": 15
+},
+{
+"instance_id": "PMEAL__porespy-809",
+"repo": "PMEAL/porespy",
+"created_at": "2023-03-15 19:17:20+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 30,
+"nf2p": 2,
+"np2p": 18
+},
+{
+"instance_id": "PyCQA__flake8-1726",
+"repo": "PyCQA/flake8",
+"created_at": "2022-10-30 19:12:25+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 5,
+"nf2p": 1,
+"np2p": 22
+},
+{
+"instance_id": "karlicoss__promnesia-277",
+"repo": "karlicoss/promnesia",
+"created_at": "2022-03-05 03:44:19+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 30,
+"nf2p": 5,
+"np2p": 33
+},
+{
+"instance_id": "barrust__pyspellchecker-101",
+"repo": "barrust/pyspellchecker",
+"created_at": "2021-03-23 02:36:42+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 37,
+"nf2p": 4,
+"np2p": 40
+},
+{
+"instance_id": "godatadriven__evol-164",
+"repo": "godatadriven/evol",
+"created_at": "2022-04-07 17:01:19+00:00",
+"n_uniq_pass": 6,
+"n_uniq_fail": 5,
+"nf2p": 1,
+"np2p": 57
+},
+{
+"instance_id": "python-cmd2__cmd2-1069",
+"repo": "python-cmd2/cmd2",
+"created_at": "2021-03-02 22:15:02+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 31,
+"nf2p": 1,
+"np2p": 86
+},
+{
+"instance_id": "cekit__cekit-429",
+"repo": "cekit/cekit",
+"created_at": "2019-03-11 15:05:19+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 36,
+"nf2p": 1,
+"np2p": 18
+},
+{
+"instance_id": "oasis-open__cti-stix-validator-109",
+"repo": "oasis-open/cti-stix-validator",
+"created_at": "2019-12-12 14:49:56+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 39,
+"nf2p": 1,
+"np2p": 32
+},
+{
+"instance_id": "pysal__esda-235",
+"repo": "pysal/esda",
+"created_at": "2022-11-23 18:22:00+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 22,
+"nf2p": 2,
+"np2p": 3
+},
+{
+"instance_id": "MycroftAI__mycroft-messagebus-client-30",
+"repo": "MycroftAI/mycroft-messagebus-client",
+"created_at": "2021-08-29 13:02:53+00:00",
+"n_uniq_pass": 7,
+"n_uniq_fail": 4,
+"nf2p": 1,
+"np2p": 6
+},
+{
+"instance_id": "linkml__linkml-1772",
+"repo": "linkml/linkml",
+"created_at": "2023-12-08 20:41:52+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 35,
+"nf2p": 1,
+"np2p": 7
+},
+{
+"instance_id": "somm15__PyViCare-122",
+"repo": "somm15/PyViCare",
+"created_at": "2021-08-01 12:29:17+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 34,
+"nf2p": 1,
+"np2p": 9
+},
+{
+"instance_id": "allo-media__text2num-77",
+"repo": "allo-media/text2num",
+"created_at": "2022-07-05 07:23:53+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 36,
+"nf2p": 1,
+"np2p": 11
+},
+{
+"instance_id": "inducer__pymbolic-58",
+"repo": "inducer/pymbolic",
+"created_at": "2021-07-11 22:22:52+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 16
+},
+{
+"instance_id": "clarketm__wait-for-it-26",
+"repo": "clarketm/wait-for-it",
+"created_at": "2020-07-30 05:29:35+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 26,
+"nf2p": 2,
+"np2p": 22
+},
+{
+"instance_id": "asottile__setup-cfg-fmt-48",
+"repo": "asottile/setup-cfg-fmt",
+"created_at": "2020-10-04 14:53:39+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 41,
+"nf2p": 1,
+"np2p": 43
+},
+{
+"instance_id": "sscpac__statick-436",
+"repo": "sscpac/statick",
+"created_at": "2022-07-14 01:12:47+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 27,
+"nf2p": 1,
+"np2p": 46
+},
+{
+"instance_id": "PyCQA__isort-1995",
+"repo": "PyCQA/isort",
+"created_at": "2022-11-11 22:37:10+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 4,
+"nf2p": 2,
+"np2p": 46
+},
+{
+"instance_id": "andialbrecht__sqlparse-633",
+"repo": "andialbrecht/sqlparse",
+"created_at": "2021-07-19 12:02:34+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 48
+},
+{
+"instance_id": "algorand__pyteal-29",
+"repo": "algorand/pyteal",
+"created_at": "2020-10-27 15:28:03+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 32,
+"nf2p": 1,
+"np2p": 48
+},
+{
+"instance_id": "googlefonts__picosvg-240",
+"repo": "googlefonts/picosvg",
+"created_at": "2021-08-06 17:24:57+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 22,
+"nf2p": 1,
+"np2p": 94
+},
+{
+"instance_id": "pydata__pydata-google-auth-31",
+"repo": "pydata/pydata-google-auth",
+"created_at": "2019-12-12 21:22:33+00:00",
+"n_uniq_pass": 9,
+"n_uniq_fail": 4,
+"nf2p": 4,
+"np2p": 0
+},
+{
+"instance_id": "cool-RR__PySnooper-147",
+"repo": "cool-RR/PySnooper",
+"created_at": "2019-07-30 07:58:33+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 30,
+"nf2p": 1,
+"np2p": 30
+},
+{
+"instance_id": "gammapy__gammapy-5149",
+"repo": "gammapy/gammapy",
+"created_at": "2024-03-05 11:30:20+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 1
+},
+{
+"instance_id": "ikalchev__HAP-python-243",
+"repo": "ikalchev/HAP-python",
+"created_at": "2020-04-18 13:14:15+00:00",
+"n_uniq_pass": 12,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 2
+},
+{
+"instance_id": "alephdata__followthemoney-871",
+"repo": "alephdata/followthemoney",
+"created_at": "2022-11-02 09:13:37+00:00",
+"n_uniq_pass": 6,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 2
+},
+{
+"instance_id": "nackjicholson__aiosql-25",
+"repo": "nackjicholson/aiosql",
+"created_at": "2020-08-07 05:37:00+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 6,
+"nf2p": 1,
+"np2p": 4
+},
+{
+"instance_id": "scrapy__scrapy-5384",
+"repo": "scrapy/scrapy",
+"created_at": "2022-01-31 16:35:39+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 36,
+"nf2p": 1,
+"np2p": 5
+},
+{
+"instance_id": "PSLmodels__microdf-219",
+"repo": "PSLmodels/microdf",
+"created_at": "2021-03-29 11:35:13+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 33,
+"nf2p": 1,
+"np2p": 19
+},
+{
+"instance_id": "googleapis__python-firestore-821",
+"repo": "googleapis/python-firestore",
+"created_at": "2023-12-12 00:54:16+00:00",
+"n_uniq_pass": 10,
+"n_uniq_fail": 3,
+"nf2p": 2,
+"np2p": 21
+},
+{
+"instance_id": "RDFLib__rdflib-2474",
+"repo": "RDFLib/rdflib",
+"created_at": "2023-07-07 18:38:06+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 36,
+"nf2p": 1,
+"np2p": 40
+},
+{
+"instance_id": "UC-Davis-molecular-computing__scadnano-python-package-288",
+"repo": "UC-Davis-molecular-computing/scadnano-python-package",
+"created_at": "2023-12-20 01:24:41+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 37,
+"nf2p": 3,
+"np2p": 350
+},
+{
+"instance_id": "isi-vista__adam-463",
+"repo": "isi-vista/adam",
+"created_at": "2019-12-10 23:42:09+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 29,
+"nf2p": 1,
+"np2p": 0
+},
+{
+"instance_id": "mahmoud__boltons-205",
+"repo": "mahmoud/boltons",
+"created_at": "2019-02-13 13:21:18+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 10,
+"nf2p": 2,
+"np2p": 0
+},
+{
+"instance_id": "en0__dnry-config-4",
+"repo": "en0/dnry-config",
+"created_at": "2019-11-23 17:43:55+00:00",
+"n_uniq_pass": 10,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 1
+},
+{
+"instance_id": "tonioo__sievelib-86",
+"repo": "tonioo/sievelib",
+"created_at": "2019-03-21 08:53:34+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 43,
+"nf2p": 1,
+"np2p": 17
+},
+{
+"instance_id": "pddg__uroboros-29",
+"repo": "pddg/uroboros",
+"created_at": "2019-09-09 15:50:59+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 4,
+"nf2p": 1,
+"np2p": 48
+},
+{
+"instance_id": "tensorly__tensorly-221",
+"repo": "tensorly/tensorly",
+"created_at": "2021-01-01 19:21:08+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 7,
+"nf2p": 10,
+"np2p": 0
+},
+{
+"instance_id": "PyPSA__PyPSA-784",
+"repo": "PyPSA/PyPSA",
+"created_at": "2023-11-12 19:20:07+00:00",
+"n_uniq_pass": 32,
+"n_uniq_fail": 2,
+"nf2p": 1,
+"np2p": 1
+},
+{
+"instance_id": "dhatim__python-license-check-75",
+"repo": "dhatim/python-license-check",
+"created_at": "2021-07-12 08:57:27+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 35,
+"nf2p": 1,
+"np2p": 3
+},
+{
+"instance_id": "recurly__recurly-client-python-372",
+"repo": "recurly/recurly-client-python",
+"created_at": "2020-03-18 19:43:19+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 24,
+"nf2p": 1,
+"np2p": 4
+},
+{
+"instance_id": "d-Rickyy-b__pyBrematic-30",
+"repo": "d-Rickyy-b/pyBrematic",
+"created_at": "2024-01-28 20:39:33+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 6
+},
+{
+"instance_id": "gibsramen__evident-23",
+"repo": "gibsramen/evident",
+"created_at": "2022-03-16 22:19:28+00:00",
+"n_uniq_pass": 5,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 7
+},
+{
+"instance_id": "asottile__babi-328",
+"repo": "asottile/babi",
+"created_at": "2023-10-30 23:55:26+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 12,
+"nf2p": 1,
+"np2p": 8
+},
+{
+"instance_id": "serge-sans-paille__gast-50",
+"repo": "serge-sans-paille/gast",
+"created_at": "2020-09-05 20:10:22+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 32,
+"nf2p": 2,
+"np2p": 17
+},
+{
+"instance_id": "maxfischer2781__asyncstdlib-49",
+"repo": "maxfischer2781/asyncstdlib",
+"created_at": "2021-06-27 12:54:36+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 27,
+"nf2p": 1,
+"np2p": 18
+},
+{
+"instance_id": "hynek__structlog-463",
+"repo": "hynek/structlog",
+"created_at": "2022-11-03 12:19:34+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 26,
+"nf2p": 3,
+"np2p": 21
+},
+{
+"instance_id": "GreenBuildingRegistry__usaddress-scourgify-12",
+"repo": "GreenBuildingRegistry/usaddress-scourgify",
+"created_at": "2020-05-14 16:25:16+00:00",
+"n_uniq_pass": 6,
+"n_uniq_fail": 2,
+"nf2p": 1,
+"np2p": 22
+},
+{
+"instance_id": "googleapis__python-bigquery-66",
+"repo": "googleapis/python-bigquery",
+"created_at": "2020-03-24 14:59:08+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 10,
+"nf2p": 2,
+"np2p": 27
+},
+{
+"instance_id": "m3dev__gokart-147",
+"repo": "m3dev/gokart",
+"created_at": "2020-11-29 01:30:47+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 5,
+"nf2p": 1,
+"np2p": 27
+},
+{
+"instance_id": "benmoran56__esper-81",
+"repo": "benmoran56/esper",
+"created_at": "2023-04-20 11:26:18+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 43,
+"nf2p": 3,
+"np2p": 31
+},
+{
+"instance_id": "robotpy__robotpy-cppheaderparser-44",
+"repo": "robotpy/robotpy-cppheaderparser",
+"created_at": "2020-03-04 15:44:11+00:00",
+"n_uniq_pass": 11,
+"n_uniq_fail": 2,
+"nf2p": 1,
+"np2p": 55
+},
+{
+"instance_id": "horejsek__python-fastjsonschema-88",
+"repo": "horejsek/python-fastjsonschema",
+"created_at": "2020-02-27 04:57:45+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 24,
+"nf2p": 7,
+"np2p": 56
+},
+{
+"instance_id": "beetbox__confuse-78",
+"repo": "beetbox/confuse",
+"created_at": "2020-04-21 17:09:37+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 13,
+"nf2p": 1,
+"np2p": 72
+},
+{
+"instance_id": "numpy__numpy-financial-54",
+"repo": "numpy/numpy-financial",
+"created_at": "2022-04-16 07:05:32+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 94
+},
+{
+"instance_id": "lundberg__respx-206",
+"repo": "lundberg/respx",
+"created_at": "2022-05-24 10:48:35+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 38,
+"nf2p": 1,
+"np2p": 102
+},
+{
+"instance_id": "sphinx-gallery__sphinx-gallery-480",
+"repo": "sphinx-gallery/sphinx-gallery",
+"created_at": "2019-04-27 19:04:02+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 40,
+"nf2p": 1,
+"np2p": 14
+},
+{
+"instance_id": "betamaxpy__betamax-170",
+"repo": "betamaxpy/betamax",
+"created_at": "2019-07-15 13:19:40+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 40,
+"nf2p": 1,
+"np2p": 26
+},
+{
+"instance_id": "eEcoLiDAR__laserchicken-135",
+"repo": "eEcoLiDAR/laserchicken",
+"created_at": "2019-01-30 13:53:19+00:00",
+"n_uniq_pass": 3,
+"n_uniq_fail": 3,
+"nf2p": 1,
+"np2p": 1
+},
+{
+"instance_id": "scrapinghub__spidermon-234",
+"repo": "scrapinghub/spidermon",
+"created_at": "2019-11-28 21:40:51+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 2,
+"nf2p": 1,
+"np2p": 3
+},
+{
+"instance_id": "dropbox__stone-131",
+"repo": "dropbox/stone",
+"created_at": "2019-03-08 19:18:54+00:00",
+"n_uniq_pass": 4,
+"n_uniq_fail": 2,
+"nf2p": 3,
+"np2p": 9
+},
+{
+"instance_id": "Knio__pynmea2-124",
+"repo": "Knio/pynmea2",
+"created_at": "2021-03-31 05:56:45+00:00",
+"n_uniq_pass": 2,
+"n_uniq_fail": 2,
+"nf2p": 1,
+"np2p": 3
+}
+]

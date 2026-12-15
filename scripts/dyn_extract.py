@@ -4,7 +4,9 @@ For each chosen task: task metadata (gold patch, test patch, FAIL_TO_PASS, PASS_
 for every trajectory, its submitted patch, the real outcome (``target``) and the witnessed world
 parsed from the trajectory (lines, lengths, files known to exist).
 
-Usage: python scripts/dyn_extract.py ELIGIBLE_JSON OUT_DIR [N_TASKS]
+Usage: python scripts/dyn_extract.py ELIGIBLE_JSON OUT_DIR [N_TASKS] [--ids TASKS_JSON]
+(--ids: extract exactly the tasks listed in TASKS_JSON, e.g. results/audit_tasks.json or
+results/heldout_tasks.json, instead of choosing.)
 """
 
 from __future__ import annotations
@@ -75,11 +77,17 @@ def do_shard(args):
 
 
 def main() -> None:
-    eligible = json.load(open(sys.argv[1]))
-    out_dir = sys.argv[2]
-    n = int(sys.argv[3]) if len(sys.argv) > 3 else 120
+    args = sys.argv[1:]
+    listed = None
+    if "--ids" in args:
+        k = args.index("--ids")
+        listed = [d if isinstance(d, str) else d["instance_id"] for d in json.load(open(args[k + 1]))]
+        del args[k:k + 2]
+    eligible = json.load(open(args[0]))
+    out_dir = args[1]
+    n = int(args[2]) if len(args) > 2 else 120
     os.makedirs(out_dir, exist_ok=True)
-    ids = choose(eligible, n)
+    ids = listed if listed is not None else choose(eligible, n)
     shards = sorted(glob.glob(os.path.join(DATA, "train-*.parquet")))
     parts = []
     with Pool(4) as pool:
