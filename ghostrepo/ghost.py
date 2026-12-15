@@ -2991,13 +2991,39 @@ def edit_known(known: dict[int, str], total: int,
     return {k + 1: t for k, t in enumerate(cells) if t is not None}, len(cells)
 
 
+class PatchFailed(Exception):
+    """A patch that cannot be applied to a reconstruction as it stands. ``path`` is the patch's
+    path that failed. What was applied before it stays, so the tree is not the patched program
+    and no verdict may come from a run of it (``runner.SIGNAL_CORE``'s "patchfail")."""
+
+    def __init__(self, path: str, why: str):
+        super().__init__(f"{path}: {why}")
+        self.path = path
+
+
 def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> list[str]:
     """Apply a unified diff to a directory as positional edits. Returns the paths it wrote.
 
     For a ghost file whose witnessed lines are recorded in KNOWN_SIDECAR the patch is applied to
     that knowledge and the file is rebuilt, so the gap filler sees the patched structure: a patch
     that turns a statement into an ``if`` header gets an indented body under it, instead of the
-    filler lines that were guessed for the unpatched file."""
+    filler lines that were guessed for the unpatched file.
+
+    A directory the patch writes in must be one in the real repository for the patch to apply
+    there: a path the reconstruction holds as a name known only to exist (NAME_ONLY_MANIFEST,
+    written empty) or does not make (UNMADE_MANIFEST) becomes a directory, what else it holds
+    still unknown. Any part of the patch that cannot be made (a file the reconstruction knows
+    where the patch needs a directory, a directory where it edits a file) raises PatchFailed."""
+    at: list[str] = []  # the patch's paths, as each is applied
+    try:
+        return _apply_patch_edits(root, patch, skip, at)
+    except PatchFailed:
+        raise
+    except Exception as ex:
+        raise PatchFailed(at[-1] if at else "", f"{type(ex).__name__}: {ex}") from ex
+
+
+def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) -> list[str]:
     wrote = []
     side_path = os.path.join(root, KNOWN_SIDECAR)
     side: dict = {}
@@ -3009,20 +3035,35 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             side = {}
     partial_path = os.path.join(root, PARTIAL_MANIFEST)
     partial: Optional[set] = None
-    pdata_path = os.path.join(root, PARTIAL_DATA_MANIFEST)
-    try:
-        with open(pdata_path) as fh:
-            pdata = {ln.rstrip("\n") for ln in fh if ln.strip()}
-    except OSError:
-        pdata = set()
-    pdata0 = set(pdata)
-    unmade_path = os.path.join(root, UNMADE_MANIFEST)
-    try:
-        with open(unmade_path) as fh:
-            unmade = {ln.rstrip("\n") for ln in fh if ln.strip()}
-    except OSError:
-        unmade = set()
-    unmade0 = set(unmade)
+    manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST)
+    sets = []
+    for name in manifests:
+        try:
+            with open(os.path.join(root, name)) as fh:
+                sets.append({ln.rstrip("\n") for ln in fh if ln.strip()})
+        except OSError:
+            sets.append(set())
+    before = [set(s) for s in sets]
+    pdata, unmade, name_only, complete = sets
+
+    def make_dirs(rel: str) -> None:
+        """Make the directories ``rel`` is in. Each is one in the real repository if the patch
+        applies there: one the reconstruction holds as a name known only to exist, or does not
+        make, becomes a directory whose other entries are unknown."""
+        parts = rel.split("/")
+        for i in range(1, len(parts)):
+            d = "/".join(parts[:i])
+            full = os.path.join(root, d)
+            if os.path.lexists(full) and not os.path.isdir(full):
+                if d not in name_only:
+                    raise PatchFailed(rel, d + " is a file")
+                os.remove(full)
+            elif d not in unmade:
+                continue
+            for s in (pdata, unmade, name_only, complete):
+                s.discard(d)
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+
     facts_path = os.path.join(root, FACTS_MANIFEST)
     facts_all: dict = {}
     if os.path.exists(facts_path):
@@ -3035,6 +3076,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     for old_path, info in split_patch_ops(patch).items():
         if info["path"] in skip or old_path in skip:
             continue
+        at.append(info["path"])
         if info["deleted"] or info["path"] != old_path:
             unmade.discard(old_path)  # the patched repository lacks it too
         if info.get("binary"):
@@ -3050,6 +3092,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             if os.path.exists(dst):
                 os.remove(dst)
             pdata.discard(old_path)
+            name_only.discard(old_path)
             continue
         src = os.path.join(root, old_path)
         if entry is not None and "kept" not in entry:
@@ -3074,7 +3117,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             if built is not None:
                 if old_path != info["path"] and os.path.exists(src):
                     os.remove(src)
-                os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
+                make_dirs(info["path"])
                 with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
                     fh.write(built)
                 has = set(build_python_file.last_kept_lines or ()) if kind == "filled" else None
@@ -3105,6 +3148,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
         if (info["path"] in skip or old_path in skip or info["path"] in wrote or info["deleted"]
                 or info.get("binary")):
             continue
+        at.append(info["path"])
         dst = os.path.join(root, info["path"])
         src = os.path.join(root, old_path)
         fragment = False
@@ -3124,9 +3168,11 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             new = apply_edits(text, info["hunks"]) if info["hunks"] else text
         if old_path != info["path"] and os.path.exists(src):
             os.remove(src)
-        os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
+        make_dirs(info["path"])
         with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
             fh.write(new)
+        unmade.discard(info["path"])
+        name_only.difference_update((old_path, info["path"]))  # gone, or a file whatever it holds
         if fragment or old_path in pdata:
             pdata.discard(old_path)
             pdata.add(info["path"])
@@ -3137,12 +3183,10 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     if partial is not None:
         with open(partial_path, "w") as fh:
             fh.write("".join(p + "\n" for p in sorted(partial)))
-    if pdata != pdata0:
-        with open(pdata_path, "w") as fh:
-            fh.write("".join(p + "\n" for p in sorted(pdata)))
-    if unmade != unmade0:
-        with open(unmade_path, "w") as fh:
-            fh.write("".join(p + "\n" for p in sorted(unmade)))
+    for name, s, s0 in zip(manifests, sets, before):
+        if s != s0:
+            with open(os.path.join(root, name), "w") as fh:
+                fh.write("".join(p + "\n" for p in sorted(s)))
     if json.dumps(facts_all, sort_keys=True) != facts0:
         with open(facts_path, "w") as fh:
             json.dump(facts_all, fh)

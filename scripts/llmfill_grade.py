@@ -23,7 +23,7 @@ import sys
 import tokenize
 
 from dyn_run import classify, git_apply, is_text_file, is_verifier, patch_paths, read_lines, restore_from
-from ghostrepo.ghost import STUB_SRC, apply_patch_edits, build_python_file
+from ghostrepo.ghost import STUB_SRC, PatchFailed, apply_patch_edits, build_python_file
 from ghostrepo.runner import TaskEnv, copytree
 
 from common import REPOS
@@ -380,17 +380,18 @@ def main() -> None:
         for label, patch in labels:
             shutil.rmtree(run_dir, ignore_errors=True)
             copytree(filled, run_dir)
-            ok = True
+            failed = None
             if patch:
                 try:
                     apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
-                except Exception:
-                    ok = False
+                except PatchFailed as ex:
+                    failed = str(ex)
             restore_from(run_dir, tp_tree, tp_paths)
-            r = env.run_tests(run_dir, test_files, known, timeout=timeout)
+            r = env.run_tests(run_dir, test_files, known, timeout=timeout, patchfail=failed)
             reg["runs"][label] = {"status": {x: r["status"].get(x, "MISSING") for x in REQ},
                                   "verdict": all(r["status"].get(x) == "PASSED" for x in REQ),
-                                  "applied": ok, "secs": r["secs"], "rc": r["rc"], "tags": classify(r["tail"]),
+                                  "applied": failed is None, "secs": r["secs"], "rc": r["rc"],
+                                  "tags": classify(r["tail"]),
                                   "hits": r["hits"], "hit_examples": r["hit_examples"][:3]}
             if r["hits"].get("leak"):
                 raise SystemExit(f"{iid}/{label}: the run touched the real checkout: {r['hit_examples']}")

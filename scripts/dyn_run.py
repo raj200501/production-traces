@@ -34,8 +34,8 @@ from multiprocessing import Pool
 from common import REPOS
 
 from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines
-from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritten_lines, split_patch_ops,
-                             through_file, write_unknown_inits)
+from ghostrepo.ghost import (GhostRepo, PatchFailed, apply_patch_edits, line_origins, rewritten_lines,
+                             split_patch_ops, through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, sh, unresolved
 from ghostrepo.scope import scope_facts
@@ -312,25 +312,29 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
 
     run_dir = os.path.join(work, "run")
 
-    def prepare(src_tree: str, patch: str, mode: str) -> bool:
+    def prepare(src_tree: str, patch: str, mode: str) -> str | None:
+        """Copy ``src_tree`` to the run directory and apply ``patch`` there. Returns why the
+        patch could not be applied, if it could not."""
         shutil.rmtree(run_dir, ignore_errors=True)
         copytree(src_tree, run_dir)
-        ok = True
+        failed = None
         if patch:
             if mode == "git":
-                ok = git_apply(run_dir, patch)
+                failed = None if git_apply(run_dir, patch) else "git apply and patch failed"
             else:
                 try:
                     apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
-                except Exception:
-                    ok = False
+                except PatchFailed as ex:
+                    failed = str(ex)
         restore_from(run_dir, tp_tree, tp_paths)
-        return ok
+        return failed
 
     def run(src_tree: str, patch: str, mode: str, timeout: float, **kw) -> dict:
-        applied = prepare(src_tree, patch, mode)
-        r = env.run_tests(run_dir, test_files, known, timeout=timeout, **kw)
-        r["applied"] = applied
+        failed = prepare(src_tree, patch, mode)
+        # in a reconstruction, what was applied of a patch is not the patched program: no verdict
+        r = env.run_tests(run_dir, test_files, known, timeout=timeout,
+                          patchfail=failed if mode == "edits" else None, **kw)
+        r["applied"] = failed is None
         return r
 
     # -- real-environment validation ---------------------------------------------------------
@@ -339,7 +343,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
             rb = run(tree, "", "git", 600)
             rg = run(tree, meta["patch"], "git", 600)
             gold_pass = all(rg["status"].get(t) == "PASSED" for t in F2P)
-            if gold_pass:
+            if gold_pass or not rg["applied"]:
                 break
             need = env.missing_from_output(rb["tail"] + rg["tail"], local_tops)
             if not need or not env.add_packages(need):
@@ -370,14 +374,14 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 artifacts.append(rp)
     res["artifacts"] = artifacts[:50]
     res["real_base"] = {"status": rb["status"], "secs": rb["secs"], "rc": rb["rc"]}
-    res["real_gold"] = {"status": rg["status"], "secs": rg["secs"], "rc": rg["rc"]}
+    res["real_gold"] = {"status": rg["status"], "secs": rg["secs"], "rc": rg["rc"], "applied": rg["applied"]}
     f2p_ok = [t for t in F2P if rg["status"].get(t) == "PASSED"]
     p2p_ok = [t for t in P2P if rg["status"].get(t) == "PASSED"]
     discrim = [t for t in f2p_ok if rb["status"].get(t) != "PASSED"]
     REQ = f2p_ok + p2p_ok
     res.update(REQ_F2P=f2p_ok, REQ_P2P=p2p_ok, n_F2P=len(F2P), n_P2P=len(P2P), discriminative=discrim)
     res["stage"] = "validated"
-    res["valid"] = bool(discrim)
+    res["valid"] = bool(discrim) and rg["applied"]  # what was applied of a gold patch proves nothing
     if not res["valid"]:
         res["gold_tail"] = rg["tail"][-2500:]
         res["install_log"] = "\n".join(env.log)[-2000:]
@@ -412,17 +416,25 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                           "hash": trajs[i]["patch_hash"], "n_actions": trajs[i]["n_actions"]}
                       for k, i in sources.items()}
     res["candidates"] = []
+    # a patch the real checkout cannot take (one that adds files the install already wrote, say) has
+    # no ground truth: what was applied of it is not the candidate, so it is not graded anywhere
+    res["not_applied"] = []
     real_runs = {}
     for h in cands:
         u = uniq[h]
         r = run(tree, u["patch"], "git", timeout)
+        if not r["applied"]:
+            res["not_applied"].append({"hash": h, "nebius": u["nebius"], "n_trajs": len(u["trajs"]),
+                                       "patch_files": sorted(patch_paths(u["patch"]))[:20]})
+            continue
         real_runs[h] = r
         res["candidates"].append({
             "hash": h, "nebius": u["nebius"], "n_trajs": len(u["trajs"]), "models": sorted(set(u["models"])),
-            "real": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"], "hits": r["hits"],
+            "real": verdict(r["status"]), "secs": r["secs"], "hits": r["hits"],
             "failed": [t for t in REQ if r["status"].get(t) != "PASSED"][:50],
             "patch_files": sorted(patch_paths(u["patch"]))[:20],
         })
+    cands = sorted(real_runs)
     agree = [c["real"] == c["nebius"] for c in res["candidates"]]
     res["nebius_agreement"] = sum(agree) / max(1, len(agree))
     res["stage"] = "real_graded"

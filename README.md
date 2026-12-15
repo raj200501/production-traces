@@ -238,7 +238,11 @@ The hit log has tiers. The main tier holds events that point to code or data the
 lacks: a gap or stub was run, a partial module lacked a name, a name defined nowhere was looked up,
 data known only in part was read, a directory not known to be complete was listed, a `try` whose
 handlers are hidden was left, a directory with an unknown `__init__.py` was put on `sys.path`, or a
-child Python ran without the hooks. The whole-repository control logs none of these apart from
+child Python ran without the hooks. It also holds a candidate patch that the reconstruction cannot
+take (`patchfail`: say, a file it knows where the patch needs a directory), since what was applied of
+the patch is not the patched program. A directory the patch writes in that the reconstruction holds
+as a name known only to exist (written empty), or does not make, becomes a directory whose other
+entries are unknown. The whole-repository control logs none of these apart from
 directory listings, which the analysis does not count there because every directory of the control
 is complete. The *any* tier adds failed imports of an unknown submodule of a package the
 reconstruction has, reads of missing files and other programs a test starts. Real repositories
@@ -618,7 +622,11 @@ Paths to the data and repositories are set with `GHOST_DATA` (the trajectory par
 `GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built
 with CPython 3.9 (for example `uv python install 3.9`); set `GHOST_PY` to that interpreter. The
 published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py` gives the
-whole-file baselines and the control the footprint's tree facts, so those rows will differ.
+whole-file baselines and the control the footprint's tree facts, so those rows will differ. It also
+leaves out a candidate the real checkout cannot take (6 of the 1,224 drawn, in 2 tasks: patches that
+add `.egg-info` files the install had already written), whose real verdict came from the part of it
+that applied; and a reconstruction that cannot take a patch logs `patchfail` (13 runs of the audit
+graded a patch applied in part without a record of it).
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment

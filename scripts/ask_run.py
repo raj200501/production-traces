@@ -3,12 +3,13 @@ exactly the code it names, until every candidate has a verdict (see ghostrepo/as
 
 For each task the reward-fidelity audit finished (AUDIT_OUT/<iid>.json gives the required tests,
 the candidates and the dependency cutoff), this rebuilds the task's environment, grades base, gold
-and every candidate in the real checkout (the ground truth), and then, from each starting world,
-runs rounds: build the reconstruction; grade every candidate that has no verdict yet; a run that
-logged no main signal gives its verdict, which is final; the signals of the runs that abstained
-become requests, the oracle answers them from the real checkout, and the next round starts with
-the answers added. It stops when every candidate has a verdict, when a round discloses nothing new,
-or after MAX_ROUNDS.
+and every candidate in the real checkout (the ground truth; a patch the checkout cannot take has
+none and is left out), and then, from each starting world, runs rounds: build the reconstruction;
+grade every candidate that has no verdict yet; a run that logged no main signal gives its verdict,
+which is final; the signals of the runs that abstained become requests, the oracle answers them
+from the real checkout, and the next round starts with the answers added. A patch the
+reconstruction cannot take stays unresolved without asking. It stops when every candidate has a
+verdict, when a round discloses nothing new, or after MAX_ROUNDS.
 
 Starting worlds: ``empty`` (only the verifier, which every regime has whole), ``trace_f0`` (the
 lines one failed trace witnessed) and ``stitch_all`` (all traces of the task). The difference
@@ -39,7 +40,7 @@ from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, pat
                      pick_sources, read_lines, restore_from, union_worlds, world_part)
 
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
-from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
+from ghostrepo.ghost import GhostRepo, PatchFailed, apply_patch_edits, write_unknown_inits  # noqa: E402
 from ghostrepo.runner import TaskEnv, copytree, python_text, unresolved  # noqa: E402
 
 WORK = os.environ.get("GHOST_ASK_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-ask"))
@@ -127,18 +128,19 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     def run(src_tree: str, patch: str, mode: str, timeout: float) -> dict:
         shutil.rmtree(run_dir, ignore_errors=True)
         copytree(src_tree, run_dir)
-        applied = True
+        failed = None
         if patch:
             if mode == "git":
-                applied = git_apply(run_dir, patch)
+                failed = None if git_apply(run_dir, patch) else "git apply and patch failed"
             else:
                 try:
                     apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
-                except Exception:
-                    applied = False
+                except PatchFailed as ex:
+                    failed = str(ex)
         restore_from(run_dir, tp_tree, tp_paths)
-        r = env.run_tests(run_dir, test_files, known, timeout=timeout)
-        r["applied"] = applied
+        r = env.run_tests(run_dir, test_files, known, timeout=timeout,
+                          patchfail=failed if mode == "edits" else None)
+        r["applied"] = failed is None
         return r
 
     REQ = audit["REQ_F2P"] + audit["REQ_P2P"]
@@ -155,8 +157,14 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
 
     # -- ground truth, graded again in this environment ----------------------------------------
     real: dict[str, bool] = {}
-    for lab, patch in patches.items():
-        real[lab] = verdict(run(tree, patch, "git", timeout)["status"])
+    res["not_applied"] = []  # the real checkout could not take the patch: no ground truth
+    for lab, patch in list(patches.items()):
+        r = run(tree, patch, "git", timeout)
+        if not r["applied"]:
+            res["not_applied"].append(lab)
+            del patches[lab]
+            continue
+        real[lab] = verdict(r["status"])
     audit_real = {"base": verdict(audit["real_base"]["status"]), "gold": verdict(audit["real_gold"]["status"]),
                   **{c["hash"]: c["real"] for c in audit["candidates"]}}
     res["real"] = real
@@ -219,6 +227,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                  "facts": {}, "absent": set(), "gone": set()}
         pending = list(patches)
         labels: dict[str, dict] = {}
+        patchfail: dict[str, str] = {}  # label: why the reconstruction could not take its patch
         rounds = []
         for rnd in range(1, MAX_ROUNDS + 1):
             t1 = time.time()
@@ -230,6 +239,11 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             kinds: dict[str, int] = {}
             for lab in list(pending):
                 r = run(dst, patches[lab], "edits", timeout)
+                if not r["applied"]:
+                    # it contradicts what the reconstruction knows, which no disclosure takes back
+                    patchfail[lab] = next(h for h in r["hit_lines"] if h.startswith("patchfail "))
+                    pending.remove(lab)
+                    continue
                 hits = dict(r["hits"])
                 un = unresolved(run_dir, r["missing_names"], local_tops, before) if r["missing_names"] else []
                 # a name or module the oracle says the repository does not have is no gap
@@ -272,7 +286,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             "rounds": len(rounds),
             "round_log": rounds,
             "labels": labels,
-            "unresolved": pending,
+            "unresolved": pending + sorted(patchfail),
+            "patchfail": patchfail,
             "coverage": len(given) / max(1, len(patches)),
             "facts_files": len(world["facts"]),
             # static facts disclosed with the code: names and line numbers, no code, but disclosure

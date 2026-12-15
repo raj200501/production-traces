@@ -17,7 +17,8 @@ loud reconstruction: every unknown line raises when executed, unknown modules ra
 and lookups of names a partial module may lack are logged. ``grade`` applies a patch to what the
 reconstruction knows, runs the tests, and answers pass, fail, or abstain (the run reached
 something the reconstruction does not know); an abstention lists what it needs (``needs``, and the
-same as ``requests`` for ``disclose``). ``disclose`` is the repository owner's side: from the real
+same as ``requests`` for ``disclose``; nothing for a patch the reconstruction cannot take, since no
+disclosure makes it apply). ``disclose`` is the repository owner's side: from the real
 checkout it answers those requests with exactly the code they name (``ghostrepo.ask``), and writes
 the world grown by that much; ``build`` and ``grade`` again.
 """
@@ -34,7 +35,7 @@ import tempfile
 from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
-from .ghost import SITECUSTOMIZE, GhostRepo, apply_patch_edits, write_unknown_inits
+from .ghost import SITECUSTOMIZE, GhostRepo, PatchFailed, apply_patch_edits, write_unknown_inits
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, missing_names, module_tops, python_text,
                      unresolved)
 
@@ -282,7 +283,16 @@ def cmd_grade(a: argparse.Namespace) -> int:
     if a.patch:
         with open(a.patch) as fh:
             patch = fh.read()
-        apply_patch_edits(tree, patch)
+        try:
+            apply_patch_edits(tree, patch)
+        except PatchFailed as ex:
+            # what was applied of it is not the patched program, and no disclosure makes the rest
+            # apply: abstain, asking for nothing (a crash would exit 1, which reads as "fail")
+            shutil.rmtree(tmp, ignore_errors=True)
+            print(json.dumps({"verdict": "abstain", "passed": 0, "failed": [], "errors": [], "needs": [],
+                              "hits": {"patchfail": 1}, "hit_examples": [f"patchfail {ex}"[:200]],
+                              "requests": []}, indent=1))
+            return 3
     hit_log = os.path.join(tmp, "hits.log")
     rc, out = run_pytest(tree, a.python, a.pytest_args, a.timeout, {"GHOST_HIT_LOG": hit_log})
     from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run
