@@ -36,6 +36,7 @@ GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
 KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
+NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name: maybe directories
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 PRELUDE_NAME = "__ghost_gap__"
@@ -907,6 +908,7 @@ class GhostFile:
     total: Optional[int] = None
     kept: int = 0  # witnessed lines that survived repair
     module_gap: bool = False  # top-level statements are missing: module names may be undefined
+    name_only: bool = False  # known only to exist: a data file, or a directory with a dot in its name
     kept_lines: Optional[list] = None  # witnessed line numbers that survived repair (filled files)
 
 
@@ -1409,6 +1411,12 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
                             for _ln in _gfh if _ln.strip()}
     except Exception:
         _ghost_cdirs = set()
+    try:
+        with open(_gos.path.join(_ghost_root, ".ghost_name_only")) as _gfh:
+            _ghost_named = {_gos.path.realpath(_gos.path.join(_ghost_root, _ln.rstrip("\\n")))
+                            for _ln in _gfh if _ln.strip()}
+    except Exception:
+        _ghost_named = set()
     _ghost_rootr = _gos.path.realpath(_ghost_root)
     def _ghost_list_hook(ev, args):
         if ev != "os.listdir" and ev != "os.scandir":
@@ -1418,6 +1426,12 @@ if _ghost_cd_manifest and _gos.path.exists(_ghost_cd_manifest):
             if isinstance(p, int):
                 return
             rp = _gos.path.realpath(_gos.fsdecode(_gos.fspath(p)) if p is not None else ".")
+            if rp in _ghost_named:
+                # a name a trace showed with a dot in it is written as an empty file, but it may be a
+                # directory of the repository (changelog.d): listing it is a gap, not an error
+                if not _ghost_by_importer():
+                    _ghost_note("dirgap", _gos.path.relpath(rp, _ghost_rootr))
+                return
             if rp in _ghost_cdirs or not (rp == _ghost_rootr or rp.startswith(_ghost_rootr + _gos.sep)):
                 return
             rel = _gos.path.relpath(rp, _ghost_rootr)
@@ -2106,7 +2120,7 @@ class GhostRepo:
                                       module_gap=kind in ("filled", "init_stub") and module_gap,
                                       kept_lines=kept_lines if kind == "filled" else None)
         dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
-        dirs |= {d2 for d in list(dirs) for d2 in _parents(d)}
+        dirs |= {d2 for d in dirs | g.dirs for d2 in _parents(d)}
         for path in exists:
             if path in g.files or path in dirs:
                 continue
@@ -2114,8 +2128,9 @@ class GhostRepo:
                 base = os.path.basename(path)
                 if "." in base.lstrip(".") and not base.endswith((".egg-info", ".dist-info")):
                     # known to exist, never shown: present (so existence checks agree with the real
-                    # repository) and empty, and reading it is logged as a data gap
-                    g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None)
+                    # repository) and empty, and reading it is logged as a data gap. It may be a
+                    # directory (changelog.d, conda.recipe): listing it is logged too
+                    g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None, name_only=True)
                 continue
             if path.endswith("__init__.py"):
                 # known to exist, never seen: empty, but its names are unknown (re-exports, __all__,
@@ -2156,6 +2171,8 @@ class GhostRepo:
         partial = sorted(p for p, gf in self.files.items() if gf.module_gap)
         with open(os.path.join(root, PARTIAL_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial))
+        with open(os.path.join(root, NAME_ONLY_MANIFEST), "w") as fh:
+            fh.write("".join(p + "\n" for p, gf in sorted(self.files.items()) if gf.name_only))
         # data the ghost has only in part, including reconstructed modules (read as text, they
         # are not the real source)
         partial_data = sorted(p for p, gf in self.files.items()

@@ -167,12 +167,14 @@ def regime_ghost(world: dict, whole_files: set, binary: set) -> GhostRepo:
     """The reconstruction a regime's build writes from ``world``: without the verifier and
     ``binary`` files, copied from the real tree before it is written, nor ``whole_files``, copied
     after. A path through a whole file goes too: written first, it would make the file a directory
-    and the copy would land inside it."""
+    and the copy would land inside it. So does a file where a whole file's directory is (a dotted
+    name known only to exist, ``changelog.d``): the copy could not make the directory."""
     g = ghost_from_world(world)
+    whole_dirs = tree_dirs(whole_files)
     for p in list(g.files):
         # binary files are copied in whole; a trace that printed one saw no lines of it
         if (is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in binary
-                or through_file(p, whole_files)):
+                or p in whole_dirs or through_file(p, whole_files)):
             del g.files[p]
     return g
 
