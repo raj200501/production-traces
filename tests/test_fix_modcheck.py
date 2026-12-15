@@ -50,8 +50,8 @@ def test_the_environment_imports_what_is_installed_and_the_standard_library_not_
     monkeypatch.chdir(tree)
     monkeypatch.setenv("PYTHONPATH", tree)
     names = importable_tops(env_python)
-    assert {"instpkg", "nsonly", "instmod", "pthpkg"} <= names
-    assert {"os", "sys", "json", "xml", "collections"} <= names
+    assert {"instpkg", "nsonly", "instmod", "pthpkg"} <= names.keys()
+    assert {"os", "sys", "json", "xml", "collections"} <= names.keys()
     assert "repopkg" not in names
 
 

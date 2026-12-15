@@ -555,16 +555,17 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                      "facts_files": len(fx), "facts_bytes": len(json.dumps(fx)) if fx else 0}
 
     res["regimes"] = {}
-    # which missing modules are the repository's, decided as a grader without its file list would:
-    # not what the environment imports without a tree (one probe; the environment no longer changes)
+    # which missing modules are the repository's, decided as a grader without its file list would
+    # (RepoTops): from the reconstruction, its world and what the environment imports without a tree
+    # (one probe; the environment no longer changes)
     importable = importable_tops(env.py)
     for name, (world, whole_files) in regimes.items():
         dst, bstats = build(name, world, whole_files)
         reg = {"disclosure": disclosure(world["lines"], whole_files), "build": bstats, "runs": {}}
         before = python_text(dst)
         shown = module_tops(set(world["lines"]) | set(world["exists"]) | set(world.get("files_exist", ()))
-                            | set(world.get("dirs_exist", ())) | whole_files)
-        repo_tops = RepoTops(importable, dst, shown)
+                            | set(world.get("dirs_exist", ())) | whole_files, env.import_roots)
+        repo_tops = RepoTops(importable, dst, shown, env.import_roots)
         for label, patch in [("base", ""), ("gold", meta["patch"])] + [(h, uniq[h]["patch"]) for h in cands]:
             r = run(dst, patch, "edits", timeout)
             hits = dict(r["hits"])

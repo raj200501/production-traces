@@ -283,7 +283,17 @@ def cmd_grade(a: argparse.Namespace) -> int:
     hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
     tops_path = os.path.join(a.ghost_dir, TOPS_FILE)
     shown = json.load(open(tops_path)) if os.path.exists(tops_path) else []
-    un = unresolved(tree, missing_names(out), RepoTops(importable_tops(a.python), a.ghost_dir, shown), before)
+    names = missing_names(out)
+    importable: Optional[dict] = {}  # listed only when the run missed a module
+    if any(n.split(":")[0] in ("mod", "nomod") for n in names):
+        try:
+            importable = importable_tops(a.python)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as ex:
+            # abstain rather than crash after the run: a crash exits 1, which reads as "fail"
+            print(f"ghostrepo grade: {ex}; every module the run missed counts as the repository's",
+                  file=sys.stderr)
+            importable = None
+    un = unresolved(tree, names, RepoTops(importable, a.ghost_dir, shown), before)
     gone_path = os.path.join(a.ghost_dir, GONE_FILE)
     if os.path.exists(gone_path):  # a name or module the owner said the repository lacks is no gap
         with open(gone_path) as fh:
