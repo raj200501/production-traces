@@ -1314,17 +1314,18 @@ if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
 # Who is reading or listing: the innermost frame that is not plumbing decides. The import system,
 # package-metadata discovery, source display (tracebacks, linecache) and the test runner itself
-# read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob and
-# resource readers act for whoever called them ("neutral"); any other frame, the program's code or
-# a library it called, is the program reading data.
+# read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob,
+# resource readers, tokenize.open (how linters read a file) and inspect act for whoever called
+# them ("neutral"); any other frame, the program's code or a library it called, is the program
+# reading data.
 _ghost_tool_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/_pytest/", "/pluggy/", "/coverage/", "/importlib/metadata", "/importlib_metadata/",
-    "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/tokenize.py", "/traceback.py"))
+    "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/traceback.py"))
 _ghost_neutral_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/os.py", "/posixpath.py", "/ntpath.py", "/genericpath.py", "/pathlib.py", "/pathlib/", "/glob.py",
     "/fnmatch.py", "/shutil.py", "/_pyio.py", "/io.py", "/codecs.py", "/functools.py", "/contextlib.py",
     "/importlib/resources", "/importlib/readers.py", "/importlib/_adapters.py", "/importlib/_common.py",
-    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/"))
+    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/", "/tokenize.py", "/inspect.py"))
 def _ghost_by_importer():
     try:
         f = _gsys._getframe(1)
@@ -1349,6 +1350,7 @@ def _ghost_by_importer():
 # part ("datagap"), or a file under the repository that the ghost does not have at all ("nofile"),
 # is logged: such a read can fail or return wrong content that looks like an ordinary bug.
 _ghost_data_manifest = _gos.path.join(_ghost_root, ".ghost_partial_data") if _ghost_root else None
+_ghost_data = set()
 if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
     try:
         with open(_ghost_data_manifest) as _gfh:
@@ -1880,6 +1882,132 @@ def _ghost_facts_code(src, facts, filename):
 '''
 
 
+# Code read without being run. The filler logs only when it runs; a reader that takes a function's
+# code instead of running it gets the filler in place of the real code, and nothing is logged.
+# numba compiles functions from their bytecode and never compiles filler (it refuses the gap
+# exception and cannot type the gap helpers), so compiling filler is a gap where it stands, and a
+# global the module may lack is looked up as running code would look it up. inspect.getsourcelines
+# (and getsource) hands source to its caller: a span with a line the reconstruction does not know is
+# a data gap, unless a tool reads it (pytest showing a failure). Whole-file readers, linters reading
+# through tokenize.open among them, go through the open hook. Patched on import, in reconstructions.
+_READ_HOOKS = r'''
+_ghost_open = open  # bound now: a test may mock open later
+_ghost_kept = None
+def _ghost_unknown_line(path, first, n):
+    # the first line of ``path`` in first..first+n-1 (in 1..n for first == 0, a whole module)
+    # that the reconstruction does not know; None if it knows them all
+    global _ghost_kept
+    rp = _gos.path.realpath(path)
+    if rp not in _ghost_data:
+        return None
+    if _ghost_kept is None:
+        import json
+        try:
+            with _ghost_open(_gos.path.join(_ghost_root, ".ghost_known.json")) as fh:
+                _ghost_kept = {k: set(v["kept"]) for k, v in json.load(fh).items()}
+        except Exception:
+            _ghost_kept = {}
+    kept = _ghost_kept.get(_gos.path.relpath(rp, _gos.path.realpath(_ghost_root)).replace(_gos.sep, "/"), ())
+    for k in (range(first, first + n) if first else range(1, n + 1)):
+        if k not in kept:
+            return k
+    return None
+def _ghost_patch_inspect(mod):
+    orig = mod.getsourcelines
+    def getsourcelines(object):
+        lines, lnum = orig(object)
+        try:
+            path = mod.getsourcefile(mod.unwrap(object))
+            k = path and _ghost_unknown_line(path, lnum, len(lines))
+            if k and not _ghost_by_importer():
+                _ghost_note("datagap", _gos.path.realpath(path) + ":" + str(k))
+        except Exception as ex:
+            _ghost_note("hookfail", "getsource " + type(ex).__name__)
+        return lines, lnum
+    mod.getsourcelines = getsourcelines
+_ghost_compiled = set()
+def _ghost_compile_check(code, glb):
+    # numba compiles ``code`` and the code nested in it: log what running it would log first
+    import dis
+    b = glb.get("__builtins__") if isinstance(glb, dict) else None
+    b = b if isinstance(b, _GhostBuiltins) else None
+    todo = [code]
+    while todo:
+        co = todo.pop()
+        if co in _ghost_compiled:
+            continue
+        _ghost_compiled.add(co)
+        todo.extend(c for c in co.co_consts if isinstance(c, type(code)))
+        if b is None and not any(x.startswith(("__GhostGap__", "__ghost_")) for x in co.co_names):
+            continue
+        line, gap = co.co_firstlineno, None
+        for ins in dis.get_instructions(co):
+            k = getattr(ins, "line_number", ins.starts_line)  # 3.13 made starts_line a flag
+            if k is not None:
+                line = k
+            if ins.opname not in ("LOAD_GLOBAL", "LOAD_NAME"):
+                continue
+            if ins.argval.startswith(("__GhostGap__", "__ghost_")):
+                gap = line if gap is None else gap
+            elif b is not None and ins.argval not in glb:
+                try:
+                    b[ins.argval]  # logs the miss of a name a hidden line may bind
+                except KeyError:
+                    pass
+        if gap is not None:
+            _ghost_note("gap", co.co_filename + ":" + str(gap))
+def _ghost_patch_numba(mod):
+    # FunctionIdentity.from_function: numba's one way to a function's bytecode, for every compile
+    fi = mod.FunctionIdentity
+    orig = fi.from_function.__func__
+    def from_function(cls, pyfunc):
+        self = orig(cls, pyfunc)
+        try:
+            _ghost_compile_check(self.code, getattr(self.func, "__globals__", None))
+        except Exception as ex:
+            _ghost_note("hookfail", "numba " + type(ex).__name__)
+        return self
+    fi.from_function = classmethod(from_function)
+# patched when imported (numba.bytecode: numba before 0.49)
+_ghost_patches = {"inspect": _ghost_patch_inspect, "numba.core.bytecode": _ghost_patch_numba,
+                  "numba.bytecode": _ghost_patch_numba}
+class _GhostPatchLoader:
+    def __init__(self, inner, patch):
+        self._inner = inner
+        self._patch = patch
+    def create_module(self, spec):
+        return self._inner.create_module(spec)
+    def exec_module(self, module):
+        self._inner.exec_module(module)
+        try:
+            self._patch(module)
+        except Exception as ex:  # never silently: what the module reads goes unchecked
+            _ghost_note("hookfail", "patch " + module.__name__ + " " + type(ex).__name__)
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+class _GhostPatchFinder:
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        patch = _ghost_patches.get(name)
+        if patch is None:
+            return None
+        for f in _gsys.meta_path:
+            if f is cls or f is _GhostPartialFinder or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
+                continue
+            spec = f.find_spec(name, path, target)
+            if spec is not None:
+                if hasattr(spec.loader, "exec_module"):
+                    spec.loader = _GhostPatchLoader(spec.loader, patch)
+                return spec
+        return None
+if _ghost_data:
+    for _gname, _gpatch in _ghost_patches.items():
+        if _gname in _gsys.modules:
+            _gpatch(_gsys.modules[_gname])
+    _gsys.meta_path.insert(0, _GhostPatchFinder)
+'''
+
+
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
@@ -2034,7 +2162,7 @@ def _ghost_child_hook(ev, args):
         pass
 if _ghost_root and _ghost_log:
     _gsys.addaudithook(_ghost_child_hook)
-''' + _PARTIAL_HOOKS + _FACTS_HOOKS
+''' + _PARTIAL_HOOKS + _FACTS_HOOKS + _READ_HOOKS
 
 
 def _parents(d: str) -> list[str]:

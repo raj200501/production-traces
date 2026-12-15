@@ -527,7 +527,14 @@ The audit itself found three more:
   (vector). A test that lints the package's own source reads the filler's lines as text (flake8 on
   flake8-bugbear). Both are under [Reward fidelity](#reward-fidelity). The same holds for any tool
   that reads code without running it in a monitored Python frame: a separate process, a compiler of
-  bytecode, or `inspect`, `linecache` and `tokenize`.
+  bytecode, or `inspect`, `linecache` and `tokenize`. Since the audit, the hooks check three such
+  readers where they read (repro: `redteam/readers/`): numba's entry to a function's bytecode logs a
+  `gap` for filler in the code it compiles (and an `undef` for a global the partial module may lack);
+  `inspect.getsource` logs a `datagap` when the lines it returns include one the reconstruction does
+  not know; a read through `tokenize.open`, which is how flake8 reads a file, counts as the program
+  reading data, in a child Python with the hooks too (bugbear's flake8). Still unchecked: reads
+  through `linecache` (taken for source display), docstrings (their unknown lines stay blank), and
+  readers outside a hooked Python (`ruff`, logged at the any tier).
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can

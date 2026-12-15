@@ -64,6 +64,16 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 | `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |
 | `filesystem/pytest_init_probe.py` (needs pytest) | pytest imports a test in a package directory not named `tests/` as a top-level module when its `__init__.py` is unknown, and its relative import fails | pytest finds `__init__.py` with `Path.is_file`; the `nsinit` hook, fixed for nipype, sits in a meta-path finder that this import never reaches | a harness bug, a variant of a case the self-audit log lists as fixed |
 
+## Code readers
+
+Not from the red team: the audit's silent errors in vector and flake8-bugbear, reduced to one repro.
+On the audit's harness it shows `"differs": true, "main_hits": []`; the hooks now log all three
+cases (`gap` for (a), `datagap` for (b) and (c)).
+
+| repro | what diverges, with nothing logged | why | against the contract |
+|---|---|---|---|
+| `readers/code_read_not_run.py` (case (a) needs numba) | (a) numba compiling a function whose body the trace never saw; (b) a source compiler parsing it from `inspect.getsource`; (c) a linter reading the module through `tokenize.open` | the filler logs only when it runs; numba reads bytecode, and the open hook counted reads through `tokenize` and `linecache` (which `inspect` reads through) as source display | a harness bug: the filler stands for unknown code wherever it is read |
+
 ## Fixes, not yet made
 
 Each fix below costs coverage, and only a re-run of the audit can measure how much.
