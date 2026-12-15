@@ -5,10 +5,17 @@ made, which the builder wrote as an empty file (a name with a dot known only to 
 the directory failed and the rest of the patch was skipped; in one (ipopo-120) the reconstruction
 had a directory where the patch edits a file. Such a name now becomes the directory the patch
 needs; a patch that still cannot be applied logs ``patchfail``, a core signal, and asks for
-nothing."""
+nothing.
+
+Then, from the review: a file a patch creates over one the reconstruction holds with its text fails
+the patch, as in the real checkout (six candidates that add the egg-info files the install wrote had
+verdicts in every reconstruction); a module the patch puts in a directory known only to exist
+lists the package's unknown __init__.py; the validated pipeline keeps no test from a gold patch the
+reconstruction could not take."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -20,8 +27,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from ghostrepo.ask import blocks_verdict, requests_from_run  # noqa: E402
 from ghostrepo.ghost import (COMPLETE_DIRS_MANIFEST, KNOWN_SIDECAR, NAME_ONLY_MANIFEST,  # noqa: E402
-                             PARTIAL_DATA_MANIFEST, SITECUSTOMIZE, UNMADE_MANIFEST, GhostRepo, PatchFailed,
-                             apply_patch_edits)
+                             PARTIAL_DATA_MANIFEST, SITECUSTOMIZE, STUB_SRC, UNKNOWN_INIT_MANIFEST,
+                             UNMADE_MANIFEST, GhostRepo, PatchFailed, apply_patch_edits, write_unknown_inits)
 from ghostrepo.runner import SIGNAL_ANY, SIGNAL_CORE, SIGNAL_MAIN, TaskEnv  # noqa: E402
 
 # the task environments run Python 3.9: the hooks must work there as well as here
@@ -197,3 +204,113 @@ def test_grade_abstains_on_a_patch_it_cannot_apply_and_needs_nothing(tmp_path):
     rc, g = grade(_new("pkg/mod.py/x.txt", "x") + fix)
     assert (rc, g["verdict"], g["needs"], g["requests"]) == (3, "abstain", [], [])
     assert g["hits"] == {"patchfail": 1} and g["hit_examples"] == ["patchfail pkg/mod.py/x.txt: pkg/mod.py is a file"]
+
+
+@pytest.mark.skipif(not (shutil.which("git") and shutil.which("patch")), reason="needs git and GNU patch")
+def test_a_file_the_patch_creates_is_taken_only_where_the_real_checkout_takes_it(tmp_path):
+    """sensorhub-4 and nmrglue-216: six candidates add the egg-info files the install had already
+    written. The real checkout refuses them (git apply any file there, patch any but an empty one),
+    so they were left out; every reconstruction, which holds those files, took them."""
+    from dyn_run import git_apply
+
+    patch = _new("pkg.egg-info/PKG-INFO", "Name: pkg")
+    for i, there in enumerate(["Name: other\n", "Name: pkg\n", ""]):
+        real = tmp_path / f"real{i}"
+        subprocess.run(["git", "init", "-q", str(real)], check=True)
+        root = _ghost(tmp_path / f"r{i}")
+        for tree in (real, root):  # the install writes it; the build copies it
+            (tree / "pkg.egg-info").mkdir()
+            (tree / "pkg.egg-info" / "PKG-INFO").write_text(there)
+        try:
+            apply_patch_edits(str(root), patch)
+            taken = True
+        except PatchFailed as ex:
+            assert ex.path == "pkg.egg-info/PKG-INFO" and "not empty" in str(ex)
+            taken = False
+        assert taken == git_apply(str(real), patch) == (there == ""), there
+
+
+def test_a_file_known_only_to_exist_is_replaced_by_the_one_the_patch_creates(tmp_path):
+    """Written empty, or as a stub, it is not a file the real checkout has with some text (one an
+    agent made, say): what the patch creates is all of it."""
+    root = _ghost(tmp_path, exists={"pkg/other.py"})
+    assert (root / "pkg" / "other.py").read_text() == STUB_SRC
+    apply_patch_edits(str(root), _new("NEWS.rst", "News.") + _new("pkg/other.py", "X = 1"))
+    assert (root / "NEWS.rst").read_text() == "News.\n"
+    assert (root / "pkg" / "other.py").read_text() == "X = 1\n"
+    assert _manifest(root, NAME_ONLY_MANIFEST) == ["cache/publicsuffix.org-tlds"]
+    assert _manifest(root, PARTIAL_DATA_MANIFEST) == ["cache/publicsuffix.org-tlds"]  # neither is in part
+
+
+def test_a_file_the_patch_creates_over_a_module_a_trace_showed_or_a_link_fails_the_patch(tmp_path):
+    root = _ghost(tmp_path)
+    with pytest.raises(PatchFailed) as ex:
+        apply_patch_edits(str(root), _new("pkg/mod.py", "x = 1"))
+    assert ex.value.path == "pkg/mod.py" and "not empty" in str(ex.value)
+    assert (root / "pkg" / "mod.py").read_text() == "def f():\n    return 1\n"
+    os.symlink("NEWS.rst", root / "NEWS.txt")  # patch refuses what is not a regular file
+    with pytest.raises(PatchFailed) as ex:
+        apply_patch_edits(str(root), _new("NEWS.txt", "x"))
+    assert ex.value.path == "NEWS.txt" and "link" in str(ex.value)
+    # patch takes a binary part over any file; its bytes are unknown here, so reading it is a gap
+    (root / "logo.png").write_bytes(b"\x89PNG")
+    apply_patch_edits(str(root), "diff --git a/logo.png b/logo.png\nnew file mode 100644\n"
+                                 "index 0000000..1111111\nGIT binary patch\nliteral 0\nHcmV?d00001\n\n")
+    assert "logo.png" in _manifest(root, PARTIAL_DATA_MANIFEST)
+
+
+def test_a_module_the_patch_puts_where_entries_are_unknown_lists_its_package(tmp_path, py):
+    """A directory known only to exist that the patch writes a module in may be a package whose
+    __init__.py the reconstruction never saw. Listed, it imports as the namespace stand-in, which
+    logs the names it lacks; unlisted, a name of that __init__.py was missing with nothing logged
+    but ``nomodule`` (the any tier)."""
+    root, site, log = tmp_path / "ghost", tmp_path / "site", tmp_path / "hits.log"
+    lines = {"pkg/__init__.py": {1: ""}, "pkg/mod.py": {1: "x = 1"}}
+    GhostRepo.from_world(lines, {"pkg/__init__.py": 1, "pkg/mod.py": 1},
+                         set(lines) | {"pkg/plugins", "docs"}).write(str(root))
+    write_unknown_inits(str(root))
+    assert _manifest(root, UNKNOWN_INIT_MANIFEST) == []
+    apply_patch_edits(str(root), _new("pkg/plugins/new.py", "Y = 2") + _new("docs/tests/test_x.py", "Z = 3"))
+    assert _manifest(root, UNKNOWN_INIT_MANIFEST) == ["pkg/plugins"]  # tests are copied whole
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
+    (root / "t.py").write_text("from pkg.plugins.new import Y\n"
+                               "try:\n    from pkg.plugins import X\nexcept ImportError:\n    pass\n")
+    env = dict(os.environ, GHOST_ROOT=str(root), GHOST_HIT_LOG=str(log),
+               PYTHONPATH=os.pathsep.join([str(site), str(root)]), PYTHONDONTWRITEBYTECODE="1")
+    subprocess.run([py, "t.py"], cwd=root, env=env, check=True)
+    assert "undef pkg/plugins/__init__.py.X" in log.read_text().splitlines()
+
+
+def test_the_validated_pipeline_keeps_no_test_from_a_gold_patch_the_reconstruction_could_not_take():
+    from analyze_dyn import grade
+
+    req = ["t::a"]
+    passed, failed = {"t::a": "PASSED"}, {"t::a": "FAILED"}
+    task = {"REQ_F2P": req, "REQ_P2P": [], "discriminative": req,
+            "real_gold": {"status": passed}, "real_base": {"status": failed},
+            "candidates": [{"hash": "c", "real": False}], "real_runs": {"c": {"status": failed}}}
+    for hits, kept in (({}, 1), ({"patchfail": 1}, 0)):
+        runs = {"gold": {"status": passed, "verdict": True, "hits": hits},
+                "base": {"status": failed, "verdict": False, "hits": {}},
+                "c": {"status": passed, "verdict": True, "hits": {}}}
+        c = grade(task, {"runs": runs})
+        # kept, the environment accepts the wrong candidate; discarded, it grades nothing
+        assert (c["valid_validated"], c["kept_tests"], c["val_N"], c["val_FP"]) == (kept,) * 4
+
+
+def test_the_held_out_report_counts_the_candidates_the_real_checkout_could_not_take(tmp_path):
+    import heldout_report
+
+    (tmp_path / "a.json").write_text(json.dumps({
+        "instance_id": "a", "repo": "o/a", "stage": "done", "regimes": {},
+        "candidates": [{"hash": "c", "real": True, "nebius": True}], "not_applied": [{"hash": "d"}]}))
+    assert heldout_report.report(str(tmp_path))["tasks"]["candidates_not_applied"] == 1
+
+
+def test_git_apply_says_so_when_gnu_patch_is_missing(tmp_path, monkeypatch):
+    import dyn_run
+
+    monkeypatch.setattr(dyn_run.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match="GNU patch"):  # git apply refuses an edit to a missing file
+        dyn_run.git_apply(str(tmp_path), _edit("missing.py", 1, "a", "b"))

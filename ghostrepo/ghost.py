@@ -3011,9 +3011,14 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
 
     A directory the patch writes in must be one in the real repository for the patch to apply
     there: a path the reconstruction holds as a name known only to exist (NAME_ONLY_MANIFEST,
-    written empty) or does not make (UNMADE_MANIFEST) becomes a directory, what else it holds
-    still unknown. Any part of the patch that cannot be made (a file the reconstruction knows
-    where the patch needs a directory, a directory where it edits a file) raises PatchFailed."""
+    written empty) or does not make (UNMADE_MANIFEST) becomes a directory. What else it holds is
+    unknown, yet only listing it is logged as a gap (dirgap), and so is asking for the __init__.py
+    of a package the patch puts a module in (nsinit, UNKNOWN_INIT_MANIFEST): finding another of
+    its entries missing is not. A file the patch creates must be missing there, or empty: one the
+    reconstruction holds empty or as a stub (known only to exist) is replaced. Any part of the
+    patch that cannot be made raises PatchFailed: a file the reconstruction knows where the patch
+    needs a directory, one whose text it knows (or a link) where the patch creates a file, a
+    directory where it creates or edits one."""
     at: list[str] = []  # the patch's paths, as each is applied
     try:
         return _apply_patch_edits(root, patch, skip, at)
@@ -3035,7 +3040,8 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             side = {}
     partial_path = os.path.join(root, PARTIAL_MANIFEST)
     partial: Optional[set] = None
-    manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST)
+    manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST,
+                 UNKNOWN_INIT_MANIFEST)
     sets = []
     for name in manifests:
         try:
@@ -3044,12 +3050,32 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         except OSError:
             sets.append(set())
     before = [set(s) for s in sets]
-    pdata, unmade, name_only, complete = sets
+    pdata, unmade, name_only, complete, nsdirs = sets
+    opened: set[str] = set()  # directories the patch writes in whose entries are unknown
+
+    def creatable(rel: str) -> None:
+        """A part that creates ``rel`` applies in the real checkout only where nothing is there or
+        an empty file is (git apply refuses any; patch, the usual fallback, rejects the hunk
+        unless the file is empty). A file the reconstruction has there with text it knows (not
+        written empty, nor a stub) is taken to be in the real checkout too: an install's output
+        is; one an agent made, which a trace showed, is not, and costs a verdict."""
+        full = os.path.join(root, rel)
+        if os.path.islink(full):
+            raise PatchFailed(rel, "the patch creates it, and it is there, a link")
+        if not os.path.isfile(full):
+            return  # missing, or a directory, which writing it fails on
+        n = os.path.getsize(full)
+        if n == len(STUB_SRC):
+            with open(full, encoding="utf-8", errors="surrogateescape") as fh:
+                if fh.read() == STUB_SRC:
+                    return
+        if n:
+            raise PatchFailed(rel, "the patch creates it, and it is there, not empty")
 
     def make_dirs(rel: str) -> None:
         """Make the directories ``rel`` is in. Each is one in the real repository if the patch
         applies there: one the reconstruction holds as a name known only to exist, or does not
-        make, becomes a directory whose other entries are unknown."""
+        make, becomes a directory whose other entries are unknown (``opened``)."""
         parts = rel.split("/")
         for i in range(1, len(parts)):
             d = "/".join(parts[:i])
@@ -3062,6 +3088,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                 continue
             for s in (pdata, unmade, name_only, complete):
                 s.discard(d)
+            opened.add(d)
         os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
 
     facts_path = os.path.join(root, FACTS_MANIFEST)
@@ -3077,6 +3104,8 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         if info["path"] in skip or old_path in skip:
             continue
         at.append(info["path"])
+        if info["new"] and not info.get("binary"):  # patch takes a binary part over any file
+            creatable(info["path"])
         if info["deleted"] or info["path"] != old_path:
             unmade.discard(old_path)  # the patched repository lacks it too
         if info.get("binary"):
@@ -3173,10 +3202,23 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             fh.write(new)
         unmade.discard(info["path"])
         name_only.difference_update((old_path, info["path"]))  # gone, or a file whatever it holds
-        if fragment or old_path in pdata:
+        if info["new"]:
+            pdata.discard(info["path"])  # it replaced one known only to exist: its text is the patch's
+        elif fragment or old_path in pdata:
             pdata.discard(old_path)
             pdata.add(info["path"])
         wrote.append(info["path"])
+    for p in wrote:
+        # a module put in a directory whose entries are unknown: its package may have an __init__.py
+        # the reconstruction never saw, so it is listed as write_unknown_inits would have listed it
+        parts = p.split("/")[:-1]
+        if (not p.endswith(".py") or not any(p.startswith(o + "/") for o in opened)
+                or any(x.startswith(".") or x in ("__pycache__", "tests", "test", "testing") for x in parts)):
+            continue
+        for k in range(len(parts), 0, -1):
+            d = "/".join(parts[:k])
+            if d != "src" and not os.path.exists(os.path.join(root, d, "__init__.py")):
+                nsdirs.add(d)
     if os.path.exists(side_path):
         with open(side_path, "w") as fh:
             json.dump(side, fh)

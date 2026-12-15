@@ -136,7 +136,10 @@ def grade(task: dict, reg: dict) -> dict:
     runs = reg["runs"]
     gold = runs["gold"]["status"]
     base = runs["base"]["status"]
-    ok_tests = [t for t in req if gold.get(t) == "PASSED"]
+    # the validated grader keeps the tests the reconstruction's gold run passes: none if the
+    # reconstruction could not take the gold patch, since what ran was not the gold program
+    gold_taken = not (runs["gold"].get("hits") or {}).get("patchfail")
+    ok_tests = [t for t in req if gold.get(t) == "PASSED"] if gold_taken else []
     discr_ghost = [t for t in ok_tests if t in f2p and base.get(t) != "PASSED"]
     valid_v = bool(discr_ghost)
     c = Counter()

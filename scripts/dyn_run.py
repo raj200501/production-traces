@@ -79,6 +79,8 @@ def git_apply(tree: str, patch: str) -> bool:
     rc, out = sh(["git", "apply", "--whitespace=nowarn", "-"], cwd=tree, input=data.encode())
     if rc == 0:
         return True
+    if not shutil.which("patch"):
+        raise RuntimeError("git apply refused a patch, and GNU patch, which may still take it, is not installed")
     rc, out = sh(["patch", "-p1", "-F3", "--no-backup-if-mismatch", "-s", "-f"], cwd=tree, input=data.encode())
     return rc == 0
 

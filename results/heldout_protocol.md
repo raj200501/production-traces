@@ -21,7 +21,9 @@ Tasks are extracted with `python scripts/dyn_extract.py ELIGIBLE TASKS_HELDOUT/ 
 results/heldout_tasks.json` and graded with the audit's command:
 `python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2`.
 As in the audit, a task that does not install, or whose environment does not reproduce it (no
-`FAIL_TO_PASS` test passes with the gold patch and fails on the base), is excluded and counted.
+`FAIL_TO_PASS` test passes with the gold patch and fails on the base), is excluded and counted. So
+is an agent patch that the real checkout cannot take (neither `git apply` nor `patch` applies it):
+it has no real verdict to compare with, so no reconstruction grades it.
 
 ## Harness
 

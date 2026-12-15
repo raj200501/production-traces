@@ -239,10 +239,14 @@ lacks: a gap or stub was run, a partial module lacked a name, a name defined now
 data known only in part was read, a directory not known to be complete was listed, a `try` whose
 handlers are hidden was left, a directory with an unknown `__init__.py` was put on `sys.path`, or a
 child Python ran without the hooks. It also holds a candidate patch that the reconstruction cannot
-take (`patchfail`: say, a file it knows where the patch needs a directory), since what was applied of
-the patch is not the patched program. A directory the patch writes in that the reconstruction holds
-as a name known only to exist (written empty), or does not make, becomes a directory whose other
-entries are unknown. The whole-repository control logs none of these apart from
+take (`patchfail`), since what was applied of the patch is not the patched program: say, a file it
+knows where the patch needs a directory, or a file whose text it knows where the patch creates one
+(the real checkout refuses that too, unless the file is empty; one the reconstruction holds empty or
+as a stub, known only to exist, is replaced). A directory the patch writes in that the
+reconstruction holds as a name known only to exist (written empty), or does not make, becomes a
+directory whose other entries are unknown, but of those only a listing of it and the `__init__.py`
+of a package the patch puts a module in are logged as gaps: finding another of them missing
+withholds no verdict. The whole-repository control logs none of these apart from
 directory listings, which the analysis does not count there because every directory of the control
 is complete. The *any* tier adds failed imports of an unknown submodule of a package the
 reconstruction has, reads of missing files and other programs a test starts. Real repositories
@@ -625,11 +629,16 @@ published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py
 whole-file baselines and the control the footprint's tree facts, so those rows will differ. It also
 leaves out a candidate the real checkout cannot take (6 of the 1,224 drawn, in 2 tasks: patches that
 add `.egg-info` files the install had already written), whose real verdict came from the part of it
-that applied; and a reconstruction that cannot take a patch logs `patchfail` (13 runs of the audit
-graded a patch applied in part without a record of it).
+that applied; every reconstruction now refuses them too, as it holds those files. A reconstruction
+that cannot take a patch logs `patchfail`: 13 runs of the audit graded a patch applied in part
+(`dyn_run.py` recorded `applied` false, and nothing read it). It also refuses a patch that creates a
+file a trace showed with its text, which may be one an agent made and the real checkout lacks:
+rebuilt from the development tasks, it refuses 6 more runs, each over a file an agent made, and 5
+of them had logged a main-tier signal anyway, so one verdict (a right one) is lost.
 
 ```
-pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment
+pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment,
+                                                      # and GNU patch, for patches git apply refuses
 python -m pytest -q                                   # unit and soundness tests
 
 # static study

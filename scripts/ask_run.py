@@ -271,9 +271,11 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 got = disclose(world, oracle, reqs, real_lines, is_verifier, facts_cache)
                 new_lines, new_facts = got["lines"], got["facts"]
                 new_absent = got["absent"] | got["gone"]
+            resolved = sum(1 for v in labels.values() if v["round"] == rnd)  # given a verdict
             rounds.append({"round": rnd, "frac_bytes": disc["frac_bytes"], "lines": disc["lines"],
-                           "files": disc["files"], "ran": n_ran, "resolved": n_ran - len(pending),
-                           "pending": len(pending), "requests": len(set(reqs)), "request_kinds": kinds,
+                           "files": disc["files"], "ran": n_ran, "resolved": resolved,
+                           "patchfail": n_ran - resolved - len(pending), "pending": len(pending),
+                           "requests": len(set(reqs)), "request_kinds": kinds,
                            "request_sample": sorted({str(q) for q in reqs})[:8],
                            "new_lines": new_lines, "new_absent": len(new_absent), "new_facts": new_facts,
                            "secs": round(time.time() - t1, 1)})
