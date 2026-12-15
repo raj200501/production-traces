@@ -241,6 +241,32 @@ def test_a_class_built_from_a_namespace_with_hidden_entries_is_logged_when_made(
     assert _drain(log)[3:] == ["gap m.py:17", "gap m.py:20"]
 
 
+GUARDED = ("import os\n"                                 # 1
+           "from dataclasses import dataclass\n"         # 2
+           "from typing import TYPE_CHECKING\n"          # 3
+           "@dataclass\n"                                # 4
+           "class Job:\n"                                # 5
+           "    name: str\n"                             # 6
+           "    if TYPE_CHECKING:\n"                     # 7
+           "        owner: str\n"                        # 8 hidden: never runs
+           "        size = 0\n"                          # 9 hidden: never runs
+           "    if os.environ.get('GX_FLAG'):\n"         # 10
+           "        retries: int = 3\n")                 # 11 hidden: a field when the branch runs
+
+
+def test_a_hidden_field_in_a_branch_counts_only_if_the_branch_ran(tmp_path, py):
+    script = "from pkg import m\nprint(sorted(m.Job.__dataclass_fields__))\n"
+    root, env = _real(tmp_path, GUARDED)
+    assert _run(py, root, env, script) == "['name']"
+    assert _run(py, root, dict(env, GX_FLAG="1"), script) == "['name', 'retries']"
+    root, log, env = _ghost(tmp_path / "n", GUARDED, {8, 9, 11}, with_facts=False)
+    assert _run(py, root, dict(env, GX_FLAG="1"), script) == "['name']" and _drain(log) == []
+    root, log, env = _ghost(tmp_path / "f", GUARDED, {8, 9, 11})
+    assert _run(py, root, env, script) == "['name']" and _drain(log) == []  # exact: no false alarm
+    assert _run(py, root, dict(env, GX_FLAG="1"), script) == "['name']"
+    assert _drain(log) == ["gap m.py:11"]
+
+
 ABSTRACT = ("from abc import ABC, abstractmethod\n"  # 1
             "class Exporter(ABC):\n"                 # 2
             "    @abstractmethod\n"                  # 3 hidden
@@ -346,6 +372,30 @@ def test_a_hidden_definition_that_may_register_itself_is_logged_on_import(tmp_pa
     root, log, env = _ghost(tmp_path / "f", REGISTERS, hidden)
     assert _run(py, root, env, script) == "[[], ['Json']]"
     assert _drain(log) == ["gap m.py:11", "gap m.py:14"]
+
+
+STOPPED = ("import os\n"                                         # 1
+           "REGISTRY = []\n"                                     # 2
+           "def register(f):\n"                                  # 3
+           "    REGISTRY.append(f.__name__)\n"                   # 4
+           "    return f\n"                                      # 5
+           "if os.environ.get('GX_STOP'):\n"                     # 6
+           "    raise ImportError('an optional extra is missing')\n"  # 7
+           "@register\n"                                         # 8 hidden
+           "def handler():\n"                                    # 9 hidden
+           "    return 1\n")                                     # 10 hidden
+
+
+def test_a_hidden_effect_is_logged_where_it_would_run_not_before_a_raise_that_ends_the_import(tmp_path, py):
+    script = "def load():\n    from pkg import m\n    return m.REGISTRY\nprint(show(load))\n"
+    root, env = _real(tmp_path, STOPPED)
+    assert _run(py, root, env, script) == "['handler']"
+    assert _run(py, root, dict(env, GX_STOP="1"), script) == "ImportError"
+    root, log, env = _ghost(tmp_path / "f", STOPPED, {8, 9, 10})
+    assert _run(py, root, env, script) == "[]"
+    assert _drain(log) == ["gap m.py:8"]
+    # the real module never gets to line 8 either: nothing hidden ran
+    assert _run(py, root, dict(env, GX_STOP="1"), script) == "ImportError" and _drain(log) == []
 
 
 HOOKED = ("import abc\n"                                   # 1

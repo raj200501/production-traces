@@ -358,10 +358,10 @@ def scope_facts(src: str) -> Optional[dict]:
     ``locals`` the function's local names (as the compiler decides them) with the lines that bind them
     (a parameter has none); ``yields`` the lines of the function's own ``yield``s; ``effects`` the
     lines of a module or class body's statements that do more than bind its names (see
-    :func:`_effects`); ``where`` the compound statements around the nested ones of those lines (see
-    :func:`_where`); ``abstract`` (if any) the class's names whose last binding is an abstract method;
-    ``annotations`` (if any) the lines of its annotations without a value (``port: int``), which bind
-    nothing but make a dataclass or NamedTuple field."""
+    :func:`_effects`); ``where`` the compound statements around the nested ones of those lines and of
+    a class's annotations (see :func:`_where`); ``abstract`` (if any) the class's names whose last
+    binding is an abstract method; ``annotations`` (if any) the lines of its annotations without a
+    value (``port: int``), which bind nothing but make a dataclass or NamedTuple field."""
     try:
         tree = _parse(src)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -384,10 +384,10 @@ def scope_facts(src: str) -> Optional[dict]:
         if isinstance(node, ast.ClassDef):
             f["names"] = _bindings(node, namespace=True)
             f["effects"] = _effects(node, hooked)
-            f["where"] = _where(node, _lines_of(f["names"], f["effects"]))
-            abstract = _abstract(node)
             ann = sorted(n.lineno for n in _own(node)
                          if isinstance(n, ast.AnnAssign) and n.value is None and isinstance(n.target, ast.Name))
+            f["where"] = _where(node, _lines_of(f["names"], f["effects"]) | set(ann))
+            abstract = _abstract(node)
             if abstract:
                 f["abstract"] = abstract
             if ann:

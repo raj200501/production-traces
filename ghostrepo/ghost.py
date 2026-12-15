@@ -1549,13 +1549,21 @@ def _gx_builds(cls):
         return any("__init_subclass__" in vars(b) for b in cls.__mro__[1:] if b not in plain)
     except Exception:
         return True
-def __ghost_built__(path, line, decorated):
+_gx_ran = set()  # (path, line) of hidden field lines in a witnessed branch whose branch ran
+def __ghost_field_at__(path, line):
+    _gx_ran.add((path, line))
+def __ghost_built__(path, line, decorated, branch=()):
     # A hidden line binds the class something besides a plain function, or annotates a field:
     # what a decorator, a metaclass or a base's __init_subclass__ built from the namespace
     # (dataclass fields, Enum members, NamedTuple defaults, collected descriptors) may be wrong.
+    # line: the first such line the class body runs whenever it runs (None if none); branch:
+    # those in witnessed branches, which count only if their branch ran (if TYPE_CHECKING: never)
     def deco(cls):
-        if decorated or _gx_builds(cls):
-            _ghost_note("gap", str(path) + ":" + str(line))
+        ran = [L for L in branch if (path, L) in _gx_ran]
+        _gx_ran.difference_update((path, L) for L in branch)
+        at = min(([line] if line is not None else []) + ran, default=None)
+        if at is not None and (decorated or _gx_builds(cls)):
+            _ghost_note("gap", str(path) + ":" + str(at))
         return cls
     return deco
 builtins.__ghost_gap_at__ = __ghost_gap_at__
@@ -1563,6 +1571,7 @@ builtins.__ghost_note_at__ = __ghost_note_at__
 builtins.__ghost_deco__ = __ghost_deco__
 builtins.__ghost_attr__ = __ghost_attr__
 builtins.__ghost_built__ = __ghost_built__
+builtins.__ghost_field_at__ = __ghost_field_at__
 def _gx_own(A, scope):
     # the nodes evaluated in scope's own namespace (see ghostrepo.scope._own)
     stack = list(getattr(scope, "body", []))
@@ -1848,8 +1857,8 @@ def _gx_located(A, st, loc):
         if "lineno" in x._attributes:
             A.copy_location(x, loc)
     return st
-def _gx_note(A, path, line):
-    return A.Expr(A.Call(A.Name("__ghost_note_at__", A.Load()), [A.Constant(path), A.Constant(line)], []))
+def _gx_note(A, path, line, hook="__ghost_note_at__"):
+    return A.Expr(A.Call(A.Name(hook, A.Load()), [A.Constant(path), A.Constant(line)], []))
 def _gx_insert(A, anchor, lst, at, sts):
     # into a witnessed clause, after its statements up to line at (where the hidden code starts)
     i = 0
@@ -1894,13 +1903,23 @@ def _gx_standin(A, f, scopes, path, name, at, final):
         src = "%s = __ghost_attr__(%r, %d, %r, %r)\n" % (name, path, at, data, name in f.get("abstract", ()))
     return A.parse(src).body
 def _gx_fields(A, node, f, scopes):
-    # hidden lines that bind a class name to something besides a plain function, or annotate one
-    # without a value: what a dataclass, NamedTuple, Enum or metaclass builds the class from
-    gb, top = _gx_bindlines(A, node), _gx_top(A, node)
-    out = [L for n, ls in f.get("names", {}).items() for L in ls
-           if L not in gb.get(n, ()) and top.get(n, 0) <= L and _gx_plain(scopes, L, n) is None]
+    # Hidden lines that bind a class name to something besides a plain function, or annotate one
+    # without a value: what a dataclass, NamedTuple, Enum or metaclass builds the class from.
+    # Returns the first of them that runs whenever the class body does (None if none), and the
+    # spots of those in witnessed branches, which only count if their branch runs.
+    gb, top, heads, where = _gx_bindlines(A, node), _gx_top(A, node), _gx_heads(A, node), f.get("where", {})
+    hidden = {L for n, ls in f.get("names", {}).items() for L in ls
+              if L not in gb.get(n, ()) and top.get(n, 0) <= L and _gx_plain(scopes, L, n) is None}
     ann = {x.lineno for x in _gx_own(A, node) if isinstance(x, A.AnnAssign) and x.value is None}
-    return out + [L for L in f.get("annotations", ()) if L not in ann]
+    hidden |= {L for L in f.get("annotations", ()) if L not in ann}
+    first, branch = None, []
+    for L in sorted(hidden):
+        spot = _gx_spot(A, heads, where.get(str(L)) or [], L)
+        if spot is not None:
+            branch.append((spot, L))
+        elif first is None:
+            first = L
+    return first, branch
 def _gx_namespace(A, node, f, path, top_notes, scopes=None):
     # A module or class name the reconstruction binds keeps its witnessed value unless hidden code
     # rebinds it later. Hidden code inside a branch whose header was witnessed runs only when the
@@ -1984,32 +2003,32 @@ def _ghost_facts_code(src, facts, filename):
                 node.decorator_list.insert(pos, A.copy_location(call, node))
         if f.get("kind") == "class":
             top_notes = []
-            fields = _gx_fields(A, node, f, scopes)
+            first, branch = _gx_fields(A, node, f, scopes)
             decorated = any(not _gx_ghostly(A, d) for d in node.decorator_list)
             for at, n, final in _gx_namespace(A, node, f, filename, top_notes, scopes):
                 loc = node.body[-1]
                 node.body.extend(_gx_located(A, st, loc) for st in _gx_standin(A, f, scopes, filename, n, at, final))
             for L in top_notes:
                 node.body.append(_gx_located(A, _gx_note(A, filename, L), node.body[-1]))
-            if fields:  # innermost: it sees the class the class statement made
+            for (st, lst, at), L in branch:
+                _gx_insert(A, st, lst, at, [_gx_note(A, filename, L, "__ghost_field_at__")])
+            if first is not None or branch:  # innermost: it sees the class the class statement made
                 call = A.Call(A.Name("__ghost_built__", A.Load()),
-                              [A.Constant(filename), A.Constant(min(fields)), A.Constant(decorated)], [])
+                              [A.Constant(filename), A.Constant(first), A.Constant(decorated),
+                               A.Tuple([A.Constant(L) for _, L in branch], A.Load())], [])
                 node.decorator_list.append(A.copy_location(call, node))
         else:
             _gx_func(A, node, f, filename, patched)
     top_notes = []
     stale = [n for _, n, _ in _gx_namespace(A, tree, facts, filename, top_notes)]
-    notes = [_gx_note(A, filename, L) for L in top_notes]
-    if notes:
-        # after the docstring and __future__ imports, which must stay first
-        i = 0
-        while i < len(tree.body) and (
-                (i == 0 and isinstance(tree.body[0], A.Expr) and isinstance(tree.body[0].value, A.Constant))
-                or (isinstance(tree.body[i], A.ImportFrom) and tree.body[i].module == "__future__")):
-            i += 1
-        anchor = tree.body[min(i, len(tree.body) - 1)] if tree.body else None
-        for st in reversed(notes):
-            tree.body.insert(i, A.copy_location(st, anchor) if anchor is not None else st)
+    for L in top_notes:
+        # where the hidden statement would run: after the statements before its line (the
+        # docstring and __future__ imports stay first), so not when a witnessed raise ends the
+        # import before it
+        if tree.body:
+            _gx_insert(A, tree.body[0], tree.body, L, [_gx_note(A, filename, L)])
+        else:
+            tree.body.append(_gx_note(A, filename, L))
     A.fix_missing_locations(tree)
     flags = 0
     for name in facts.get("future", ()):
