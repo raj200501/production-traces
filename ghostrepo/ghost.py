@@ -502,12 +502,23 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
         if floor is not None and floor > b0:
             g_i = max(i for i, lv in enumerate(levels) if lv[0] <= floor)
         g = levels[g_i][0]
+        # with the profile, a block that no hidden statement sits in directly ends as witnessed:
+        # falling out of it (a loop's next iteration included) runs no hidden code, so it needs
+        # no closer of its own; a block whose fall-through reaches hidden code passes it outward
+        reach = _reach(prof, levels) if prof else None
+        carry = False
         for idx in range(len(levels) - 1, g_i, -1):
             w, kd, nd = levels[idx]
-            if nd or kd in ("loop", "def", "finally"):
+            p = levels[idx - 1][0]
+            hid = reach is None or nd or carry or w in reach
+            stop = hid and (nd or kd in ("loop", "def", "finally"))
+            if stop:
                 fill.append(f"{_ind(w)}raise {GAP_EXC}({lineno + len(fill)})")
-            if kd in ("try", "except", "tryelse"):
-                fill.append(f"{_ind(levels[idx - 1][0])}finally: __ghost_tryexit__({lineno + len(fill)})")
+            if kd == "try" or (kd in ("except", "tryelse") and (reach is None or p in reach or (hid and not stop))):
+                # a try body that the gap leaves needs a clause, which the gap holds
+                fill.append(f"{_ind(p)}finally: __ghost_tryexit__({lineno + len(fill)})")
+                stop = True
+            carry = hid and not stop
         if g_i > i_def:
             first = region[0] if region else None
             if first is not None and first[1] > g:
@@ -537,6 +548,23 @@ def _stmt_fill(prev_lines: list[str], n: int, lineno: int, run: list[str],
     if len(fill) > n and not unlimited:
         return None
     return fill + [""] * max(0, n - len(fill))
+
+
+def _reach(prof: list[int], levels: list[list]) -> Optional[set]:
+    """The widths of the open blocks that a gap's hidden statements sit in directly: each width
+    where the profile ``prof`` reaches a new low (a deeper hidden statement sits in a block that
+    hidden code opened). None when a low is not an open block's width: the profile does not fit
+    the blocks the prefix leaves open, so it bounds nothing."""
+    widths = {lv[0] for lv in levels}
+    out: set = set()
+    low = None
+    for c in prof:
+        if low is None or c < low:
+            if c not in widths:
+                return None
+            out.add(c)
+            low = c
+    return out
 
 
 def _quote_odd(run: list[str], q: str) -> bool:
@@ -861,7 +889,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
         q = st["str"]["quote"]
         if _quote_odd(run, q) or (n < 1 and not unlimited):
             return None
-        more = _stmt_fill(prev_lines + [q], n - 1, lineno + 1, run, unlimited)
+        more = _stmt_fill(prev_lines + [q], n - 1, lineno + 1, run, unlimited, prof)
         return None if more is None else [q] + more
     in_string = st is not None and st["str"] is not None
     continues = bool(run) and (_quote_odd(run, st["str"]["quote"]) if in_string
@@ -885,7 +913,7 @@ def _gap_fill(prev_lines: list[str], next_line: Optional[str], n: int, lineno: i
             if not s2 and d2 == 0:
                 if n < 1 and not unlimited:
                     return None
-                more = _stmt_fill(rest, n - 1, lineno + 1, run, unlimited)
+                more = _stmt_fill(rest, n - 1, lineno + 1, run, unlimited, prof)
                 return None if more is None else [loud[0]] + more
         if func:
             raise _Rewind(sline)
