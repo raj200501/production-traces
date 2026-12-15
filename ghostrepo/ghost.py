@@ -1188,7 +1188,7 @@ def _stand_in_lost(src: str, lost: Iterable[int], lines: dict[int, str], kept: d
     taken for it is given up from ``kept``), else at the end of the module. A module-level name
     gets one only if something else in the module could answer a lookup of it (another binding,
     a star import, a module ``__getattr__``): the partial-module hooks log every lookup that
-    fails, while an ``except`` clause or an ``is`` test uses a stand-in without a sound. Left
+    fails, while an ``except`` clause or an ``is`` test would use a stand-in silently. Left
     alone: a definition inside a function (the fill there raises), one that a later statement of
     its scope rebinds, and one whose class the reconstruction does not have (looking the class up
     fails, and is logged). None if the result does not compile."""

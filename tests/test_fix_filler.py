@@ -227,6 +227,21 @@ def test_a_definition_the_filler_gives_up_is_a_stand_in_that_logs(tmp_path, py, 
     assert any(h.startswith("gap ") and h.endswith("m.py:7") for h in _hits(log)), _hits(log)
 
 
+def test_each_class_gets_the_stand_ins_of_its_own_definitions(tmp_path, py):
+    known = {1: "class Outer:", 2: "    class Inner:", 3: "        def a(self):", 4: "            return 1",
+             6: "        def b(self):",
+             7: "            return 2 +",    # stale: no longer the real line
+             8: "    def c(self):", 9: "        return 3"}
+    _, kind = build_python_file(known, 9)
+    assert kind == "filled" and sorted(build_python_file.last_lost) == [6, 8]
+    root, log, env = _ghost_known(tmp_path, known, 9)
+    for call, line in (("Outer.Inner().b()", 6), ("Outer().c()", 8)):
+        log.unlink(missing_ok=True)
+        r = _run(py, root, env, f"from pkg.m import Outer\nprint(Outer.Inner().a())\n{call}\n")
+        assert r.stdout.split("\n")[0] == "1" and "__GhostGap__" in r.stderr, (r.stdout, r.stderr)
+        assert any(h.startswith("gap ") and h.endswith(f"m.py:{line}") for h in _hits(log)), _hits(log)
+
+
 def test_a_decorator_the_filler_gives_up_makes_its_definition_a_stand_in(tmp_path, py):
     """Kept, the def alone would bind the undecorated function: ``A().size`` a bound method
     where the real one is 3, and nothing logged."""
