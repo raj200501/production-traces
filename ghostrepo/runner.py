@@ -34,13 +34,16 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # What a run in a reconstruction logs about reaching what the reconstruction does not know, in
 # tiers. Core: it executed a filled gap or imported a stub module. Main, the abstaining grader's
 # signal: core, or it looked up a name a partial module lacks, or a failing run looked up a name the
-# reconstruction defines nowhere, or it read a data file the reconstruction has only in part. Any:
-# also failed imports under a package the reconstruction has and reads of files it does not have,
-# which real repositories produce too (optional dependencies, probing for files), and other
-# programs a test started (which may read the reconstruction's files unmonitored). A child Python
-# that runs without the hooks ("child") is main: a gap there is an unlogged NameError.
+# reconstruction defines nowhere, or it read a data file the reconstruction has only in part, or it
+# found missing a path known to exist ("pathgap") or the __init__.py of a package whose own file
+# the reconstruction does not know ("nsinit"). Any: also failed imports under a package the
+# reconstruction has and probes or reads of paths it does not have, which real repositories
+# produce too (optional dependencies, probing for files), and other programs a test started (which
+# may read the reconstruction's files unmonitored). A child Python that runs without the hooks
+# ("child") is main: a gap there is an unlogged NameError.
 SIGNAL_CORE = ("gap", "stub", "hookfail")
-SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap")
+SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap",
+                             "pathgap")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile", "extproc")
 HOOKFAIL_MARK = "Error in sitecustomize"
 
