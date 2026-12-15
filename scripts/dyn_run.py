@@ -213,7 +213,11 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
     Nor anything at, through or in the install's ``outputs`` and ``output_dirs``
     (``install_outputs``), which the build also copies first: a trace saw the outputs of its own
     install (a version file, egg-info), not the real ones, and no manifest may take one for the
-    reconstruction's. The directories only they populate are given whole, so they are complete."""
+    reconstruction's. The directories only they populate are given whole, so they are complete;
+    the reconstruction makes the empty ones (``dirs``), but not below a path the world knows only
+    by name (a submodule's directory in a directory a trace saw only in a listing). There it would
+    make that path exist, which the hooks take for one copied whole, so a probe of what the
+    reconstruction lacks below it would no longer be a gap."""
     g = ghost_from_world(world)
     whole_dirs = tree_dirs(whole_files)
     outputs, output_dirs = set(outputs), set(output_dirs)
@@ -224,14 +228,55 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
             d = os.path.dirname(d)
         return bool(d) or p in outputs or through_file(p, outputs)
 
+    def below_unmade(p: str) -> bool:
+        d = os.path.dirname(p)
+        while d and d not in g.unmade:
+            d = os.path.dirname(d)
+        return bool(d)
+
     for p in list(g.files):
         # binary files are copied in whole; a trace that printed one saw no lines of it
         if (is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in binary
                 or p in whole_dirs or through_file(p, whole_files) or given(p)):
             del g.files[p]
     g.unmade = {p for p in g.unmade if not given(p)}
-    g.dirs = {d for d in g.dirs if not given(d)}
-    g.complete_dirs |= output_dirs
+    filled = tree_dirs(outputs)  # made by the copies of the outputs anyway
+    shown = {d for d in output_dirs if d in filled or not below_unmade(d)}
+    g.dirs = {d for d in g.dirs if not given(d)} | shown
+    g.complete_dirs |= shown
+    return g
+
+
+def write_regime(dst: str, tree: str, world: dict, whole_files: set, verifier: Iterable[str],
+                 binary: Iterable[str], outputs: Iterable[str] = (), output_dirs: Iterable[str] = (),
+                 complete: bool = False, absent: Iterable[str] = ()) -> GhostRepo:
+    """Build a regime in ``dst`` from the real checkout ``tree`` and return its reconstruction:
+    first what every regime has whole, the ``verifier`` and ``binary`` files and what the install
+    wrote (``outputs``, a link as a link, and ``output_dirs``: ``install_outputs``), then the
+    reconstruction of ``world`` (``regime_ghost``), then ``whole_files``. Unless the regime is
+    ``complete`` (with every file present, a package directory without an ``__init__.py`` has
+    none), the package directories whose ``__init__.py`` is unknown are listed
+    (``write_unknown_inits``): not the install's, nor those known to be ``absent``."""
+    binary, outputs, output_dirs = list(binary), list(outputs), list(output_dirs)
+
+    def copy(p: str) -> None:
+        d = os.path.join(dst, p)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copy2(os.path.join(tree, p), d, follow_symlinks=False)
+
+    os.makedirs(dst, exist_ok=True)
+    for p in sorted(verifier) + binary:
+        s = os.path.join(tree, p)
+        if os.path.lexists(s) and not os.path.isdir(s):
+            copy(p)
+    for p in outputs:
+        copy(p)
+    g = regime_ghost(world, whole_files, set(binary), outputs, output_dirs)
+    g.write(dst)  # with the install's directories regime_ghost keeps
+    for p in whole_files:
+        copy(p)
+    if not complete:
+        write_unknown_inits(dst, set(absent) | set(output_dirs))  # the install's are as it left them
     return g
 
 
@@ -313,7 +358,6 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     W_bin = [p for p in manifest if p not in V and p not in text_set]
     real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
     W_bytes = {p: os.path.getsize(os.path.join(tree, p)) for p in W_text}
-    W_bin_set = set(W_bin)
     # the static facts of every Python file (names and line numbers, no code: ghostrepo.scope)
     static_facts = {}
     for p in W_text:
@@ -544,7 +588,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     W_set = set(W_text)
     empty = {"lines": {}, "lengths": {}, "exists": set()}
     # the control holds every file, so every directory of it is complete: listing one is no gap
-    # (the install's own directories are complete in every regime: regime_ghost)
+    # (the install's own directories are complete in every regime that has them: regime_ghost)
     all_dirs = tree_dirs(manifest)
     regimes: dict[str, tuple[dict, set]] = {
         "control_full": (dict(empty, dirs_exist=all_dirs, complete_dirs=all_dirs), set(W_text))}
@@ -601,26 +645,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
 
     def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:
         dst = os.path.join(work, "regime_" + re.sub(r"[^\w]+", "_", name))
-        os.makedirs(dst, exist_ok=True)
-        for p in sorted(V) + W_bin:
-            s = os.path.join(tree, p)
-            if os.path.lexists(s) and not os.path.isdir(s):
-                dd = os.path.join(dst, p)
-                os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
-                shutil.copy2(s, dd, follow_symlinks=False)
-        for d in artifact_dirs:
-            os.makedirs(os.path.join(dst, d), exist_ok=True)
-        for p in artifacts:  # a link as a link
-            dd = os.path.join(dst, p)
-            os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
-            shutil.copy2(os.path.join(tree, p), dd, follow_symlinks=False)
-        g = regime_ghost(world, whole_files, W_bin_set, artifacts, artifact_dirs)
-        g.write(dst)
-        for p in whole_files:
-            os.makedirs(os.path.dirname(os.path.join(dst, p)) or dst, exist_ok=True)
-            shutil.copy2(os.path.join(tree, p), os.path.join(dst, p), follow_symlinks=False)
-        if name != "control_full":  # with every file present, a missing __init__.py is known missing
-            write_unknown_inits(dst, artifact_dirs)  # as it is in the install's own directories
+        g = write_regime(dst, tree, world, whole_files, V, W_bin, artifacts, artifact_dirs,
+                         complete=name == "control_full")
         kinds = g.summary()
         wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
         kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))

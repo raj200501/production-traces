@@ -10,9 +10,10 @@ become requests, the oracle answers them from the real checkout, and the next ro
 the answers added. It stops when every candidate has a verdict, when a round discloses nothing new,
 or after MAX_ROUNDS.
 
-Starting worlds: ``empty`` (only the verifier, which every regime has whole), ``trace_f0`` (the
-lines one failed trace witnessed) and ``stitch_all`` (all traces of the task). The difference
-between them is what the traces are worth to an environment builder: code nobody has to ask for.
+Starting worlds: ``empty`` (only what every regime has whole: the verifier, the binary files and
+what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and ``stitch_all`` (all
+traces of the task). The difference between them is what the traces are worth to an environment
+builder: code nobody has to ask for.
 
 Usage: python scripts/ask_run.py TASKS_DIR AUDIT_OUT ASK_OUT [--only IID ...] [--workers N] [--shuffle SEED]
 """
@@ -35,11 +36,11 @@ from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import REPOS  # noqa: E402
-from dyn_run import (ghost_from_world, git_apply, is_text_file, is_verifier, patch_paths,  # noqa: E402
-                     pick_sources, read_lines, restore_from, union_worlds, world_part)
+from dyn_run import (git_apply, install_outputs, is_text_file, is_verifier, patch_paths,  # noqa: E402
+                     pick_sources, read_lines, restore_from, union_worlds, world_part, write_regime)
 
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
-from ghostrepo.ghost import GhostRepo, apply_patch_edits, write_unknown_inits  # noqa: E402
+from ghostrepo.ghost import apply_patch_edits  # noqa: E402
 from ghostrepo.runner import TaskEnv, copytree, python_text, unresolved  # noqa: E402
 
 WORK = os.environ.get("GHOST_ASK_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-ask"))
@@ -91,7 +92,6 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     V = {p for p in manifest if is_verifier(p)}
     W_text = [p for p in text if p not in V]
     W_bin = [p for p in manifest if p not in V and p not in text_set]
-    W_bin_set = set(W_bin)
     real_lines = {p: read_lines(os.path.join(tree, p)) for p in W_text}
     W_bytes = sum(os.path.getsize(os.path.join(tree, p)) for p in W_text)
 
@@ -103,14 +103,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
         return
     if audit.get("extra_packages"):
         env.add_packages(audit["extra_packages"])
-    manifest_set = set(manifest)
-    artifacts = []
-    for dp, dns, fns in os.walk(tree):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
-        for fn in fns:
-            rp = os.path.relpath(os.path.join(dp, fn), tree)
-            if rp not in manifest_set:
-                artifacts.append(rp)
+    artifacts, artifact_dirs = install_outputs(tree, manifest)  # given whole, as in the audit's regimes
     tp_tree = os.path.join(work, "real_tp")
     copytree(tree, tp_tree)
     if not git_apply(tp_tree, meta["test_patch"]):
@@ -191,19 +184,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     def build(world: dict, absent: set, tag: str) -> str:
         dst = os.path.join(work, "ask_" + re.sub(r"[^\w]+", "_", tag))
         shutil.rmtree(dst, ignore_errors=True)
-        os.makedirs(dst)
-        for p in sorted(V) + W_bin + artifacts:
-            s = os.path.join(tree, p)
-            if os.path.lexists(s) and not os.path.isdir(s):
-                dd = os.path.join(dst, p)
-                os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
-                shutil.copy2(s, dd, follow_symlinks=False)
-        g = ghost_from_world(world)
-        for p in list(g.files):
-            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in W_bin_set:
-                del g.files[p]
-        g.write(dst)
-        write_unknown_inits(dst, absent)
+        write_regime(dst, tree, world, set(), V, W_bin, artifacts, artifact_dirs, absent=absent)
         return dst
 
     res["W_bytes"] = W_bytes
