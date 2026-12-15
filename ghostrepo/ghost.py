@@ -2380,12 +2380,15 @@ def _ghost_facts_code(src, facts, filename):
             top_notes, mine = [], classes.get(key, {})
             first, branch = _gx_fields(A, node, f, scopes)
             decorated = any(not _gx_ghostly(A, d) for d in node.decorator_list)
+            dels = {t.id for x in _gx_own(A, node) if isinstance(x, A.Delete)
+                    for t in x.targets if isinstance(t, A.Name)}
             for at, n, final in _gx_namespace(A, node, f, filename, top_notes, scopes, mine):
                 sts = _gx_standin(A, f, scopes, filename, n, at, final)
                 d = scopes.get(str(final)) or {}
-                if d.get("name") == n and d.get("kind") in ("def", "async"):
+                if n in dels or (d.get("name") == n and d.get("kind") in ("def", "async")):
                     # a hidden method is bound where it is defined: the body after it may use it
-                    # (__radd__ = __add__; an Enum's _generate_next_value_; del)
+                    # (__radd__ = __add__; an Enum's _generate_next_value_). So is any name the
+                    # body deletes: a witnessed `del _tmp` needs the binding before it.
                     _gx_insert(A, node, node.body, at, sts)
                 else:
                     loc = node.body[-1]

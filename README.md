@@ -473,9 +473,11 @@ measured:
 * **A1** (module and class level): unwitnessed lines there hold whole statements that bind names the
   witnessed code does not bind and do nothing else. Nothing may raise at import, so the fill cannot
   check this. Lookups of the missing names are logged at module level, and at class level with
-  static facts (without them only after the run; see Known holes). With static facts a hidden
-  expression statement (a call), an assignment to an attribute or item, a hidden rebinding and a
-  hidden definition that may register itself
+  static facts (without them only after the run; see Known holes). A witnessed `del` of one is no
+  lookup: at module level, and at class level without static facts, its NameError is caught only
+  after the run, and only if no other file defines the name. With static facts a hidden expression
+  statement (a call), an assignment to an attribute or item, a hidden rebinding and a hidden
+  definition that may register itself
   ([Static facts](#3-static-facts-what-hidden-lines-change-without-running)) are logged where they
   would run. A call whose result is only bound to a name (`email = Column()`) is not, so what the
   call does goes unlogged; the 11.1% under A3 counts neither it nor registering definitions.
@@ -520,8 +522,10 @@ script, and fall into three classes.
   * a hidden docstring, which leaves `__doc__` as `None` at class and module level, and a hidden bare
     annotation in a class nothing builds, which `typing.get_type_hints` then misses;
   * `callable()` on the stand-in for a hidden decorated method (a `@property`) or for a hidden value
-    that is not a literal (`handler = make()`), which is true whatever the real object is, and
-    `isinstance()` on any stand-in asked by library code (the repository's own code gets a gap);
+    that is not a literal (`handler = make()`), which is true whatever the real object is;
+    `inspect.isdatadescriptor()` on the stand-in for a hidden literal taken from the class
+    `__dict__`, which is true; and `isinstance()` on any stand-in asked by library code (the
+    repository's own code gets a gap);
   * discovery that calls `type.__subclasses__(base)` directly, or asks a standard-library class
     (`Exception.__subclasses__()`), a class whose attributes cannot be set, or one that defines
     `__subclasses__` itself.

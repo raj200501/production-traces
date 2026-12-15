@@ -343,20 +343,33 @@ def test_a_hidden_method_with_pure_decorators_is_no_field_of_a_class_built_from_
     assert _drain(log) == ["gap m.py:7", "gap m.py:13"]  # the uses, not the classes' creation
 
 
-DELETED = ("class Square:\n"           # 1
-           "    @staticmethod\n"       # 2 hidden
-           "    def _scale(x):\n"      # 3 hidden
-           "        return 2 * x\n"    # 4 hidden
-           "    SIDE = 3\n"            # 5
-           "    del _scale\n")         # 6
+DELETED = ("import os\n"                # 1
+           "class Square:\n"            # 2
+           "    @staticmethod\n"        # 3 hidden
+           "    def _scale(x):\n"       # 4 hidden
+           "        return 2 * x\n"     # 5 hidden
+           "    _sep = os.sep\n"        # 6 hidden
+           "    for _i in range(3):\n"  # 7 hidden
+           "        pass\n"             # 8 hidden
+           "    SIDE = 3\n"             # 9
+           "    del _scale, _sep\n"     # 10
+           "    if SIDE:\n"             # 11
+           "        del _i\n")          # 12
 
 
-def test_a_hidden_decorated_method_is_bound_where_it_is_defined_for_a_del_after_it(tmp_path, py):
-    script = "from pkg import m\nprint([m.Square.SIDE, hasattr(m.Square, '_scale')])\n"
-    files, hidden = {"pkg/m.py": DELETED}, {"pkg/m.py": {2, 3, 4}}
-    real, ghost, log = _world(tmp_path, files, hidden)
-    assert _run(py, real, script) == "[3, False]"
-    assert _run(py, ghost, script) == "[3, False]" and _drain(log) == []
+def test_a_name_only_hidden_lines_bind_is_bound_where_they_are_for_a_del_after_them(tmp_path, py):
+    # a decorated method, a plain binding and a loop variable: the witnessed del needs them bound
+    script = "from pkg import m\nprint([m.Square.SIDE, [hasattr(m.Square, n) for n in ('_scale', '_sep', '_i')]])\n"
+    hidden = {"pkg/m.py": {3, 4, 5, 6, 7, 8}}
+    real, ghost, log = _world(tmp_path, {"pkg/m.py": DELETED}, hidden)
+    assert _run(py, real, script) == "[3, [False, False, False]]"
+    assert _run(py, ghost, script) == "[3, [False, False, False]]" and _drain(log) == []
+    # a use before the del is still a gap at the hidden line
+    used = DELETED.replace("    SIDE = 3\n", "    SIDE = len(_sep) + 2\n")
+    real, ghost, log = _world(tmp_path / "used", {"pkg/m.py": used}, hidden)
+    script = "import importlib\nprint(show(lambda: importlib.import_module('pkg.m').Square.SIDE))\n"
+    assert _run(py, real, script) == "3"
+    assert _run(py, ghost, script) == "__GhostGap__" and _drain(log) == ["gap m.py:6"]
 
 
 def test_the_facts_say_what_the_loader_looks_up_and_a_patch_keeps_only_what_holds():
