@@ -16,8 +16,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
-from typing import Optional
+from typing import Container, Iterable, Optional
 
 from .ghost import SITECUSTOMIZE
 
@@ -281,12 +282,79 @@ def python_text(tree: str) -> str:
     return "\n".join(texts)
 
 
-def unresolved(tree: str, names: list[str], local_tops: set[str], before: str = "") -> list[str]:
+# Run by an environment's interpreter: the top-level names it imports with no tree on sys.path.
+# pkgutil lists modules and regular packages (in zip archives too), but not namespace packages: any
+# directory on sys.path imports as one. Built-in modules are in the interpreter's own lists, and
+# what .pth files load at startup (namespace package stubs) is in sys.modules.
+_IMPORTABLE_PROBE = r'''
+import json, os, pkgutil, sys
+sys.path[:] = [p for p in sys.path if p]  # -c puts the working directory first
+names = set(sys.builtin_module_names) | set(getattr(sys, "stdlib_module_names", ()))
+names |= {n.split(".")[0] for n in sys.modules} | {m.name for m in pkgutil.iter_modules()}
+for p in sys.path:
+    try:
+        names |= {e for e in os.listdir(p) if e.isidentifier() and os.path.isdir(os.path.join(p, e))}
+    except OSError:  # a zip archive, or a path that does not exist
+        pass
+print(json.dumps(sorted(names)))
+'''
+
+
+def importable_tops(python: str) -> frozenset[str]:
+    """The top-level module names ``python`` imports without any repository tree: the standard
+    library and what is installed. One run of the interpreter, from an empty directory and with no
+    PYTHONPATH. An installed copy of the project would make the project importable; the audit's
+    environments have the hooks of its editable install scrubbed (``TaskEnv.scrub_editable``)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV", "GHOST_"))}
+    with tempfile.TemporaryDirectory(prefix="ghost_tops_") as cwd:
+        p = subprocess.run([python, "-c", _IMPORTABLE_PROBE], cwd=cwd, env=env, capture_output=True,
+                           text=True, timeout=600)
+    if p.returncode != 0:
+        raise RuntimeError(f"{python} could not list its importable modules: {p.stderr[-1000:]}")
+    return frozenset(json.loads(p.stdout))
+
+
+def module_tops(paths: Iterable[str]) -> set[str]:
+    """The top-level module names that repository-relative ``paths`` show: each path's first part
+    and, under ``src/``, its second (``src/pkg/a.py`` shows ``src`` and ``pkg``), without ``.py``."""
+    out = set()
+    for p in paths:
+        parts = p.replace(os.sep, "/").split("/")
+        for x in parts[:2] if parts[0] == "src" else parts[:1]:
+            x = x[:-3] if x.endswith(".py") else x
+            if x.isidentifier():
+                out.add(x)
+    return out
+
+
+class RepoTops:
+    """The top-level module names a grader without the repository takes for the repository's
+    (``unresolved``'s ``local_tops``): every name the environment cannot import without the
+    reconstruction (``importable``, from ``importable_tops``), since a module that is neither
+    installed nor in the standard library can only be the repository's; and, importable or not,
+    the names the reconstruction ``tree`` has, at its root or under ``src/``, and those ``shown``
+    (``module_tops`` of the paths a trace showed). It errs toward the repository: an optional
+    dependency that is not installed counts too, so a run that reports it missing gets no verdict."""
+
+    def __init__(self, importable: Iterable[str], tree: str, shown: Iterable[str] = ()):
+        listed = os.listdir(tree)
+        if os.path.isdir(os.path.join(tree, "src")):
+            listed += ["src/" + x for x in os.listdir(os.path.join(tree, "src"))]
+        self.known = module_tops(listed) | set(shown)
+        self.importable = frozenset(importable)
+
+    def __contains__(self, top: object) -> bool:
+        return top in self.known or top not in self.importable
+
+
+def unresolved(tree: str, names: list[str], local_tops: Container[str], before: str = "") -> list[str]:
     """The missing names (see runner.missing_names) that no Python file in ``tree`` defines.
 
     In a reconstruction, a lookup that fails for a name the reconstruction defines nowhere points
     at the reconstruction (an unwitnessed definition, a star-import from a partial module), not
-    necessarily at the patch. Module attributes count only for modules of the repository.
+    necessarily at the patch. Module attributes and missing modules count only for modules of the
+    repository: those whose top-level name is in ``local_tops`` (a ``RepoTops`` when the grader
+    does not have the repository).
 
     ``before``: the Python source of the reconstruction before the patch was applied
     (``python_text``). A name it defines was witnessed with its definition; if the patched tree
