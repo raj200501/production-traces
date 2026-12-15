@@ -15,7 +15,7 @@ python redteam/classbody/override_resolves_via_mro.py [INTERPRETER]
 ```
 
 The agents attacked two surfaces, class bodies and the file system, and ran out of budget before
-their findings were cross-examined. Every repro below was then re-run from this directory on Python
+their findings were cross-examined. Every repro in the next two sections was then re-run from this directory on Python
 3.13, and on the tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that holds
 pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no main-tier signal (`"differs": true,
 "main_hits": []`).
@@ -74,6 +74,13 @@ prints `"differs": false` since; on Python 3.11.18, 3.12.3 and 3.13 it never div
 | repro | what diverged, with nothing logged | why | against the contract |
 |---|---|---|---|
 | `hooks/partial_builtins_read_raw.py` | code in a module with a hidden line pickles a bound method, a builtin method or an iterator with the C pickler (`pickle.dump`, `pickle.dumps`, `Pickler.dump`), or calls such an object's `__reduce_ex__`: `AttributeError: getattr` (`iter` or `reversed` for an iterator). `copy`, `joblib`, `multiprocessing` and `torch.save` run a frame of their own in between and were not affected | a partial module runs with a dict subclass as `__builtins__` that looks names up in the live builtins module, so that misses can be logged; CPython before 3.11.8 and 3.12.2 (3.9 and 3.10 included) reads `getattr`, `iter`, `reversed` and `__import__` of the running frame from the dict itself, which held only `__import__` | a harness bug: the hooks changed what the interpreter saw. Fixed: the dict holds a copy of the builtins, and `__import__` stays a trampoline that tests can patch |
+
+A review of the fix, and probing a partial module's loader the same way, found more ways the hooks
+show, each unlogged: the dict's copy of the builtins is taken when the module runs, dict methods it
+does not override act on that copy, copies of the dict and of the loader were rebuilt without
+`__init__`, the `__import__` trampoline is a frame of its own, and the loader's type is the
+harness's. Those fixed since (`ea6ab98`, checked by `tests/test_fix_ezyrb.py`, no repro here) and
+those still open are listed under Known holes in the [main README](../README.md#soundness-contract).
 
 ## Fixes, not yet made
 

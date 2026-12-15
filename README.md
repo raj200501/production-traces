@@ -546,7 +546,18 @@ The audit itself found four more:
   iterator with the C pickler failed with a bare `AttributeError` naming the builtin, and nothing
   was logged (EZyRB, under [Reward fidelity](#reward-fidelity)). `copy`, `joblib`,
   `multiprocessing` and `torch.save` run a frame of their own in between and were not affected.
-  Fixed since (`c21e923`).
+  Fixed since (`c21e923`). A review of the fix, and probing the loader the same way, found more of
+  the hooks' objects showing, each silently: copies and deep copies of the mapping, and of a partial
+  module's loader, were rebuilt without `__init__` (the mapping's deep copy wrote into the live
+  builtins, the loader's copy recursed), and on those Pythons the `__import__` trampoline, a frame
+  between an import statement and the import system, took the importer's place in a warning issued
+  at import with `stacklevel=2`. These are fixed (`ea6ab98`). Still unlogged: the storage is a copy
+  taken when the module runs, so a `getattr`, `iter` or `reversed` patched later is not what such a
+  read returns; the trampoline's frame still shows in a frame count (`inspect.stack()`,
+  `sys._getframe(n)`) and in tracebacks; the dict methods the mapping does not override (`update`,
+  `setdefault`, `pop`, `==`) act on its own storage, where in a real module they act on the
+  builtins; and `pkg_resources`, which picks a provider by the type of a module's loader, finds none
+  for a partial module's, so `resource_exists`, `resource_isdir` and `resource_listdir` fail on it.
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
@@ -579,10 +590,11 @@ give the details).
 | first look at partial audit results | the complete control logged every directory listing as a directory gap, because it was built without knowing which directories are complete | the analysis counts no listing in the complete control as a gap (`8881f07`); after the audit, the audit script marks the control's directories complete |
 | silent errors in the whole-file baselines | `fp_base_files` and `fp_gold_files` were built without the footprint's facts about the tree, so jinja2's `PackageLoader` found no `templates` directory in diff_cover and mkdocs and nothing was logged | after the audit, the audit script gives them the footprint's tree facts (`1944dc8`); the numbers above for these two regimes use the old construction |
 | the audit itself: the builder crashed on one task (EXtra-data) | with a file's indentation profile known, a one-line gap at the end of the file that sits deeper than its function's body needs more lines than it has, and the filler tried to widen it over a line past the end (`KeyError`) | at the end of a file a fill takes the lines it needs; the change alters only builds that crashed (`51caf73`). Regression test `test_a_hidden_last_line_inside_nested_blocks_builds_and_raises`. The task's re-run did not finish in time for the results above |
-| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (isolated and fixed since: the last row) | **open**; each is described under [Reward fidelity](#reward-fidelity) |
+| reading the audit's silent errors (`scripts/dyn_silent.py`) | silent false rejects in six more tasks: pytest's probe for `__init__.py` (submitit), the filler dropping a witnessed `def` line to make room for a fill (yamlsettings), numba compiling functions that never ran as Python (vector), flake8 linting the package's own source (flake8-bugbear, logged at the any tier), a malformed path through a file that the builder made a directory (ipopo, logged at the any tier), and EZyRB's pickling tests (isolated and fixed since: the row on isolating them) | **open**, except EZyRB's; each is described under [Reward fidelity](#reward-fidelity) |
 | red team after the audit (agents; every repro re-run on Python 3.13 and on the tasks' Python 3.9) | class-level hidden code changes behaviour with nothing logged (failed lookups, overrides, dunders, dataclass and Enum fields, `hasattr`, definitions that register themselves); existence and size probes of unknown paths are unlogged; paths an `ls` showed with no extension are dropped; namespace stand-ins have no `__file__`; pytest's `__init__.py` probe gets past `nsinit` | **open**: repros in `redteam/` (`2538d74`), prevalence in `results/redteam_classbody_prevalence.json`, fixes sketched in `redteam/README.md` |
 | fact-checking this README against the code (agents) | it said class-level lookups and unknown top-level modules were logged at run time: both are caught only after the run, from the test output, and the audit decided the module check from the real repository's file list; `dyn_silent.py` counted the complete control's directory listings as signals | the text now says what is logged where ([Reward-fidelity audit](#5-reward-fidelity-audit), [Known holes](#soundness-contract)); `dyn_silent.py` counts the control as `analyze_dyn.py` does. **Open**: a module check without the real file list, and `grade`'s handling of a `src/` layout |
 | isolating EZyRB's silent errors (its `fp_base` rebuilt, the pickling tests run with full tracebacks) | a partial module's builtins mapping held only `__import__` in its own storage, where Python 3.9 reads `getattr`, `iter` and `reversed` when a method or an iterator is reduced: code in such a module could not pickle a bound method or an iterator with the C pickler (`AttributeError: getattr`), and nothing was logged (EZyRB's 12 silent false rejects) | the mapping holds a copy of the builtins (`c21e923`). Regression test `tests/test_fix_ezyrb.py`; repro `redteam/hooks/partial_builtins_read_raw.py`. EZyRB re-run alone with the fix: in `fp_base`, `fp_gold` and `fp_both` the gold patch and the four candidates that had been falsely rejected now pass with no main-tier hit; each of these regimes still gives a verdict on 9 of the 12 candidates, now all right, and the other regimes' outcomes are unchanged. The numbers above predate the fix |
+| reviewing the EZyRB fix (agents), then probing the loader the same way | copies and deep copies of a partial module's builtins mapping, and of its loader, were rebuilt without `__init__`: the mapping's deep copy wrote into the live builtins, the loader's copy recursed; on Python 3.9 the `__import__` trampoline took the importer's place in a warning issued at import with `stacklevel=2`; the regression test caught the EZyRB bug only on 3.9 | a copy of the mapping is a plain dict of the builtins, as in a real module; the loader's copies keep their state; the trampoline is filed under the import system's name, which warnings skip; the test checks the mapping's storage on any Python (`ea6ab98`). **Open**, all unlogged ([Known holes](#soundness-contract)): a builtin patched after a partial module ran, the trampoline's frame in a frame count or a traceback, the dict methods the mapping does not override, `pkg_resources` on a partial module's loader |
 
 ## Reproduce
 
@@ -661,7 +673,8 @@ python scripts/figures_memo.py results/llmfill_memorization.json results/figures
   file-system probes). Introspection of hidden text, control flow around gaps, patch application and
   process boundaries were not attacked, and the audit itself found silent errors in the first
   (flake8 and numba reading the filler). Nor were the harness's own hooks, which the interpreter
-  sees too: the audit found a silent bug there as well (EZyRB's builtins).
+  sees too: the audit found a silent bug there as well (EZyRB's builtins), and a review of its fix
+  found more, some still open ([Known holes](#soundness-contract)).
 * The LLM fills come from one model family, and the memorization test uses string literals as the
   probe. The link between recall and grading errors is a correlation across 23 repositories: it
   does not show that recall causes the accuracy (repositories a model knows well may also be easier
