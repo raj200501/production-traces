@@ -536,8 +536,9 @@ script, and fall into three classes.
     `__dict__`, which is true; and `isinstance()` on any stand-in asked by library code (the
     repository's own code gets a gap);
   * discovery that calls `type.__subclasses__(base)` directly, or asks a standard-library class
-    (`Exception.__subclasses__()`), a class whose attributes cannot be set, or one that defines
-    `__subclasses__` itself.
+    (`Exception.__subclasses__()`), a `typing.Protocol` (a runtime check takes every name in a
+    protocol's `__dict__` for a member, so it is left alone), a class whose attributes cannot be
+    set, or one that defines `__subclasses__` itself.
 
   A trajectory that shows a class's header line but hides a statement at the top level of its body
   occurs in 40% of the 4,178 trajectories with a partly seen non-test Python file; one that hides a
