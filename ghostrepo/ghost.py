@@ -30,7 +30,7 @@ import time
 import tokenize
 import warnings
 from dataclasses import dataclass, field
-from typing import Iterable, Optional
+from typing import Container, Iterable, Optional
 
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
@@ -2045,6 +2045,15 @@ def _parents(d: str) -> list[str]:
     return out
 
 
+def through_file(path: str, files: Container[str] = ()) -> bool:
+    """Whether a component of ``path`` before its last is a file: one of ``files``, or a name
+    ending in ``.py``, which the builder takes for a module. No real path runs through a file, but
+    a trace can yield one (``ls FILE`` read as a listing of a directory), and taking its parents
+    for directories turns the file into a directory."""
+    parts = path.split("/")
+    return any(parts[i].endswith(".py") or "/".join(parts[: i + 1]) in files for i in range(len(parts) - 1))
+
+
 @dataclass
 class GhostRepo:
     files: dict[str, GhostFile] = field(default_factory=dict)
@@ -2061,9 +2070,16 @@ class GhostRepo:
         be regular files / directories. ``complete_dirs``: directories known to hold nothing else
         (listing any other directory of the repository is logged as a ``dirgap``). ``facts``: the
         static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on the ones that
-        are reconstructed in part."""
+        are reconstructed in part. A path through a file of ``lines`` or ``files_exist``, or
+        through a ``.py`` name, is malformed and dropped (``through_file``); other names in
+        ``exists`` may be directories (``changelog.d``)."""
+        files_exist = set(files_exist)
+        known = set(lines) | files_exist
+        lines = {p: d for p, d in lines.items() if not through_file(p, known)}
+        exists = {p for p in exists if not through_file(p, known)}
+        files_exist = {p for p in files_exist if not through_file(p, known)}
         g = GhostRepo()
-        g.dirs = set(dirs_exist)
+        g.dirs = {d for d in dirs_exist if not through_file(d, known)}
         g.complete_dirs = set(complete_dirs)
         g.facts = dict(facts or {})
         for path, d in lines.items():

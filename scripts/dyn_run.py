@@ -35,7 +35,7 @@ from common import REPOS
 
 from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from ghostrepo.ghost import (GhostRepo, apply_patch_edits, line_origins, rewritten_lines, split_patch_ops,
-                             write_unknown_inits)
+                             through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import TaskEnv, copytree, python_text, sh, unresolved
 from ghostrepo.scope import scope_facts
@@ -161,6 +161,20 @@ def ghost_from_world(world: dict) -> GhostRepo:
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
                                 files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
                                 complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"))
+
+
+def regime_ghost(world: dict, whole_files: set, binary: set) -> GhostRepo:
+    """The reconstruction a regime's build writes from ``world``: without the verifier and
+    ``binary`` files, copied from the real tree before it is written, nor ``whole_files``, copied
+    after. A path through a whole file goes too: written first, it would make the file a directory
+    and the copy would land inside it."""
+    g = ghost_from_world(world)
+    for p in list(g.files):
+        # binary files are copied in whole; a trace that printed one saw no lines of it
+        if (is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in binary
+                or through_file(p, whole_files)):
+            del g.files[p]
+    return g
 
 
 def pick_sources(iid: str, trajs: list[dict]) -> tuple[random.Random, dict]:
@@ -533,11 +547,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 dd = os.path.join(dst, p)
                 os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
                 shutil.copy2(s, dd, follow_symlinks=False)
-        g = ghost_from_world(world)
-        for p in list(g.files):
-            # binary files are copied in whole above; a trace that printed one saw no lines of it
-            if is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in W_bin_set:
-                del g.files[p]
+        g = regime_ghost(world, whole_files, W_bin_set)
         g.write(dst)
         for p in whole_files:
             os.makedirs(os.path.dirname(os.path.join(dst, p)) or dst, exist_ok=True)
