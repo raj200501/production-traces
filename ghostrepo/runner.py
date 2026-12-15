@@ -38,7 +38,8 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # signal: core, or it looked up a name a partial module lacks, or a failing run looked up a name the
 # reconstruction defines nowhere, or it read a data file the reconstruction has only in part, or it
 # found missing, or used otherwise, a path known to exist that the reconstruction lacks or a path
-# below one, or could not run a file of the repository ("pathgap"), or it looked for the
+# below one or below a name it knows only to exist (written empty, it may be a directory), or could
+# not run a file of the repository ("pathgap"), or it looked for the
 # __init__.py of a package whose own file the reconstruction does not know, or asked the package
 # for what that file gives ("nsinit"). Any: also failed imports under a package the
 # reconstruction has and probes or reads of paths it does not have, which real repositories
