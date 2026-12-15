@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -214,6 +215,60 @@ def sh(cmd, cwd=None, env=None, timeout=None, input=None) -> tuple:
     except subprocess.TimeoutExpired as ex:
         out = (ex.stdout or b"") + (ex.stderr or b"")
         return "timeout", out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out)
+
+
+# A test run that has logged this many core-tier records is stopped. Its verdict is withheld by the
+# abstaining grader already, and a gap a program retries without end runs until the timeout: a
+# multiprocessing pool whose initializer is a gap respawns its workers for ever (EXtra-data's
+# ignore_sigint, about 47 workers a second, each logging the gap). In the audit's 24,276 runs and
+# the 3,808 runs of the first re-run, no run logged more than 76 core-tier records.
+STORM_LIMIT = 1000
+
+
+def run_watched(cmd, cwd=None, env=None, timeout=None, hit_log: Optional[str] = None,
+                limit: int = STORM_LIMIT, poll: float = 0.25) -> tuple:
+    """Run a test command and return ``(rc, output)`` as ``sh`` does (stdout, then stderr).
+
+    The command runs in a session of its own. It is stopped, with every process of its session,
+    at the timeout (rc ``"timeout"``) or once ``hit_log`` holds ``limit`` core-tier records (rc
+    ``"storm"``); what it printed until then is returned. Processes of the session still running
+    when the command exits (servers a test left behind) are stopped too."""
+    with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fo, stderr=fe, stdin=subprocess.DEVNULL,
+                             start_new_session=True)
+        t0 = time.monotonic()
+        off, core, rest, why = 0, 0, b"", None
+        while why is None:
+            try:
+                p.wait(timeout=poll)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if timeout is not None and time.monotonic() - t0 > timeout:
+                why = "timeout"
+            elif hit_log:
+                try:
+                    with open(hit_log, "rb") as fh:
+                        fh.seek(off)
+                        data = fh.read()
+                except OSError:
+                    data = b""
+                if data:
+                    off += len(data)
+                    lines = (rest + data).split(b"\n")
+                    rest = lines.pop()
+                    core += sum(1 for ln in lines if ln.split(b" ", 1)[0].decode("ascii", "replace") in SIGNAL_CORE)
+                    if core >= limit:
+                        why = "storm"
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        p.wait()
+        fo.seek(0)
+        fe.seek(0)
+        out = (fo.read() + fe.read()).decode("utf-8", "replace")
+    return (why if why else p.returncode), out
 
 
 def parse_statuses(out: str, known: set[str]) -> dict[str, str]:
@@ -725,7 +780,7 @@ class TaskEnv:
             pytest_args.insert(1 + pytest_args.index("pytest"), "--no-cov")
         cmd = [self.py, *pytest_args]
         t0 = time.time()
-        rc, out = sh(cmd, cwd=tree, env=env, timeout=timeout)
+        rc, out = run_watched(cmd, cwd=tree, env=env, timeout=timeout, hit_log=hit_log)
         st = parse_statuses(out, known)
         hits: dict[str, int] = {}
         examples: list[str] = []
