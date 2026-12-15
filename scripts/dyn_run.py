@@ -127,6 +127,7 @@ def tree_dirs(paths) -> set[str]:
 
 def union_worlds(ws: list[dict]) -> dict:
     lines: dict[str, dict[int, str]] = {}
+    held: dict[str, set] = {}  # lines the union has only as a blank stand-in for a comment
     lengths: dict[str, int] = {}
     exists: set[str] = set()
     facts: dict[str, set] = {k: set() for k in TREE_FACTS}
@@ -135,19 +136,28 @@ def union_worlds(ws: list[dict]) -> dict:
         static.update(w.get("facts") or {})
         for p, d in w["lines"].items():
             tgt = lines.setdefault(p, {})
+            h, wh = held.setdefault(p, set()), set((w.get("withheld") or {}).get(p, ()))
             for k, v in d.items():
-                tgt.setdefault(k, v)
+                if k in wh:
+                    if k not in tgt:
+                        tgt[k] = v
+                        h.add(k)
+                elif k not in tgt or k in h:  # a world that shows the text wins over a stand-in
+                    tgt[k] = v
+                    h.discard(k)
         for p, n in w["lengths"].items():
             lengths.setdefault(p, n)
         exists.update(w["exists"])
         for k in TREE_FACTS:
             facts[k].update(w.get(k, ()))
-    return {"lines": lines, "lengths": lengths, "exists": exists, **facts, "facts": static or None}
+    return {"lines": lines, "withheld": {p: h for p, h in held.items() if h}, "lengths": lengths,
+            "exists": exists, **facts, "facts": static or None}
 
 
 def world_part(w: dict, keep) -> dict:
     return {
         "lines": {p: d for p, d in w["lines"].items() if keep(p)},
+        "withheld": {p: h for p, h in (w.get("withheld") or {}).items() if keep(p)},
         "lengths": {p: n for p, n in w["lengths"].items() if keep(p)},
         "exists": {p for p in w["exists"] if keep(p)},
         "files_exist": {p for p in w.get("files_exist", ()) if keep(p)},
@@ -160,7 +170,8 @@ def world_part(w: dict, keep) -> dict:
 def ghost_from_world(world: dict) -> GhostRepo:
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
                                 files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
-                                complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"))
+                                complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"),
+                                withheld=world.get("withheld"))
 
 
 def regime_ghost(world: dict, whole_files: set, binary: set) -> GhostRepo:
@@ -427,6 +438,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         opened_files = facts["opened"]
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):
             lines: dict[str, dict[int, str]] = {}
+            held: dict[str, list[int]] = {}
             whole: set[str] = set()
             for p in W_text:
                 if not p.endswith(".py"):
@@ -452,15 +464,19 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                         keep = select("\n".join(rl) + "\n", ex)
                     lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
                     # where top-level statements end: blank/comment lines between them, as blanks
+                    # (the comments' text withheld)
                     for k in layout_lines("\n".join(rl) + "\n"):
                         if 1 <= k <= len(rl) and k not in lines[p]:
                             lines[p][k] = ""
+                            if rl[k - 1]:
+                                held.setdefault(p, []).append(k)
                 elif p in executed or p in opened_files:
                     whole.add(p)  # imported but nothing executable ran (e.g. an empty __init__.py)
             for p in whole:
                 lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
             footprints[label + grain] = {
                 "lines": lines,
+                "withheld": held,
                 "lengths": {p: len(real_lines[p]) for p in lines},
                 "exists": set(lines),
                 "files": sorted(set(lines)),
@@ -478,7 +494,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     res["footprint_degenerate"] = sorted(k for k, v in footprints.items() if v["ran_tests"] and not v["traced_files"])
     # keep the footprints next to the result (small): what an owner would have to disclose
     with gzip.open(os.path.join(out_dir, f"{iid}.fp.pkl.gz"), "wb") as fh:
-        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "lengths", "files") + TREE_FACTS}
+        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "withheld", "lengths", "files") + TREE_FACTS}
                      for k, v in footprints.items()}, fh)
 
     # -- disclosure regimes -------------------------------------------------------------------

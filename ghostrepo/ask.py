@@ -555,7 +555,9 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     static facts are disclosed (``ghostrepo.scope``: names and line numbers): without them a module
     whose import-time code is all disclosed still counts as partial, since a hidden line after a
     def header might be dedented, and every lookup of a name it lacks stays a signal no further
-    disclosure can answer. Returns what is new: counts of lines and facts, the sets of absent
+    disclosure can answer. Comments disclosed blank are recorded in ``withheld``, created if
+    missing; a request that reads a Python file as text (the whole file, or a line of it that is
+    withheld) discloses them. Returns what is new: counts of lines and facts, the sets of absent
     directories and gone names, and the disclosed line numbers per file."""
     from .scope import scope_facts
 
@@ -563,9 +565,12 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("absent", set),
                        ("gone", set)):
         world.setdefault(key, empty())
+    world["withheld"] = {p: set(ks) for p, ks in (world.get("withheld") or {}).items()}
     requests = list(requests)
     new_lines = new_facts = 0
-    shown: dict[str, list[int]] = {}
+    shown: dict[str, set[int]] = {}
+    reveal = {r[1] for r in requests if (r[0] == "file" and r[1].endswith(".py"))
+              or (r[0] == "line" and r[2] in world["withheld"].get(r[1], ()))}
     for p, ls in oracle.texts(oracle.answer(requests)).items():
         if is_verifier(p) or p not in real_lines:
             continue
@@ -580,9 +585,18 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
             if k not in cur:
                 cur[k] = v
                 new_lines += 1
-                shown.setdefault(p, []).append(k)
+                shown.setdefault(p, set()).add(k)
+                if v == "" and real_lines[p][k - 1] != "":
+                    world["withheld"].setdefault(p, set()).add(k)
         world["lengths"][p] = len(real_lines[p])
         world["exists"].add(p)
+    for p in reveal:
+        if p not in real_lines or is_verifier(p):
+            continue
+        for k in world["withheld"].pop(p, ()):
+            world["lines"][p][k] = real_lines[p][k - 1]
+            new_lines += k not in shown.get(p, ())
+            shown.setdefault(p, set()).add(k)
     # a directory listing: every file in it exists (contents still unknown)
     for d, fs in oracle.listings(requests).items():
         if d not in world["complete_dirs"]:

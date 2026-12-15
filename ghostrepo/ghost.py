@@ -34,7 +34,9 @@ from typing import Container, Iterable, Optional
 
 GAP_EXC = "__GhostGap__"
 PARTIAL_MANIFEST = ".ghost_partial"  # modules whose top-level code is incomplete, one per line
-KNOWN_SIDECAR = ".ghost_known.json"  # per filled file: which line numbers are witnessed code
+# per filled file: which line numbers are witnessed code ("kept"); per file with comments disclosed
+# blank: which lines ("withheld"; a file with no "kept" has all its code)
+KNOWN_SIDECAR = ".ghost_known.json"
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
 NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name: maybe directories
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
@@ -911,6 +913,7 @@ class GhostFile:
     module_gap: bool = False  # top-level statements are missing: module names may be undefined
     name_only: bool = False  # known only to exist: a data file, or a directory with a dot in its name
     kept_lines: Optional[list] = None  # witnessed line numbers that survived repair (filled files)
+    withheld: Optional[list] = None  # lines it has as blank stand-ins for comments never disclosed
 
 
 _FILL_FLAGS: dict[str, bool] = {}
@@ -1397,17 +1400,20 @@ if _ghost_partial or _ghost_nsdirs:
 # Who is reading or listing: the innermost frame that is not plumbing decides. The import system,
 # package-metadata discovery, source display (tracebacks, linecache) and the test runner itself
 # read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob,
-# tokenize.open and resource readers act for whoever called them ("neutral": linecache, or a linter
-# reading source); any other frame, the program's code or a library it called, is the program
-# reading data.
+# resource readers, tokenize.open (how linters read a file) and inspect act for whoever called
+# them ("neutral": linecache, or a linter reading source); any other frame, the program's code
+# or a library it called, is the program reading data.
 _ghost_tool_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/_pytest/", "/pluggy/", "/coverage/", "/importlib/metadata", "/importlib_metadata/",
     "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/traceback.py"))
 _ghost_neutral_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/os.py", "/posixpath.py", "/ntpath.py", "/genericpath.py", "/pathlib.py", "/pathlib/", "/glob.py",
     "/fnmatch.py", "/shutil.py", "/_pyio.py", "/io.py", "/codecs.py", "/functools.py", "/contextlib.py",
-    "/tokenize.py", "/importlib/resources", "/importlib/readers.py", "/importlib/_adapters.py",
-    "/importlib/_common.py", "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/"))
+    "/importlib/resources", "/importlib/readers.py", "/importlib/_adapters.py", "/importlib/_common.py",
+    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/", "/tokenize.py", "/inspect.py"))
+# A loader's readers serve the import (get_code compiling what it reads) and anyone else who calls
+# them: pkgutil.get_data, a documentation tool's loader.get_source. They act for their caller.
+_ghost_load_reads = ("get_data", "get_source", "open_resource")
 def _ghost_by_importer():
     try:
         f = _gsys._getframe(1)
@@ -1418,7 +1424,9 @@ def _ghost_by_importer():
         fn = f.f_code.co_filename
         if fn != _ghost_here:
             if fn.startswith("<frozen "):
-                if fn.startswith(("<frozen importlib", "<frozen zipimport")):
+                if fn.startswith(("<frozen importlib", "<frozen zipimport")) and (
+                        f.f_code.co_name not in _ghost_load_reads
+                        or f.f_back is None or f.f_back.f_code.co_name == "get_code"):
                     return True
             elif rootp and _gos.path.realpath(fn).startswith(rootp):
                 return False  # the repository's own code (or its tests)
@@ -1474,6 +1482,7 @@ def _ghost_absent(rel):
 # part ("datagap"), or a path it does not have at all (see above), is logged: such a read can fail
 # or return wrong content that looks like an ordinary bug.
 _ghost_data_manifest = _gos.path.join(_ghost_root, ".ghost_partial_data") if _ghost_root else None
+_ghost_data = set()
 if _ghost_data_manifest and _gos.path.exists(_ghost_data_manifest):
     try:
         with open(_ghost_data_manifest) as _gfh:
@@ -2130,6 +2139,208 @@ def _ghost_facts_code(src, facts, filename):
 '''
 
 
+# Code read without being run. The filler logs only when it runs; a reader that takes a function's
+# code instead of running it gets the filler in place of the real code, and nothing is logged.
+# numba compiles functions from their bytecode and never compiles filler (it refuses the gap
+# exception and cannot type the gap helpers), so compiling filler is a gap where it stands, and a
+# global the module may lack is looked up as running code would look it up. inspect.getsourcelines
+# (and getsource) hands source to its caller: a span with a line the reconstruction does not know,
+# or has only as a blank in place of a comment, is a data gap, unless a tool reads it (pytest
+# showing a failure). Two readers take more or less than the span: before 3.13 inspect finds a
+# class by name, so a class of that name the reconstruction lacks may be the one it would return;
+# typeguard reads the whole module to compile one function, which needs only the code of the scopes
+# around it. Whole-file readers, linters reading through tokenize.open among them, go through the
+# open hook. Patched on import, in reconstructions.
+_READ_HOOKS = r'''
+_ghost_open = open  # bound now: a test may mock open later
+_ghost_known = None
+def _ghost_rel(path):
+    return _gos.path.relpath(_gos.path.realpath(path), _gos.path.realpath(_ghost_root)).replace(_gos.sep, "/")
+def _ghost_unknown(path, ks, text=True):
+    # the first of the lines ks of path whose code the reconstruction lacks, or with text, whose
+    # text: it writes blank lines in place of comments never disclosed; None if it has them all
+    global _ghost_known
+    if _gos.path.realpath(path) not in _ghost_data:
+        return None
+    if _ghost_known is None:
+        import json
+        try:
+            with _ghost_open(_gos.path.join(_ghost_root, ".ghost_known.json")) as fh:
+                _ghost_known = {p: (set(e["kept"]) if "kept" in e else None, set(e.get("withheld", ())))
+                                for p, e in json.load(fh).items()}
+        except Exception:
+            _ghost_known = {}
+    kept, held = _ghost_known.get(_ghost_rel(path), (set(), ()))
+    for k in ks:
+        if (kept is not None and k not in kept) or (text and k in held):
+            return k
+    return None
+_ghost_tg = _gos.sep + "typeguard" + _gos.sep
+def _ghost_compiled_alone():
+    # typeguard's @typechecked (its instrument(f)) reads the whole module and compiles f alone from
+    # its tree; f for that reader, None for any other
+    f = _gsys._getframe(1)
+    while f is not None and (f.f_code.co_filename == _ghost_here
+                             or f.f_code.co_filename.endswith(_gos.sep + "inspect.py")):
+        f = f.f_back
+    if f is not None and f.f_code.co_name == "instrument" and _ghost_tg in f.f_code.co_filename:
+        fn = f.f_locals.get("f")
+        return fn if hasattr(fn, "__code__") else None
+    return None
+def _ghost_alone_lines(path, first, n):
+    # what compiling the definition that starts at line ``first`` alone takes from the module: all
+    # but the other definitions, which typeguard drops or (nested off the path to it) compiles
+    # apart; their names it keeps. Only static facts tell definitions from hidden code around
+    # them; None without facts of the file
+    fx = _ghost_facts.get(_ghost_rel(path)) or {}
+    spans = [(min([int(k)] + list(s.get("decorators", ()))), s.get("end", int(k)), int(k))
+             for k, s in fx.get("scopes", {}).items()]
+    ends = [e for a, e, _ in spans if a == first]
+    if not ends:
+        return None
+    end, skip = max(ends), set()
+    for a, e, k in spans:
+        if not (a <= first <= e or first <= a <= e <= end):  # neither around it nor inside it
+            skip.update(j for j in range(a, e + 1) if j != k)
+    return [k for k in range(1, n + 1) if k not in skip]
+def _ghost_rival_lines(mod, path, cls, lines, lnum):
+    # Before 3.13 inspect finds a class by name in the module text, not by where it was defined:
+    # the first class of its qualname (an older inspect: the first top-level line a regex matches,
+    # else the least indented). The lines that may hold a class it would take instead: with static
+    # facts, the lines of the classes of that name and of the definitions around them (they make
+    # the qualname); without, every line one could be on
+    upto = lnum if (hasattr(mod, "_ClassFinder") or not lines[0][:1].isspace()) else 1 << 30
+    fx = _ghost_facts.get(_ghost_rel(path))
+    if fx is None:
+        import linecache
+        return range(1, min(upto, len(linecache.getlines(path)) + 1))
+    sc = [(int(k), s) for k, s in fx.get("scopes", {}).items()]
+    rivals = [k for k, s in sc if s.get("kind") == "class" and s.get("name") == cls.__name__ and k < upto]
+    return sorted({k for k, s in sc for r in rivals if k <= r <= s.get("end", k)})
+def _ghost_read_gap(mod, obj, path, lines, lnum):
+    # the first line the reconstruction lacks of what getsourcelines hands its caller
+    if not lnum:  # a whole module
+        fn = _ghost_compiled_alone()
+        if fn is None:
+            return _ghost_unknown(path, range(1, len(lines) + 1))
+        ks = None
+        if _gos.path.realpath(fn.__code__.co_filename) == _gos.path.realpath(path):
+            ks = _ghost_alone_lines(path, fn.__code__.co_firstlineno, len(lines))
+        return _ghost_unknown(path, range(1, len(lines) + 1) if ks is None else ks, text=False)  # a tree
+    k = _ghost_unknown(path, range(lnum, lnum + len(lines)))
+    if k is None and _gsys.version_info < (3, 13) and mod.isclass(obj):
+        k = _ghost_unknown(path, _ghost_rival_lines(mod, path, obj, lines, lnum), text=False)
+    return k
+def _ghost_like(f, orig):
+    # a patched function answers to the real one's name: pickle (by reference) finds it there
+    for a in ("__module__", "__name__", "__qualname__", "__doc__"):
+        if hasattr(orig, a):
+            setattr(f, a, getattr(orig, a))
+    return f
+def _ghost_patch_inspect(mod):
+    orig = mod.getsourcelines
+    def getsourcelines(object):
+        lines, lnum = orig(object)
+        try:
+            obj = mod.unwrap(object)
+            path = mod.getsourcefile(obj)
+            k = path and _ghost_read_gap(mod, obj, path, lines, lnum)
+            if k and not _ghost_by_importer():
+                _ghost_note("datagap", _gos.path.realpath(path) + ":" + str(k))
+        except Exception as ex:
+            _ghost_note("hookfail", "getsource " + type(ex).__name__)
+        return lines, lnum
+    mod.getsourcelines = _ghost_like(getsourcelines, orig)
+_ghost_compiled = set()
+def _ghost_compile_check(code, glb):
+    # numba compiles ``code`` and the code nested in it: log what running it would log first
+    import dis
+    b = glb.get("__builtins__") if isinstance(glb, dict) else None
+    b = b if isinstance(b, _GhostBuiltins) else None
+    todo = [code]
+    while todo:
+        co = todo.pop()
+        if co in _ghost_compiled:
+            continue
+        _ghost_compiled.add(co)
+        todo.extend(c for c in co.co_consts if isinstance(c, type(code)))
+        if b is None and not any(x.startswith(("__GhostGap__", "__ghost_")) for x in co.co_names):
+            continue
+        line, gap = co.co_firstlineno, None
+        for ins in dis.get_instructions(co):
+            k = getattr(ins, "line_number", ins.starts_line)  # 3.13 made starts_line a flag
+            if k is not None:
+                line = k
+            if ins.opname not in ("LOAD_GLOBAL", "LOAD_NAME"):
+                continue
+            if ins.argval.startswith(("__GhostGap__", "__ghost_")):
+                gap = line if gap is None else gap
+            elif b is not None and ins.argval not in glb:
+                try:
+                    b[ins.argval]  # logs the miss of a name a hidden line may bind
+                except KeyError:
+                    pass
+        if gap is not None:
+            _ghost_note("gap", co.co_filename + ":" + str(gap))
+def _ghost_patch_numba(mod):
+    # FunctionIdentity.from_function: numba's one way to a function's bytecode, for every compile
+    fi = mod.FunctionIdentity
+    orig = fi.from_function.__func__
+    def from_function(cls, pyfunc):
+        self = orig(cls, pyfunc)
+        try:
+            _ghost_compile_check(self.code, getattr(self.func, "__globals__", None))
+        except Exception as ex:
+            _ghost_note("hookfail", "numba " + type(ex).__name__)
+        return self
+    fi.from_function = classmethod(_ghost_like(from_function, orig))
+# patched when imported (numba.bytecode: numba before 0.49)
+_ghost_patches = {"inspect": _ghost_patch_inspect, "numba.core.bytecode": _ghost_patch_numba,
+                  "numba.bytecode": _ghost_patch_numba}
+class _GhostPatchLoader:
+    def __init__(self, inner, patch):
+        self._inner = inner
+        self._patch = patch
+    def create_module(self, spec):
+        return self._inner.create_module(spec)
+    def exec_module(self, module):
+        self._inner.exec_module(module)
+        try:
+            self._patch(module)
+        except Exception as ex:  # never silently: what the module reads goes unchecked
+            _ghost_note("hookfail", "patch " + module.__name__ + " " + type(ex).__name__)
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+class _GhostPatchFinder:
+    # asks the finders after it, the partial finder among them (a repository's own numba is
+    # reconstructed too); that one asks every finder, so a name being found here is left to it
+    _busy = set()
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        patch = _ghost_patches.get(name)
+        if patch is None or name in cls._busy:
+            return None
+        cls._busy.add(name)
+        try:
+            for f in _gsys.meta_path:
+                if f is cls or f is _GhostMissingFinder or not hasattr(f, "find_spec"):
+                    continue
+                spec = f.find_spec(name, path, target)
+                if spec is not None:
+                    if hasattr(spec.loader, "exec_module"):
+                        spec.loader = _GhostPatchLoader(spec.loader, patch)
+                    return spec
+        finally:
+            cls._busy.discard(name)
+        return None
+if _ghost_data:
+    for _gname, _gpatch in _ghost_patches.items():
+        if _gname in _gsys.modules:
+            _gpatch(_gsys.modules[_gname])
+    _gsys.meta_path.insert(0, _GhostPatchFinder)
+'''
+
+
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
@@ -2346,7 +2557,7 @@ def _ghost_child_hook(ev, args):
         pass
 if _ghost_root and _ghost_log:
     _gsys.addaudithook(_ghost_child_hook)
-''' + _PARTIAL_HOOKS + _FACTS_HOOKS
+''' + _PARTIAL_HOOKS + _FACTS_HOOKS + _READ_HOOKS
 
 
 def _parents(d: str) -> list[str]:
@@ -2421,7 +2632,8 @@ class GhostRepo:
     @staticmethod
     def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str],
                    files_exist: Iterable[str] = (), dirs_exist: Iterable[str] = (),
-                   complete_dirs: Iterable[str] = (), facts: Optional[dict] = None) -> "GhostRepo":
+                   complete_dirs: Iterable[str] = (), facts: Optional[dict] = None,
+                   withheld: Optional[dict] = None) -> "GhostRepo":
         """``exists``: paths known to exist (a trace's ``ls`` does not say which are directories, so
         only names with an extension become files; the others are ``unmade``, and a run that finds
         one missing logs a ``pathgap``). ``files_exist`` / ``dirs_exist``: paths known to
@@ -2430,7 +2642,9 @@ class GhostRepo:
         static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on the ones that
         are reconstructed in part. A path through a file of ``lines`` or ``files_exist``, or
         through a ``.py`` name, is malformed and dropped (``through_file``); other names in
-        ``exists`` may be directories (``changelog.d``)."""
+        ``exists`` may be directories (``changelog.d``). ``withheld``: {path: lines} disclosed
+        blank whose real text is not (comments between statements): no code, but a program
+        reading the file as text reads something else there, so such a read is logged."""
         files_exist = set(files_exist)
         known = set(lines) | files_exist
         lines = {p: d for p, d in lines.items() if not through_file(p, known)}
@@ -2460,9 +2674,14 @@ class GhostRepo:
                 n = max(total or 0, max(d) if d else 0)
                 src = "\n".join(d.get(k, "") for k in range(1, n + 1)) + ("\n" if n else "")
                 kind = "nonpy"
+            held = None
+            if kind in ("exact", "filled") and (withheld or {}).get(path):
+                # only lines the file has blank: in a union of worlds another one may show the text
+                has = set(kept_lines) if kind == "filled" else set(range(1, (total or 0) + 1))
+                held = sorted(k for k in set(withheld[path]) if k in has and d.get(k) == "") or None
             g.files[path] = GhostFile(path, src, kind, witnessed=len(d), total=total, kept=kept,
                                       module_gap=kind in ("filled", "init_stub") and module_gap,
-                                      kept_lines=kept_lines if kind == "filled" else None)
+                                      kept_lines=kept_lines if kind == "filled" else None, withheld=held)
         exists = {p for p in exists if not _misread(p)} - _listing_noise(exists)
         dirs = {os.path.dirname(p) for p in list(lines) + list(exists)}
         dirs |= {d2 for d in dirs | g.dirs for d2 in _parents(d)}
@@ -2530,11 +2749,14 @@ class GhostRepo:
         # are not the real source)
         partial_data = sorted(p for p, gf in self.files.items()
                               if (gf.kind == "nonpy" and (gf.total is None or gf.witnessed < gf.total))
-                              or (p.endswith(".py") and gf.kind in ("filled", "stub", "init_stub")))
+                              or (p.endswith(".py") and gf.kind in ("filled", "stub", "init_stub")) or gf.withheld)
         with open(os.path.join(root, PARTIAL_DATA_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in partial_data))
         known = {p: {"kept": gf.kept_lines, "total": gf.total}
                  for p, gf in self.files.items() if gf.kind == "filled" and gf.kept_lines is not None}
+        for p, gf in self.files.items():
+            if gf.withheld:  # an exact file's entry has no "kept"
+                known.setdefault(p, {"total": gf.total})["withheld"] = gf.withheld
         with open(os.path.join(root, KNOWN_SIDECAR), "w") as fh:
             json.dump(known, fh)
         facts = {p: self.facts[p] for p in partial if self.facts.get(p) and self.files[p].kind == "filled"}
@@ -2830,6 +3052,16 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
             pdata.discard(old_path)
             continue
         src = os.path.join(root, old_path)
+        if entry is not None and "kept" not in entry:
+            # all of its code known, comments withheld: edited as text below, the lines carried
+            origin = line_origins(entry.get("total") or 0, info["hunks"])
+            held = set(entry.get("withheld", ()))
+            held = [i + 1 for i, o in enumerate(origin) if o in held]
+            if held:
+                side[info["path"]] = {"total": len(origin), "withheld": held}
+            else:
+                pdata.discard(old_path)
+            continue
         if entry is not None and info["hunks"] and os.path.exists(src):
             with open(src, encoding="utf-8", errors="surrogateescape") as fh:
                 glines = fh.read().split("\n")
@@ -2845,10 +3077,16 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                 os.makedirs(os.path.dirname(dst) or root, exist_ok=True)
                 with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
                     fh.write(built)
+                has = set(build_python_file.last_kept_lines or ()) if kind == "filled" else None
+                held = set(entry.get("withheld", ()))
+                held = [i + 1 for i, o in enumerate(line_origins(total, info["hunks"]))
+                        if o in held and (has is None or i + 1 in has)]
                 if kind == "filled":
                     side[info["path"]] = {"kept": build_python_file.last_kept_lines, "total": new_total}
                     if f_new is not None:
                         facts_all[info["path"]] = f_new
+                if held:
+                    side.setdefault(info["path"], {"total": new_total})["withheld"] = held
                 if partial is None:
                     try:
                         with open(partial_path) as fh:
@@ -2859,7 +3097,7 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
                 if kind == "filled" and build_python_file.last_module_gap:
                     partial.add(info["path"])
                 pdata.discard(old_path)
-                if kind == "filled":
+                if kind == "filled" or held:
                     pdata.add(info["path"])
                 wrote.append(info["path"])
                 continue

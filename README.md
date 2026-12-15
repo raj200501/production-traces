@@ -536,7 +536,21 @@ The audit itself found four more:
   (vector). A test that lints the package's own source reads the filler's lines as text (flake8 on
   flake8-bugbear). Both are under [Reward fidelity](#reward-fidelity). The same holds for any tool
   that reads code without running it in a monitored Python frame: a separate process, a compiler of
-  bytecode, or `inspect`, `linecache` and `tokenize`.
+  bytecode, or `inspect`, `linecache` and `tokenize`. Since the audit, the hooks check three such
+  readers where they read (repro: `redteam/readers/`): numba's entry to a function's bytecode logs a
+  `gap` for filler in the code it compiles (and an `undef` for a global the partial module may lack);
+  `inspect.getsource` logs a `datagap` when the lines it returns include one the reconstruction does
+  not know (before Python 3.13 it finds a class by name, so a class of that name the reconstruction
+  lacks counts too; typeguard's `@typechecked` reads the whole module but needs only the code of the
+  scopes around the function it compiles); a read through `tokenize.open`, which is how flake8 reads
+  a file, or through a module's loader (`loader.get_source`, `pkgutil.get_data`) counts as the
+  program reading data, in a child Python with the hooks too (bugbear's flake8). The footprints
+  disclose the comments between top-level statements as blank lines, so a file they hold whole still
+  differs from the real one in its comments (a license header): the audit built such files as exact
+  and logged nothing when they were read as text. They are now partial data, and the comments a
+  run reads are disclosed on demand. Still unchecked: reads through `linecache` (taken for source
+  display), docstrings (their unknown lines stay blank), and readers outside a hooked Python (`ruff`,
+  logged at the any tier).
 * **Builtins the interpreter reads itself.** A partial module runs with a builtins mapping that
   looks names up in the live builtins module, so that a miss can be logged. CPython before 3.11.8
   and 3.12.2, the tasks' 3.9 among them, also reads the running frame's builtins from the

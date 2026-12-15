@@ -82,6 +82,16 @@ does not override act on that copy, copies of the dict and of the loader were re
 harness's. Those fixed since (`ea6ab98`, checked by `tests/test_fix_ezyrb.py`, no repro here) and
 those still open are listed under Known holes in the [main README](../README.md#soundness-contract).
 
+## Code readers
+
+Not from the red team: the audit's silent errors in vector and flake8-bugbear, reduced to one repro.
+On the audit's harness it shows `"differs": true, "main_hits": []`; the hooks now log all three
+cases (`gap` for (a), `datagap` for (b) and (c)).
+
+| repro | what diverges, with nothing logged | why | against the contract |
+|---|---|---|---|
+| `readers/code_read_not_run.py` (case (a) needs numba) | (a) numba compiling a function whose body the trace never saw; (b) a source compiler parsing it from `inspect.getsource`; (c) a linter reading the module through `tokenize.open` | the filler logs only when it runs; numba reads bytecode, and the open hook counted reads through `tokenize` and `linecache` (which `inspect` reads through) as source display | a harness bug: the filler stands for unknown code wherever it is read |
+
 ## Fixes, not yet made
 
 Each fix below costs coverage, and only a re-run of the audit can measure how much.
