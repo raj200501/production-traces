@@ -8,8 +8,9 @@ Per task:
   3. record the verifier footprint (lines executed + files opened) of the base and gold runs;
   4. build one environment per disclosure regime and grade base, gold and every candidate in it.
 
-The verifier (test files, conftest, pytest configuration) is given in full in every regime; the
-regimes differ only in how much of the rest of the repository (the *world*) they contain.
+The verifier (test files, conftest, pytest configuration), the binary files and what the install
+wrote into the checkout are given in full in every regime; the regimes differ only in how much of
+the rest of the repository (the *world*) they contain.
 
 Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N] [--limit N]
 """
@@ -30,6 +31,7 @@ import sys
 import time
 import traceback
 from multiprocessing import Pool
+from typing import Iterable
 
 from common import REPOS
 
@@ -174,19 +176,62 @@ def ghost_from_world(world: dict) -> GhostRepo:
                                 withheld=world.get("withheld"))
 
 
-def regime_ghost(world: dict, whole_files: set, binary: set) -> GhostRepo:
+def install_outputs(tree: str, manifest) -> tuple[list[str], list[str]]:
+    """What the checkout ``tree`` holds after the install besides what git tracks, mostly what the
+    install wrote (egg-info, a ``_version.py`` that setuptools_scm writes, compiled extensions):
+    every file git does not track (a link to a directory too, which the walk does not enter), and
+    every directory under which it tracks nothing, empty ones too (a submodule's, which the checkout
+    leaves empty). Every regime has them whole (see ``regime_ghost``). No cache can be among them:
+    tests never run in the checkout but in copies of it, with pytest's cache off and no bytecode
+    written, so the only cache there is the bytecode of what the install imported, which is not
+    walked."""
+    tracked = set(manifest)
+    tracked_dirs = tree_dirs(tracked)
+    files: list[str] = []
+    dirs: list[str] = []
+    for dp, dns, fns in os.walk(tree):
+        rel = os.path.relpath(dp, tree)
+        if rel not in tracked_dirs:
+            dirs.append(rel)
+        links = [x for x in dns if os.path.islink(os.path.join(dp, x))]
+        dns[:] = sorted(x for x in dns if x not in (".git", "__pycache__") and x not in links)
+        for fn in sorted(fns + links):
+            rp = os.path.normpath(os.path.join(rel, fn))
+            if rp not in tracked:
+                files.append(rp)
+    return files, dirs
+
+
+def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[str] = (),
+                 output_dirs: Iterable[str] = ()) -> GhostRepo:
     """The reconstruction a regime's build writes from ``world``: without the verifier and
     ``binary`` files, copied from the real tree before it is written, nor ``whole_files``, copied
     after. A path through a whole file goes too: written first, it would make the file a directory
     and the copy would land inside it. So does a file where a whole file's directory is (a dotted
-    name known only to exist, ``changelog.d``): the copy could not make the directory."""
+    name known only to exist, ``changelog.d``): the copy could not make the directory.
+
+    Nor anything at, through or in the install's ``outputs`` and ``output_dirs``
+    (``install_outputs``), which the build also copies first: a trace saw the outputs of its own
+    install (a version file, egg-info), not the real ones, and no manifest may take one for the
+    reconstruction's. The directories only they populate are given whole, so they are complete."""
     g = ghost_from_world(world)
     whole_dirs = tree_dirs(whole_files)
+    outputs, output_dirs = set(outputs), set(output_dirs)
+
+    def given(p: str) -> bool:
+        d = p
+        while d and d not in output_dirs:
+            d = os.path.dirname(d)
+        return bool(d) or p in outputs or through_file(p, outputs)
+
     for p in list(g.files):
         # binary files are copied in whole; a trace that printed one saw no lines of it
         if (is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in binary
-                or p in whole_dirs or through_file(p, whole_files)):
+                or p in whole_dirs or through_file(p, whole_files) or given(p)):
             del g.files[p]
+    g.unmade = {p for p in g.unmade if not given(p)}
+    g.dirs = {d for d in g.dirs if not given(d)}
+    g.complete_dirs |= output_dirs
     return g
 
 
@@ -360,15 +405,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         else:
             res["install_log"] = "\n".join(env.log)[-2000:]
     res["extra_packages"] = env.installed
-    manifest_set = set(manifest)
-    artifacts = []  # files the install wrote into the checkout (versions files, egg-info)
-    for dp, dns, fns in os.walk(tree):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__")]
-        for fn in fns:
-            rp = os.path.relpath(os.path.join(dp, fn), tree)
-            if rp not in manifest_set:
-                artifacts.append(rp)
-    res["artifacts"] = artifacts[:50]
+    # what every regime has whole besides the verifier and the binary files, saved in full: a count
+    # of what the regimes' worlds name of it needs all of it
+    artifacts, artifact_dirs = install_outputs(tree, manifest)
+    res["artifacts"], res["artifact_dirs"] = artifacts, artifact_dirs
     res["real_base"] = {"status": rb["status"], "secs": rb["secs"], "rc": rb["rc"]}
     res["real_gold"] = {"status": rg["status"], "secs": rg["secs"], "rc": rg["rc"]}
     f2p_ok = [t for t in F2P if rg["status"].get(t) == "PASSED"]
@@ -504,7 +544,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     W_set = set(W_text)
     empty = {"lines": {}, "lengths": {}, "exists": set()}
     # the control holds every file, so every directory of it is complete: listing one is no gap
-    all_dirs = tree_dirs(list(manifest) + artifacts)
+    # (the install's own directories are complete in every regime: regime_ghost)
+    all_dirs = tree_dirs(manifest)
     regimes: dict[str, tuple[dict, set]] = {
         "control_full": (dict(empty, dirs_exist=all_dirs, complete_dirs=all_dirs), set(W_text))}
     for k, i in sources.items():
@@ -561,19 +602,25 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:
         dst = os.path.join(work, "regime_" + re.sub(r"[^\w]+", "_", name))
         os.makedirs(dst, exist_ok=True)
-        for p in sorted(V) + W_bin + artifacts:
+        for p in sorted(V) + W_bin:
             s = os.path.join(tree, p)
             if os.path.lexists(s) and not os.path.isdir(s):
                 dd = os.path.join(dst, p)
                 os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
                 shutil.copy2(s, dd, follow_symlinks=False)
-        g = regime_ghost(world, whole_files, W_bin_set)
+        for d in artifact_dirs:
+            os.makedirs(os.path.join(dst, d), exist_ok=True)
+        for p in artifacts:  # a link as a link
+            dd = os.path.join(dst, p)
+            os.makedirs(os.path.dirname(dd) or dst, exist_ok=True)
+            shutil.copy2(os.path.join(tree, p), dd, follow_symlinks=False)
+        g = regime_ghost(world, whole_files, W_bin_set, artifacts, artifact_dirs)
         g.write(dst)
         for p in whole_files:
             os.makedirs(os.path.dirname(os.path.join(dst, p)) or dst, exist_ok=True)
             shutil.copy2(os.path.join(tree, p), os.path.join(dst, p), follow_symlinks=False)
         if name != "control_full":  # with every file present, a missing __init__.py is known missing
-            write_unknown_inits(dst)
+            write_unknown_inits(dst, artifact_dirs)  # as it is in the install's own directories
         kinds = g.summary()
         wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
         kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))

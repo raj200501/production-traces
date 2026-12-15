@@ -510,9 +510,11 @@ class TaskEnv:
                       "checkout-index", "-a", "-f"], env=env)
         if rc != 0:
             raise RuntimeError("checkout-index failed: " + out[-500:])
-        rc, out = sh(["git", f"--git-dir={self.repo_git}", "ls-files", "-s"], env=env)
+        # -z: paths as checked out (git quotes one with a byte outside ASCII otherwise, and the
+        # file under its real name would count as one the install wrote)
+        rc, out = sh(["git", f"--git-dir={self.repo_git}", "ls-files", "-s", "-z"], env=env)
         manifest = []
-        for ln in out.splitlines():
+        for ln in out.split("\0"):
             parts = ln.split("\t", 1)
             if len(parts) == 2 and not parts[0].startswith("160000"):  # skip submodules
                 manifest.append(parts[1])
