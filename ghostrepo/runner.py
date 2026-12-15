@@ -23,8 +23,12 @@ from typing import Container, Iterable, Mapping, Optional
 
 from .ghost import COMPLETE_DIRS_MANIFEST, SITECUSTOMIZE
 
-UV = shutil.which("uv") or "/root/.local/bin/uv"
-PY = os.environ.get("GHOST_PY", "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9")
+# The interpreter of every task environment (GHOST_PY): a path, used as given, or a version request
+# that uv resolves among the Python builds it manages, downloading one if none is installed. Never a
+# python3.9 that happens to be on PATH: uv prefers that to a download by default, and another build
+# of 3.9 is another interpreter. The audit ran uv's CPython 3.9.25, the newest 3.9 uv offers; each
+# task's result records the version it ran (TaskEnv.python_version), so a run on another one shows.
+PY = os.environ.get("GHOST_PY", "3.9")
 # The nebius evaluation logs are dated September 2024: resolve dependencies as of then.
 EXCLUDE_NEWER = os.environ.get("GHOST_EXCLUDE_NEWER", "2024-09-01T00:00:00Z")
 # With an older cutoff, setuptools still comes from mid-2023 (68.x). Editable builds need 64+, and
@@ -205,6 +209,26 @@ def plugin_for_option(opt: str) -> Optional[str]:
         if dist and (opt == key or opt.startswith(key + "-")) and (best is None or len(key) > len(best[0])):
             best = (key, dist)
     return best[1] if best else None
+
+
+def uv() -> str:
+    """The uv that builds task environments: GHOST_UV, else ``uv`` on PATH."""
+    path = os.environ.get("GHOST_UV") or shutil.which("uv")
+    if not path:
+        raise RuntimeError("uv not found: task environments are built with uv. Install it "
+                           "(https://docs.astral.sh/uv/getting-started/installation/) or set GHOST_UV to its path.")
+    return path
+
+
+def task_python() -> str:
+    """The version of the interpreter task environments get, from a throwaway one made as
+    ``TaskEnv.install`` makes them. Raises when none can be made (no uv, no CPython for GHOST_PY), so
+    that a script stops before its first task instead of recording every task as failed."""
+    with tempfile.TemporaryDirectory(prefix="ghost_venv_") as work:
+        env = TaskEnv(work, "", "")
+        if not env.make_venv():
+            raise RuntimeError(f"cannot make a task environment with GHOST_PY={PY}: " + "\n".join(env.log))
+        return env.python_version()
 
 
 def sh(cmd, cwd=None, env=None, timeout=None, input=None) -> tuple:
@@ -520,7 +544,7 @@ class TaskEnv:
 
     # -- dependencies -----------------------------------------------------------------------
     def _uv_install(self, args: list[str], timeout=900) -> tuple:
-        cmd = [UV, "pip", "install", "-q", "--python", self.py, "--exclude-newer", self.exclude_newer]
+        cmd = [uv(), "pip", "install", "-q", "--python", self.py, "--exclude-newer", self.exclude_newer]
         if self.exclude_newer < SETUPTOOLS_FLOOR:
             cmd += ["--exclude-newer-package", f"setuptools={SETUPTOOLS_FLOOR}"]
         cmd += args
@@ -544,12 +568,26 @@ class TaskEnv:
                         out.append(os.path.join(name, sub))
         return out
 
+    def make_venv(self) -> bool:
+        """Create the virtualenv with the interpreter PY names (only uv's own builds for a version)."""
+        rc, out = sh([uv(), "venv", "-q", "--python-preference", "only-managed", "-p", PY, self.venv])
+        if rc != 0:
+            self.log.append("venv failed: " + out)
+        return rc == 0
+
+    def python_version(self) -> str:
+        """The environment interpreter's ``sys.version`` on one line, "" without one."""
+        try:
+            p = subprocess.run([self.py, "-I", "-c", "import sys; print(' '.join(sys.version.split()))"],
+                               capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        out = p.stdout.strip().splitlines()  # the last line: a .pth file may print at startup
+        return out[-1] if p.returncode == 0 and out else ""
+
     def install(self) -> bool:
-        if not os.path.exists(self.py):
-            rc, out = sh([UV, "venv", "-q", "-p", PY, self.venv])
-            if rc != 0:
-                self.log.append("venv failed: " + out)
-                return False
+        if not os.path.exists(self.py) and not self.make_venv():
+            return False
         installable = any(os.path.exists(os.path.join(self.tree, f)) for f in ("setup.py", "pyproject.toml", "setup.cfg"))
         reqs = self.requirement_files()
         req_args = [x for r in reqs for x in ("-r", r)]

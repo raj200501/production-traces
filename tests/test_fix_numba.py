@@ -7,13 +7,9 @@ import os
 import subprocess
 import sys
 
-import pytest
-
 from ghostrepo.ghost import KNOWN_SIDECAR, PARTIAL_DATA_MANIFEST, SITECUSTOMIZE, GhostRepo, apply_patch_edits
 from ghostrepo.scope import scope_facts
 
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
 
 # numba's one entry to a function's bytecode (numba.core.bytecode), reduced to what the hook uses
 FAKE_NUMBA_BYTECODE = (
@@ -24,11 +20,6 @@ FAKE_NUMBA_BYTECODE = (
     "        self.func = pyfunc\n"
     "        self.code = pyfunc.__code__\n"
     "        return self\n")
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _setup(tmp_path, lines, lengths, **world):

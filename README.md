@@ -615,10 +615,17 @@ give the details).
 Paths to the data and repositories are set with `GHOST_DATA` (the trajectory parquet files and
 `swe_bench_extra.parquet`; default `data/nebius`) and `GHOST_REPOS` (bare clones; default
 `data/repos`); see `scripts/common.py`. The audit's working directories (`GHOST_WORK`,
-`GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built
-with CPython 3.9 (for example `uv python install 3.9`); set `GHOST_PY` to that interpreter. The
-published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py` gives the
-whole-file baselines and the control the footprint's tree facts, so those rows will differ.
+`GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built by
+[uv](https://docs.astral.sh/uv/) (`GHOST_UV`, by default the `uv` on `PATH`) with the interpreter
+`GHOST_PY` names: a path, used as given, or a version request, by default `3.9`, that uv resolves
+among the Python builds it manages (`--python-preference only-managed`), downloading one if none is
+installed. A `python3.9` that happens to be on `PATH` is never used: another build of 3.9 is another
+interpreter. The audit ran uv's CPython 3.9.25, the newest 3.9 uv offers; `dyn_run.py` prints the
+interpreter before its first task and records its version in each task's result (`python`). The
+tests run the hooks on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else the one
+`uv python find 3.9` finds, else `python3.9` on `PATH`); without one, the 3.9 cases are skipped with
+the reason. The published numbers come from the audit run before `1944dc8`; at HEAD, `dyn_run.py`
+gives the whole-file baselines and the control the footprint's tree facts, so those rows will differ.
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment
@@ -651,7 +658,7 @@ python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json
 # an agent fills each PKG/<task>/world (instructions: scripts/llmfill_agent_workflow.js, a Claude Code workflow)
-python scripts/audit_fill_agents.py TRANSCRIPTS/       # did any agent read outside its package?
+python scripts/audit_fill_agents.py --pkg-root PKG/ TRANSCRIPTS/   # did any agent read outside its package?
 python scripts/llmfill_grade.py TASKS/ OUT/ PKG/ FILL_OUT/
 python scripts/llmfill_grade.py TASKS/ - PKG/ MEMO/ --memo-only
 python scripts/llmfill_memo_summary.py MEMO/ PKG/ --out results/llmfill_memorization.json

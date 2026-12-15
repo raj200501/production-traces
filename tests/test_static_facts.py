@@ -5,20 +5,9 @@ gap where it cannot know, on the Python the tasks run (3.9) and on this one."""
 
 import os
 import subprocess
-import sys
-
-import pytest
 
 from ghostrepo.ghost import FACTS_MANIFEST, SITECUSTOMIZE, GhostRepo, apply_patch_edits
 from ghostrepo.scope import scope_departures, scope_facts
-
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _ghost(tmp_path, real: str, hidden: set, with_facts: bool = True, path: str = "pkg/m.py"):

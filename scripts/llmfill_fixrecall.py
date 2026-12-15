@@ -28,6 +28,7 @@ import os
 import pickle
 import re
 import shutil
+import tempfile
 
 from dyn_run import is_verifier
 from ghostrepo.runner import TaskEnv
@@ -141,7 +142,8 @@ def main() -> None:
     ap.add_argument("tasks_dir")
     ap.add_argument("out")
     ap.add_argument("pkg_dirs", nargs="+")
-    ap.add_argument("--work", default="/tmp/fixrecall_work")
+    ap.add_argument("--work", default=os.path.join(tempfile.gettempdir(), "ghostrepo-fixrecall"),
+                    help="where base checkouts are made (default: the system's temporary directory)")
     a = ap.parse_args()
     pkgs = {}
     for d in a.pkg_dirs:
