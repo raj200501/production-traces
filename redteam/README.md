@@ -108,10 +108,12 @@ Made since the audit, for the file system: `os.stat`, `os.lstat` and `os.access`
 pathlib's accessor on Python 3.9 and 3.10). A probe of a path the reconstruction lacks logs `nofile`
 (any tier); a probe, read, listing or run of a path known to exist but not written (`.ghost_unmade`:
 names an `ls` showed without an extension, and directories only above them) logs `pathgap` (main
-tier). A namespace stand-in logs `nsinit` when its `__file__`, `__cached__`, `spec.origin` or its
-loader's data is asked for, and so does a probe of its unknown `__init__.py` (pytest's). With these,
-`lsname_paths_dropped`, `nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both
-Pythons; `absent_path_probes` logs `nofile` only, by design (the trace never saw those paths).
+tier), and so does a probe, read, listing, run or other use of a path below a name with a dot known
+only to exist (`.ghost_name_only`: written empty, it may be a directory, `changelog.d`). A namespace
+stand-in logs `nsinit` when its `__file__`, `__cached__`, `spec.origin` or its loader's data is asked
+for, and so does a probe of its unknown `__init__.py` (pytest's). With these, `lsname_paths_dropped`,
+`nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both Pythons;
+`absent_path_probes` logs `nofile` only, by design (the trace never saw those paths).
 
 Not yet made: `present_file_bytes`. A file known to exist but never shown is still written empty and
 its size probes read 0; a file shown whole still loses its carriage returns and gains a final newline.

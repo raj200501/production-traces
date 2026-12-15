@@ -1711,6 +1711,10 @@ class _GhostPartialLoader:
                 for n in stale:  # their last binding is hidden: a lookup is logged as undefined
                     d.pop(n, None)
                 return None
+        code = _ghost_lost_code(self._inner, module.__name__, origin, self._where)
+        if code is not None:  # stand-ins for definitions the build gave up: see _gx_lost_sigs
+            exec(code, d)
+            return None
         return self._inner.exec_module(module)
     def __getattr__(self, name):
         if name in ("_inner", "_where"):  # a copy or an unpickled loader has no state yet: no recursion
@@ -1896,10 +1900,11 @@ def _ghost_by_importer():
     return True  # no program frame at all: the interpreter itself (e.g. printing a traceback)
 # What a missing path under the repository means. One known to exist that the reconstruction does
 # not make (an ls name without an extension, see GhostRepo.from_world), or any path below one (its
-# contents are unknown), is a gap wherever it is probed, read, listed, run or used otherwise
-# ("pathgap"), and so is the __init__.py of a package that the stand-ins above import as a
-# namespace ("nsinit"). Any other missing path may be missing from the real repository too:
-# programs probe for optional files all the time ("nofile", the lowest tier). Tests are copied
+# contents are unknown), or below a name with a dot known only to exist (made as an empty file, it
+# may be a directory: changelog.d, conda.recipe), is a gap wherever it is probed, read, listed, run
+# or used otherwise ("pathgap"), and so is the __init__.py of a package that the stand-ins above
+# import as a namespace ("nsinit"). Any other missing path may be missing from the real repository
+# too: programs probe for optional files all the time ("nofile", the lowest tier). Tests are copied
 # whole; caches and package metadata are not the reconstruction's to know.
 _g_stat, _g_lstat, _g_access = _gos.stat, _gos.lstat, _gos.access  # unwrapped (see below)
 class _GhostOsFunc:
@@ -1957,6 +1962,7 @@ def _ghost_wrap_os(name, cls):
     return w
 _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
+_ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
 def _ghost_rel(path):
     for r in _ghost_rootp:
         if path.startswith(r):
@@ -1966,7 +1972,10 @@ def _ghost_whole(parts):
     return any(x in ("tests", "test", "testing", "__pycache__") or x.endswith((".egg-info", ".dist-info"))
                for x in parts)
 def _ghost_unmade_at(rel):
-    # rel, or the directory above it, that is known to exist and missing from the reconstruction
+    # rel, or the directory above it, that is known to exist and missing from the reconstruction;
+    # or a name known only to exist above rel (whatever the run made of it, the real one's contents
+    # are unknown)
+    below = False
     while rel:
         if rel in _ghost_unmade:
             try:
@@ -1974,6 +1983,9 @@ def _ghost_unmade_at(rel):
             except OSError:
                 return rel
             return None  # copied in whole by the build, or made by the run (which was logged)
+        if below and rel in _ghost_named_rel:
+            return rel
+        below = True
         rel = _gp.dirname(rel)
     return None
 def _ghost_absent(rel):
@@ -2024,7 +2036,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     def _ghost_open_hook(ev, args):
         if ev != "open":
             w = _ghost_path_args.get(ev)
-            if w is not None and _ghost_unmade:
+            if w is not None and (_ghost_unmade or _ghost_named_rel):
                 try:
                     for i, d in w:
                         if d is None or args[d] == -1:
@@ -2043,7 +2055,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 write = not (mode is None and isinstance(flags, int) and (flags & 3) == 0
                              and not flags & getattr(_gos, "O_CREAT", 64))
             p = args[0]
-            if isinstance(p, int) or (write and not _ghost_unmade):
+            if isinstance(p, int) or (write and not (_ghost_unmade or _ghost_named_rel)):
                 return
             if _gsys._getframe(1).f_code.co_filename == _ghost_here:
                 return  # these hooks reading (a script's first line) or logging
@@ -2470,6 +2482,16 @@ def __ghost_built__(path, line, decorated, branch=()):
     return deco
 _gx_stdlib = _gp.dirname(_gp.realpath(_gos.__file__)) + _gos.sep
 _gx_stdmods = {}
+def _gx_file(m):
+    # a module's file. A plain module's is read from its namespace: getattr would run its module
+    # __getattr__ when it has none, and a namespace stand-in's logs the program asking for the
+    # package's file (nsinit), which these hooks asking is not
+    try:
+        if type(m) is _gtypes.ModuleType:
+            return m.__dict__.get("__file__")
+        return getattr(m, "__file__", None)
+    except Exception:
+        return None
 def _gx_stdmod(name):
     # whether a module comes with Python (or is typing's backport): its metaclasses and hooks
     # register nothing of the repository's
@@ -2483,7 +2505,7 @@ def _gx_stdmod(name):
     m = _gsys.modules.get(top)
     if m is None:
         return False
-    f = _gp.realpath(getattr(m, "__file__", None) or "")
+    f = _gp.realpath(_gx_file(m) or "")
     _gx_stdmods[top] = f.startswith(_gx_stdlib) and "-packages" not in f[len(_gx_stdlib):]
     return _gx_stdmods[top]
 def _gx_modname(c):
@@ -2497,7 +2519,7 @@ def _gx_faithful(c):
     # a class of one of the reconstruction's partial modules is the real one only if the loader had
     # the module's facts (else a hidden __init_subclass__ of it is just missing)
     try:
-        f = getattr(_gsys.modules.get(_gx_modname(c)), "__file__", None)
+        f = _gx_file(_gsys.modules.get(_gx_modname(c)))
         return (not f or _gp.realpath(f) not in _ghost_partial
                 or _gp.relpath(f, _ghost_root) in _ghost_facts)
     except Exception:
@@ -3102,6 +3124,60 @@ def _gx_fillers(A, tree, scopes, patched, path):
                     if isinstance(v, list) and any(y is n for y in v):
                         v[[y is n for y in v].index(True)] = new
     return out
+def _gx_lost_sigs(A, tree):
+    # The build's stand-in for a def it gave up (`def name(*a, **k): __ghost_gap_at__(__file__, L)`,
+    # ghostrepo.ghost._stand_in_lost) gets __ghost_sig__ as its innermost decorator, as the filler's
+    # function for a hidden def does: what its kept decorators, or anything else, read of its
+    # signature, annotations and docstring is the given-up def's, a gap like a call. Returns how
+    # many it found.
+    n = 0
+    for f in A.walk(tree):
+        if not isinstance(f, (A.FunctionDef, A.AsyncFunctionDef)) or len(f.body) != 1:
+            continue
+        a, st = f.args, f.body[0]
+        if (getattr(a, "posonlyargs", None) or a.args or a.kwonlyargs or a.defaults or a.kw_defaults
+                or a.vararg is None or a.vararg.arg != "a" or a.kwarg is None or a.kwarg.arg != "k"
+                or a.vararg.annotation is not None or a.kwarg.annotation is not None or f.returns is not None):
+            continue
+        c = st.value if isinstance(st, A.Expr) else None
+        if not (isinstance(c, A.Call) and isinstance(c.func, A.Name) and c.func.id == "__ghost_gap_at__"
+                and not c.keywords and len(c.args) == 2 and isinstance(c.args[0], A.Name)
+                and c.args[0].id == "__file__" and isinstance(c.args[1], A.Constant)
+                and type(c.args[1].value) is int):
+            continue
+        call = A.Call(A.Name("__ghost_sig__", A.Load()), [A.Name("__file__", A.Load()), A.Constant(c.args[1].value)], [])
+        f.decorator_list.append(A.fix_missing_locations(A.copy_location(call, f)))
+        n += 1
+    return n
+def _ghost_lost_code(loader, name, filename, where):
+    # The code of a partial module without static facts that holds such a stand-in, compiled as
+    # the import compiles it but with __ghost_sig__ (_gx_lost_sigs); None for any other module, or
+    # one that does not compile, which the loader runs (or fails on) itself. Its bytes are looked
+    # at first: decoding them imports tokenize.
+    try:
+        data = loader.get_data(filename)
+        if not isinstance(data, bytes) or b"__ghost_gap_at__(__file__, " not in data:
+            return None
+        src = loader.get_source(name)
+    except Exception:
+        return None
+    if not isinstance(src, str):
+        return None
+    try:
+        import ast as A
+        try:
+            tree = A.parse(src, filename)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        if not _gx_lost_sigs(A, tree):
+            return None
+        try:
+            return compile(tree, filename, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+    except Exception as ex:  # never silently: the stand-ins' signatures could not be enforced
+        _ghost_note("hookfail", "lost " + str(where) + " " + type(ex).__name__)
+        return None
 def _gx_folded(scopes, key):
     # whether a class body, or the body of a class it defines, does more than bind names
     f = scopes.get(key) or {}
@@ -3141,6 +3217,7 @@ def _ghost_facts_code(src, facts, filename):
     tree = A.parse(src, filename)
     patched = set(facts.get("patched", ()))
     scopes = facts.get("scopes", {})
+    _gx_lost_sigs(A, tree)  # before _gx_func below changes their bodies
     fillers = _gx_fillers(A, tree, scopes, patched, filename)
     defs = {}
     for n in A.walk(tree):
