@@ -1,7 +1,8 @@
 """Compare two audit runs of the same tasks regime by regime (e.g. before and after a harness fix).
 
 For every task finished in both runs and every regime in both, counts candidates whose verdict
-changed and the false rejects / false accepts under each run, plus gold/base verdict changes.
+changed and the false rejects / false accepts under each run, plus gold/base verdict changes. Also
+shows the interpreters the compared tasks ran on, and warns when they differ.
 
 Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
 """
@@ -11,7 +12,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections import defaultdict
+import sys
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from analyze_dyn import interpreters, warn_mixed_interpreters  # noqa: E402
 
 
 def load(d: str) -> dict[str, dict]:
@@ -36,6 +41,9 @@ def main() -> None:
     a = ap.parse_args()
     A, B = load(a.a), load(a.b)
     common = sorted(set(A) & set(B))
+    pys = [interpreters([run[i] for i in common]) for run in (A, B)]
+    print(f"interpreters: a {pys[0]}, b {pys[1]}")
+    warn_mixed_interpreters(dict(Counter(pys[0]) + Counter(pys[1])), "the compared tasks")
     rows: dict[str, dict] = defaultdict(lambda: defaultdict(int))
     for iid in common:
         ta, tb = A[iid], B[iid]

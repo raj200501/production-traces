@@ -26,9 +26,14 @@ from .ghost import COMPLETE_DIRS_MANIFEST, SITECUSTOMIZE
 # The interpreter of every task environment (GHOST_PY): a path, used as given, or a version request
 # that uv resolves among the Python builds it manages, downloading one if none is installed. Never a
 # python3.9 that happens to be on PATH: uv prefers that to a download by default, and another build
-# of 3.9 is another interpreter. The audit ran uv's CPython 3.9.25, the newest 3.9 uv offers; each
-# task's result records the version it ran (TaskEnv.python_version), so a run on another one shows.
-PY = os.environ.get("GHOST_PY", "3.9")
+# of 3.9 is another interpreter. The default names the audit's interpreter, uv's CPython 3.9.25: a
+# bare "3.9" takes whichever 3.9 uv already has. Each task's result records the version it ran
+# (TaskEnv.python_version), so a run on another one shows.
+PY = os.environ.get("GHOST_PY", "cpython@3.9.25")
+# uv's own settings for which Pythons a version request may take. For a task environment
+# --managed-python decides that, and uv refuses the flag beside some of them, so `uv venv` runs
+# without them.
+UV_PYTHON_SETTINGS = ("UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_PYTHON_PREFERENCE")
 # The nebius evaluation logs are dated September 2024: resolve dependencies as of then.
 EXCLUDE_NEWER = os.environ.get("GHOST_EXCLUDE_NEWER", "2024-09-01T00:00:00Z")
 # With an older cutoff, setuptools still comes from mid-2023 (68.x). Editable builds need 64+, and
@@ -212,12 +217,17 @@ def plugin_for_option(opt: str) -> Optional[str]:
 
 
 def uv() -> str:
-    """The uv that builds task environments: GHOST_UV, else ``uv`` on PATH."""
-    path = os.environ.get("GHOST_UV") or shutil.which("uv")
-    if not path:
-        raise RuntimeError("uv not found: task environments are built with uv. Install it "
-                           "(https://docs.astral.sh/uv/getting-started/installation/) or set GHOST_UV to its path.")
-    return path
+    """The uv that builds task environments: GHOST_UV (a path or a command), else ``uv`` on PATH. Made
+    absolute: installs run in the checkout."""
+    named = os.environ.get("GHOST_UV")
+    path = shutil.which(named or "uv")
+    if path:
+        return os.path.abspath(path)
+    if named:
+        raise RuntimeError(f"GHOST_UV={named} is not an executable: set it to uv's path, or unset it to use "
+                           "the uv on PATH.")
+    raise RuntimeError("uv not found: task environments are built with uv. Install it "
+                       "(https://docs.astral.sh/uv/getting-started/installation/) or set GHOST_UV to its path.")
 
 
 def task_python() -> str:
@@ -569,8 +579,10 @@ class TaskEnv:
         return out
 
     def make_venv(self) -> bool:
-        """Create the virtualenv with the interpreter PY names (only uv's own builds for a version)."""
-        rc, out = sh([uv(), "venv", "-q", "--python-preference", "only-managed", "-p", PY, self.venv])
+        """Create the virtualenv with the interpreter PY names (only uv's own builds for a version,
+        whatever uv's settings prefer)."""
+        env = {k: v for k, v in os.environ.items() if k not in UV_PYTHON_SETTINGS}
+        rc, out = sh([uv(), "venv", "-q", "--managed-python", "-p", PY, self.venv], env=env)
         if rc != 0:
             self.log.append("venv failed: " + out)
         return rc == 0

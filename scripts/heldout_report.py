@@ -12,7 +12,8 @@ Computed from a dyn_run.py output directory with the audit's own grading code
 A silent error is a verdict that differs from the real repository's in a run that logged no
 main-tier signal. Rates per verdict carry exact (Clopper-Pearson) intervals; coverage and the
 false-reject rate carry the audit's task-level bootstrap intervals. Several OUT_DIRs (for example
-the development set and the held-out set) are reported side by side.
+the development set and the held-out set) are reported side by side, with the interpreters their
+tasks ran on (a warning when they differ).
 
 Usage: python scripts/heldout_report.py OUT_DIR [OUT_DIR ...] [--json PATH]
 """
@@ -73,7 +74,8 @@ def report(out_dir: str) -> dict:
         "tasks": {"attempted": len(tasks), "done": len(done), "stages": dict(stages),
                   "errors": sorted(t["instance_id"] for t in tasks if t.get("error")),
                   "candidates": sum(len(t["candidates"]) for t in done),
-                  "candidates_real_pass": sum(c["real"] for t in done for c in t["candidates"])},
+                  "candidates_real_pass": sum(c["real"] for t in done for c in t["candidates"]),
+                  "interpreters": A.interpreters(done)},
         # 1. silent errors: every reconstruction regime pooled, then the primary footprint regime
         "silent_all_reconstructions": silent(recon),
         "silent_control_full": silent(regs.get("control_full", [])),
@@ -108,11 +110,14 @@ def main() -> None:
     ap.add_argument("--json")
     a = ap.parse_args()
     reps = [report(d) for d in a.out_dirs]
+    A.warn_mixed_interpreters(dict(sum((Counter(r["tasks"]["interpreters"]) for r in reps), Counter())),
+                              "the graded tasks")
     for r in reps:
         tk = r["tasks"]
         print(f"== {r['out_dir']}")
         print(f"tasks: {tk['done']} graded of {tk['attempted']} attempted {tk['stages']}; "
               f"{tk['candidates']} candidate patches ({tk['candidates_real_pass']} pass in the real repository)")
+        print(f"interpreters: {tk['interpreters']}")
         s = r["silent_all_reconstructions"]
         print(f"1. silent errors, all reconstruction regimes: {s['silent']}/{s['verdicts']} verdicts "
               f"(FR {s['silent_FR']}, FA {s['silent_FA']}) rate {fmt(s['rate'])}; "

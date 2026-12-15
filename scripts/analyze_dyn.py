@@ -13,6 +13,9 @@ candidate patches compare with the real repository's, under three grading polici
   reconstruction does not know) returns no verdict. A *silent error* is a verdict that differs
   from the real repository's in a run that logged no such signal.
 
+It also counts the interpreters the graded tasks ran on (``task_interpreters``) and warns when there
+is more than one.
+
 Usage: python scripts/analyze_dyn.py OUT_DIR RESULTS_JSON [--fig FIG_DIR] [--extra DIR ...]
 
 ``--extra`` merges regimes graded elsewhere on the same candidates (llmfill_grade.py output).
@@ -40,6 +43,20 @@ REGIME_ORDER = [
 
 def load(out_dir: str) -> list[dict]:
     return [json.load(open(f)) for f in sorted(glob.glob(os.path.join(out_dir, "*.json")))]
+
+
+def interpreters(tasks: list[dict]) -> dict[str, int]:
+    """How many tasks ran on each interpreter: dyn_run records its version in a task's result
+    (``python``); results written before it did are "unrecorded"."""
+    return dict(Counter(t.get("python") or "unrecorded" for t in tasks))
+
+
+def warn_mixed_interpreters(counts: dict[str, int], what: str) -> None:
+    """Say so when tasks ran on different interpreters: that alone can change a verdict."""
+    seen = sorted(set(counts) - {"unrecorded"})
+    if len(seen) > 1:
+        print(f"WARNING: {what} ran on {len(seen)} interpreters (see GHOST_PY): "
+              + "; ".join(f"{counts[v]} on {v}" for v in seen), file=sys.stderr)
 
 
 def exact_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float, float]:
@@ -274,7 +291,9 @@ def main() -> None:
         "n_done": len(done),
         "n_repos": len({t["repo"] for t in done}),
         "n_extra_merged": n_merged,
+        "task_interpreters": interpreters(done),
     }
+    warn_mixed_interpreters(summary["task_interpreters"], "the graded tasks")
     cands = [c for t in done for c in t["candidates"]]
     summary["n_candidates"] = len(cands)
     summary["n_candidates_real_pass"] = sum(c["real"] for c in cands)
