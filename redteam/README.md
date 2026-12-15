@@ -20,8 +20,9 @@ their findings were cross-examined. Every repro below was then re-run from this 
 pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no main-tier signal (`"differs": true,
 "main_hits": []`).
 
-None of these holes is fixed in the harness that ran the audit, which is the harness in this
-repository.
+None of these holes is fixed in the harness that ran the audit. Since then, with static facts, every
+class-level repro below logs a gap on both Pythons; the class-level cases that stay silent are listed
+under Known holes in the [README](../README.md#soundness-contract).
 
 ## Class level
 
@@ -64,15 +65,18 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 | `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |
 | `filesystem/pytest_init_probe.py` (needs pytest) | pytest imports a test in a package directory not named `tests/` as a top-level module when its `__init__.py` is unknown, and its relative import fails | pytest finds `__init__.py` with `Path.is_file`; the `nsinit` hook, fixed for nipype, sits in a meta-path finder that this import never reaches | a harness bug, a variant of a case the self-audit log lists as fixed |
 
-## Fixes, not yet made
+## Fixes
 
 Each fix below costs coverage, and only a re-run of the audit can measure how much.
 
-* For every name a hidden class-level line binds (the static facts give the names), put a stand-in in
-  the class namespace that raises a gap on any use: attribute read, call, comparison, iteration,
-  hashing. This would make overrides, dunders, `hasattr` probes and consumed stand-ins loud.
-* A class that a decorator or a metaclass other than `type` builds from its namespace logs a gap when
-  it is created, if a hidden line binds a non-function name in it.
+Made since the audit, for class bodies with static facts: a stand-in for every name only hidden
+lines bind, which logs a gap on any use (attribute read, call, comparison, iteration, hashing); a log
+when a decorator, a metaclass or a base's hook builds a class from a namespace in which a hidden line
+binds a field; a log where a hidden definition that may register itself would run, and on a base
+asked for its `__subclasses__()`.
+
+Not yet made:
+
 * Wrap the `stat` family:
   * a probe of a path the reconstruction lacks logs `nofile` (any tier);
   * a probe of a path known to exist but not written logs at the main tier.
