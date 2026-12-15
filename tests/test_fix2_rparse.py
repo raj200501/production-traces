@@ -24,8 +24,6 @@ from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo  # noqa: E402
 from ghostrepo.sweagent import parse_trajectory  # noqa: E402
 
 # the task environments run Python 3.9: the hooks must work there as well as here
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
 
 # SWE-agent's footer follows the output directly; ls ends its output with a newline
 FOOT = "\n(Open file: n/a)\n(Current directory: {cwd})\nbash-$"
@@ -249,11 +247,6 @@ def test_names_the_install_wrote_are_not_made():
     g = GhostRepo.from_world(lines, lengths, exists, files_exist={"pkg.egg-info/requires.txt", "pkg.dist-info/RECORD"})
     assert set(g.files) == {"pkg/__init__.py", "pkg/_pure.py", "setup.py", "pkg/_speed" + ext}
     assert g.files["pkg/_speed" + ext].name_only and g.files["setup.py"].kind == "stub"
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _python(py: str, root, code: str, site=None) -> tuple[str, list[str]]:

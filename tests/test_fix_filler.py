@@ -11,13 +11,6 @@ import pytest
 from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo, build_python_file
 from ghostrepo.scope import scope_facts
 
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _lines(real: str) -> list[str]:

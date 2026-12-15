@@ -19,8 +19,6 @@ from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo, remap_facts
 from ghostrepo.runner import SIGNAL_MAIN
 from ghostrepo.scope import scope_facts
 
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
 
 # each outcome as its value's repr, or its exception's type name (a gap is a BaseException)
 SHOW = ("def show(f):\n"
@@ -28,11 +26,6 @@ SHOW = ("def show(f):\n"
         "        return repr(f())\n"
         "    except BaseException as ex:\n"
         "        return type(ex.__cause__ or ex).__name__\n")
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _world(tmp_path, files, hidden, with_facts=True, path=()):

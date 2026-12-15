@@ -20,13 +20,6 @@ from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo, write_unknown_inits
 from ghostrepo.runner import SIGNAL_MAIN, SITE_EXTRA, TaskEnv
 from ghostrepo.scope import scope_facts
 
-_PY39 = "/root/.local/share/uv/python/cpython-3.9-linux-x86_64-gnu/bin/python3.9"
-PYS = [sys.executable] + ([_PY39] if os.path.exists(_PY39) else [])
-
-
-@pytest.fixture(params=PYS, ids=lambda p: os.path.basename(p))
-def py(request):
-    return request.param
 
 
 def _world(tmp_path, files, hidden=None, whole=(), exists=(), facts=True):
