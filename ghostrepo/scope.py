@@ -219,16 +219,17 @@ def _defs(tree: ast.AST) -> list[ast.AST]:
 
 
 def _indent_profile(src: str) -> Optional[list[int]]:
-    """For every line of the file, the column where a logical line (a statement or a clause
-    header) starts on it, or -1 (blank, comment, or the continuation of a statement). Code-free:
-    it shows how deep hidden code sits, so a reconstruction knows which blocks a gap can leave and
-    needs no trap where the hidden code cannot reach."""
+    """For every line of the file, the indentation width at which a logical line (a statement or
+    a clause header) starts on it, or -1 (blank, comment, or the continuation of a statement).
+    Widths count a tab as reaching the next multiple of 8, as the compiler and the gap filler do.
+    Code-free: it shows how deep hidden code sits, so a reconstruction knows which blocks a gap can
+    leave and needs no trap where the hidden code cannot reach."""
     import io
     import tokenize
 
     n = len(src.split("\n")) - (1 if src.endswith("\n") else 0)
     out = [-1] * n
-    start = True
+    start, semi, width = True, False, 0
     try:
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
             if tok.type in (tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING):
@@ -238,11 +239,17 @@ def _indent_profile(src: str) -> Optional[list[int]]:
                 continue
             if tok.type == tokenize.ENDMARKER:
                 break
+            r, c = tok.start
             if start:
-                r, c = tok.start
+                width = len(tok.line[:c].expandtabs(8))
                 if 1 <= r <= n:
-                    out[r - 1] = c
+                    out[r - 1] = width
                 start = False
+            elif semi and 1 <= r <= n and out[r - 1] < 0:
+                # a statement after ';' on a line that no logical line starts on (a docstring's
+                # closing line): code starts there all the same, in the logical line's block
+                out[r - 1] = width
+            semi = tok.type == tokenize.OP and tok.string == ";"
     except (tokenize.TokenError, IndentationError, SyntaxError):
         return None
     return out
@@ -256,7 +263,7 @@ def scope_facts(src: str) -> Optional[dict]:
     """The static facts of a Python file, or None if it does not parse. JSON-ready:
 
     ``{"future": [feature, ...], "names": {name: [lines]}, "all": bool, "star": [lines], "effects": [lines],
-       "where": {"<line>": [[header line, clause, type], ...]}, "indent": [column or -1 per line],
+       "where": {"<line>": [[header line, clause, type], ...]}, "indent": [width or -1 per line],
        "scopes": {"<def line>": {"kind": "def"|"async"|"class", "name": str, "end": int,
                                  "decorators": [lines],
                                  # functions
