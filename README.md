@@ -531,10 +531,17 @@ The audit itself found three more:
   readers where they read (repro: `redteam/readers/`): numba's entry to a function's bytecode logs a
   `gap` for filler in the code it compiles (and an `undef` for a global the partial module may lack);
   `inspect.getsource` logs a `datagap` when the lines it returns include one the reconstruction does
-  not know; a read through `tokenize.open`, which is how flake8 reads a file, counts as the program
-  reading data, in a child Python with the hooks too (bugbear's flake8). Still unchecked: reads
-  through `linecache` (taken for source display), docstrings (their unknown lines stay blank), and
-  readers outside a hooked Python (`ruff`, logged at the any tier).
+  not know (before Python 3.13 it finds a class by name, so a class of that name the reconstruction
+  lacks counts too; typeguard's `@typechecked` reads the whole module but needs only the code of the
+  scopes around the function it compiles); a read through `tokenize.open`, which is how flake8 reads
+  a file, or through a module's loader (`loader.get_source`, `pkgutil.get_data`) counts as the
+  program reading data, in a child Python with the hooks too (bugbear's flake8). The footprints
+  disclose the comments between top-level statements as blank lines, so a file they hold whole still
+  differs from the real one in its comments (a license header): the audit built such files as exact
+  and logged nothing when they were read as text. They are now partial data, and the comments a
+  run reads are disclosed on demand. Still unchecked: reads through `linecache` (taken for source
+  display), docstrings (their unknown lines stay blank), and readers outside a hooked Python (`ruff`,
+  logged at the any tier).
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can

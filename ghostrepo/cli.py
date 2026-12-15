@@ -53,7 +53,8 @@ def _world_json(lines: dict, lengths: dict, exists, extra: Optional[dict] = None
          "lengths": dict(sorted(lengths.items())), "exists": sorted(exists)}
     for k, v in sorted((extra or {}).items()):
         if v:
-            w[k] = dict(sorted(v.items())) if isinstance(v, dict) else sorted(v)
+            w[k] = ({p: sorted(x) if isinstance(x, set) else x for p, x in sorted(v.items())}
+                    if isinstance(v, dict) else sorted(v))
     return w
 
 
@@ -68,12 +69,14 @@ GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the r
 def load_world_extra(path: str) -> dict:
     """The optional parts of a world file: existence facts (``files_exist``, ``dirs_exist``,
     ``complete_dirs``; see ``footprint.access_facts``), static facts per file (``facts``; see
-    ``ghostrepo.scope``), and what the owner said the repository does not have (``absent``:
-    directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``)."""
+    ``ghostrepo.scope``), what the owner said the repository does not have (``absent``:
+    directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``),
+    and the lines disclosed blank whose text is not (``withheld``: comments, per file)."""
     with open(path) as fh:
         w = json.load(fh)
     out: dict = {k: set(w.get(k, [])) for k in WORLD_SETS}
     out["facts"] = dict(w.get("facts", {}))
+    out["withheld"] = {p: set(ks) for p, ks in w.get("withheld", {}).items()}
     return out
 
 
@@ -145,7 +148,8 @@ def cmd_build(a: argparse.Namespace) -> int:
                              {p for p in exists if not is_verifier(p)},
                              files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
                              dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"],
-                             facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)})
+                             facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)},
+                             withheld=extra["withheld"])
     g.write(a.out_dir)
     write_unknown_inits(a.out_dir, extra["absent"])
     write_site(a.out_dir)
@@ -208,6 +212,7 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     opened = facts["opened"]
     select = {"line": disclosed_lines, "function": function_lines}.get(a.grain)
     lines: dict[str, dict[int, str]] = {}
+    held: dict[str, set] = {}
     lengths: dict[str, int] = {}
     total_bytes = disclosed = 0
     for dp, dns, fns in os.walk(repo):
@@ -231,13 +236,15 @@ def cmd_footprint(a: argparse.Namespace) -> int:
                 for k in layout_lines(src):
                     if 1 <= k <= len(rl) and k not in keep:
                         keep[k] = ""
+                        if rl[k - 1]:  # a comment, its text withheld
+                            held.setdefault(rel, set()).add(k)
             elif ex or rel in opened or (rel in executed):
                 keep = {k + 1: v for k, v in enumerate(rl)}
             else:
                 continue
             lines[rel], lengths[rel] = keep, len(rl)
             disclosed += sum(len(v.encode()) + 1 for v in keep.values())
-    world = _world_json(lines, lengths, set(lines))
+    world = _world_json(lines, lengths, set(lines), {"withheld": held})
     world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs")})
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
@@ -346,7 +353,7 @@ def cmd_disclose(a: argparse.Namespace) -> int:
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(_world_json(world["lines"], world["lengths"], world["exists"],
-                              {k: world[k] for k in (*WORLD_SETS, "facts")}), fh)
+                              {k: world[k] for k in (*WORLD_SETS, "facts", "withheld")}), fh)
     print(json.dumps({"requests": len(requests), "disclosed": {p: _ranges(ks) for p, ks in got["shown"].items()},
                       "lines": got["lines"], "facts_files": got["facts"], "absent": sorted(got["absent"]),
                       "gone": sorted(got["gone"])}, indent=1))
