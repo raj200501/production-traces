@@ -1165,14 +1165,28 @@ def _ghost_partial_set():
 _ghost_partial = _ghost_partial_set() if _ghost_root else set()
 def _ghost_import(*a, **k):
     return builtins.__import__(*a, **k)
+# The trampoline is a frame between an import statement and the import system: filed under the import
+# system's name, which warnings skip, so a module that warns at import with stacklevel=2 still names
+# its importer.
+_ghost_import.__code__ = _ghost_import.__code__.replace(co_filename="<frozen importlib._bootstrap>")
 class _GhostBuiltins(dict):
     # Reads the live builtins module on every lookup, so a test that patches a builtin
-    # (mock.patch("builtins.open")) is seen by a partial module as by any other. The interpreter
-    # reads __import__ from the dict itself, without __getitem__: a trampoline stands there.
+    # (mock.patch("builtins.open")) is seen by a partial module as by any other. Before 3.11.8 and
+    # 3.12.2 (the tasks run 3.9), CPython also reads the running frame's builtins from the dict
+    # itself, without __getitem__: __import__ for an import statement, and getattr, iter and
+    # reversed when the module's code reduces a method or an iterator (the C pickler, a __reduce__
+    # call); a dict without them fails there with a bare "AttributeError: getattr". So the dict
+    # holds a copy of the builtins, taken when the module runs (a later patch of getattr, iter or
+    # reversed is not seen there), and a trampoline for __import__, which tests patch.
     __slots__ = ("_where", "_unsure")
     def __init__(self):
-        dict.__init__(self, __import__=_ghost_import)
+        dict.__init__(self, builtins.__dict__, __import__=_ghost_import)
         self._unsure = None
+    def __reduce_ex__(self, protocol):
+        # copied, deep-copied or pickled, it is what a real module's __builtins__ is, the builtins
+        # dict; by default it would be rebuilt without __init__ and its items replayed through
+        # __setitem__ into the live module
+        return dict, (), None, None, iter(builtins.__dict__.items())
     def __getitem__(self, key):
         try:
             return builtins.__dict__[key]
@@ -1250,6 +1264,8 @@ class _GhostPartialLoader:
                 return None
         return self._inner.exec_module(module)
     def __getattr__(self, name):
+        if name in ("_inner", "_where"):  # a copy or an unpickled loader has no state yet: no recursion
+            raise AttributeError(name)
         return getattr(self._inner, name)
 def _ghost_nsdirs_set():
     try:
