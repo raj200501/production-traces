@@ -213,3 +213,31 @@ been run since. Reviews of the grading code changed what is reported as follows.
   `git apply` refuses a patch, creates empty in the real checkout). In disclosure on demand, an
   owner's answer that a directory has no `__init__.py` now holds for a patched run too (`ask_run.py`
   grades each candidate in a patched copy of the build), which the held-out run does not use.
+- More runs withhold a verdict under 1 and 2 where the real run can differ, fewer where it cannot,
+  and a patch is applied to the reconstruction as the real checkout takes it (`ceaced3`). Each
+  directory above a path that a patch deletes or renames away and that holds nothing in the
+  reconstruction (bytecode caches aside) is removed and unmade, known whole or not, and so is a name
+  known only to exist that the patch shows to be a directory: whether it is there is a gap
+  (`pathgap`), and the directory above it is no longer whole (listing it logs `dirgap`). `git
+  apply` removes a directory it empties, but the real one may hold what the reconstruction never
+  saw, or bytecode the install compiled there (a `setup.py` that imports its own package, as 8 of
+  out7's 102 valid tasks have), which no regime copies. Before (at `378eb30`), a directory known
+  whole was taken for gone, only the deepest emptied directory was removed, one whose only other
+  entry was a name known only to exist stayed, and the directory above stayed whole, each with
+  nothing logged. A path the verifier footprint's run found missing (`known_absent`) vouches for
+  itself only: making, writing or entering a path there logs `pathgap` for the directory above it
+  where the reconstruction lacks that directory and the real one may have it, and the footprint
+  records every tracked directory above what its run touched (`dirs_exist`). Before, such a write
+  failed in the reconstruction with nothing logged. A binary part with no data (`Binary files ...
+  differ`, which `git apply` refuses) is taken as GNU `patch` then takes it: a file it creates is
+  made empty and known whole, one it renames is moved with its bytes, and one it changes is left as
+  it is (before, each was a file of unknown bytes, so reading it logged `datagap` where the real run
+  cannot differ, and a renamed one was made empty with nothing logged on a size check). Binary data
+  (`GIT binary patch`) and copy parts are not applied (`patchfail`). A rename that changes nothing
+  moves the file's bytes and what the reconstruction knows of it (before, it was rewritten as text,
+  losing a CR, and a partial module was taken for whole), and an edit keeps the bytes of the lines
+  it does not touch (before, it dropped their CRs). On the development data, the binary parts of
+  graded patches are all new files with no data (34 files in 16 of out7's 1,326 graded patches,
+  and 1 file of the smoke run's 221), 8 of out7's graded patches (candidates of one task) and none
+  of the smoke run's empty a directory, and none has binary data, a copy part, or a binary rename
+  or change.
