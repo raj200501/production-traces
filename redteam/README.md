@@ -121,8 +121,16 @@ Its other entries are as unknown as before: a missing path below it logs `pathga
 it is missing from is a directory the reconstruction has whole (`.ghost_complete_dirs`) or a regular
 file. The hooks took such a path for whole before, so a tracked file the trace never saw there was
 logged as `nofile` only. pytest >= 8 asks every entry of a directory it collects whether it is a
-virtual environment (`pyvenv.cfg` below it): for an entry that neither leads to nor lies under a path
-it was given, the probe is not logged, as its probe for an `__init__.py` already was not.
+virtual environment (pytest 8.0.0 looks for activate scripts in a `bin/` below it; 8.3.2 and 8.4.2
+look for a `pyvenv.cfg` or `conda-meta/history` below it): for an entry that neither leads to nor
+lies under a path it was given, the probe is not logged, as its probe for an `__init__.py` already
+was not.
+
+A directory that an owner's answer to a listing request names (`ghostrepo/ask.py`'s `disclose`) is
+made, with its own entries unknown (`open_dirs`): a missing path below it logs `pathgap`. The answer
+named only the text files directly in the directory before, and the directory was then taken for
+whole, so its listing lacked the directories in it, and a tracked file below one of them was logged
+as `nofile` only.
 
 Not yet made: `present_file_bytes`. A file known to exist but never shown is still written empty and
 its size probes read 0; a file shown whole still loses its carriage returns and gains a final newline.

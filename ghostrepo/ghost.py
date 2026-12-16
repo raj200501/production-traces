@@ -2107,9 +2107,10 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     # family is wrapped. A call that finds its path costs one extra call and nothing else.
     def _ghost_pytest_aside(f):
         # pytest >= 8 asks every entry of a directory it collects whether it is a virtual
-        # environment to ignore (pyvenv.cfg below it: README.md/pyvenv.cfg for a file), and every
-        # subdirectory whether it is a package, then drops the ones that neither lead to nor lie
-        # under a path it was given: there the answer changes nothing
+        # environment to ignore (8.0.0 looks for activate scripts in a bin/ below it, 8.3.2 and
+        # 8.4.2 for a pyvenv.cfg or conda-meta/history: README.md/bin, README.md/pyvenv.cfg for a
+        # file), and every subdirectory whether it is a package, then drops the ones that neither
+        # lead to nor lie under a path it was given: there the answer changes nothing
         c = f.f_code
         if _gos.sep + "_pytest" + _gos.sep not in c.co_filename:
             return False
@@ -3807,9 +3808,32 @@ def _checkout_state(path: str) -> bool:
 
 
 def _install_state(path: str) -> bool:
-    """Checkout state that no repository tracks: version control, and the package metadata an install
-    writes. (A repository may track a PKG-INFO, or a package named venv, whose text a trace shows.)"""
-    return any(x in (".git", ".hg", ".svn") or x.endswith((".egg-info", ".dist-info")) for x in path.split("/"))
+    """What a trace can show of its own checkout that is not the repository's, so that ``from_world``
+    builds none of it: a path through ``.git``, where git tracks nothing (and the checkouts tests run
+    in have no ``.git``), and the metadata a setuptools install writes for the project,
+    ``<name>.egg-info`` directly in the root or in ``src/``. Where the real install writes one too,
+    the build has the real one whole (``scripts/dyn_run.py``'s ``install_outputs``); where it writes
+    none, importlib.metadata would read the trace's version from the trace's. (A project whose
+    ``package_dir`` is another directory has its egg-info written there, and a file a trace showed
+    whole there is built.)
+
+    A repository can track package metadata elsewhere (a vendored package's ``*.dist-info``), and a
+    git repository can track ``.hg`` or ``.svn``: what a trace showed there is built. The hooks log no
+    read below a ``*.egg-info`` or ``*.dist-info`` (importlib.metadata reads there), so a file a trace
+    showed there in part is not built (``_in_metadata``), and a file not built there is lost silently,
+    as is a ``<name>.egg-info`` in the root or ``src/`` that a repository tracks."""
+    parts = path.split("/")
+    top = parts[1] if parts[0] == "src" and len(parts) > 1 else parts[0]
+    return ".git" in parts or top.endswith(".egg-info")
+
+
+def _in_metadata(path: str) -> bool:
+    """A path below package metadata, where the hooks take what is there for whole."""
+    return any(x.endswith((".egg-info", ".dist-info")) for x in path.split("/")[:-1])
+
+
+def _shown_whole(shown: dict, total: Optional[int]) -> bool:
+    return total is not None and all(k in shown for k in range(1, total + 1))
 
 
 def _misread(path: str) -> bool:
@@ -3859,33 +3883,43 @@ class GhostRepo:
     dirs: set = field(default_factory=set)  # directories known to exist
     complete_dirs: set = field(default_factory=set)  # directories whose listing the ghost has whole
     facts: dict = field(default_factory=dict)  # path -> static facts (ghostrepo.scope), if disclosed
-    unmade: set = field(default_factory=set)  # paths known to exist that the ghost does not make
+    # paths known to exist that the ghost does not make, and directories it makes without their
+    # entries (open_dirs)
+    unmade: set = field(default_factory=set)
 
     @staticmethod
     def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str],
                    files_exist: Iterable[str] = (), dirs_exist: Iterable[str] = (),
                    complete_dirs: Iterable[str] = (), facts: Optional[dict] = None,
-                   withheld: Optional[dict] = None) -> "GhostRepo":
+                   withheld: Optional[dict] = None, open_dirs: Iterable[str] = ()) -> "GhostRepo":
         """``exists``: paths known to exist (a trace's ``ls`` does not say which are directories, so
         only names with an extension become files; the others are ``unmade``, and a run that finds
         one missing logs a ``pathgap``). ``files_exist`` / ``dirs_exist``: paths known to
         be regular files / directories. ``complete_dirs``: directories known to hold nothing else
-        (listing any other directory of the repository is logged as a ``dirgap``). ``facts``: the
-        static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on the ones that
-        are reconstructed in part. A path through a file of ``lines`` or ``files_exist``, or
-        through a ``.py`` name, is malformed and dropped (``through_file``); other names in
-        ``exists`` may be directories (``changelog.d``). ``withheld``: {path: lines} disclosed
-        blank whose real text is not (comments between statements): no code, but a program
-        reading the file as text reads something else there, so such a read is logged."""
+        (listing any other directory of the repository is logged as a ``dirgap``). ``open_dirs``:
+        directories known to exist whose entries are unknown (an owner's listing of the directory
+        above named them, ``ask.disclose``): made, so that the directory above lists as the real
+        one does, and ``unmade``, so that a path missing below one is a gap (a cache, a virtual
+        environment or package metadata is not made, as a name a trace listed there is not).
+        ``facts``: the static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on
+        the ones that are reconstructed in part. A path through a file of ``lines`` or
+        ``files_exist``, or through a ``.py`` name, is malformed and dropped (``through_file``);
+        other names in ``exists`` may be directories (``changelog.d``). ``withheld``: {path: lines}
+        disclosed blank whose real text is not (comments between statements): no code, but a
+        program reading the file as text reads something else there, so such a read is logged."""
         files_exist = set(files_exist)
         known = set(lines) | files_exist
-        # what a trace read of its own install's metadata (an egg-info file its pip install -e wrote)
-        # or of version control is no more the repository's than a name it listed there (see below)
-        lines = {p: d for p, d in lines.items() if not through_file(p, known) and not _install_state(p)}
+        # what a trace read of its own install's metadata (the egg-info its pip install -e wrote) or
+        # of git's directory is no more the repository's than a name it listed there (see below);
+        # below other package metadata a file shown in part is not built, as a read of it logs nothing
+        lines = {p: d for p, d in lines.items() if not through_file(p, known) and not _install_state(p)
+                 and not (_in_metadata(p) and not _shown_whole(d, lengths.get(p)))}
         exists = {p for p in exists if not through_file(p, known)}
         files_exist = {p for p in files_exist if not through_file(p, known)}
         g = GhostRepo()
-        g.dirs = {d for d in dirs_exist if not through_file(d, known)}
+        # an owner's checkout has caches and package metadata too: they are not made (see below)
+        open_dirs = {d for d in open_dirs if d and not through_file(d, known) and not _checkout_state(d)}
+        g.dirs = {d for d in dirs_exist if not through_file(d, known)} | open_dirs
         g.complete_dirs = set(complete_dirs)
         g.facts = dict(facts or {})
         for path, d in lines.items():
@@ -3953,10 +3987,10 @@ class GhostRepo:
                 g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None)
         # A name without an extension may be a file or a directory, so it is not made (nor is a
         # directory above only such names). Finding one missing at run time is a gap ("pathgap"),
-        # not the real repository's answer.
+        # not the real repository's answer, and so is finding a path missing below an open directory.
         made = set(g.files) | {d for p in g.files for d in _parents(os.path.dirname(p))}
         made |= {d2 for d in g.dirs for d2 in _parents(d)}
-        g.unmade = {p for p in set(exists) | dirs if p and p not in made and not _checkout_state(p)}
+        g.unmade = {p for p in ((set(exists) | dirs) - made) | open_dirs if p and not _checkout_state(p)}
         # every package directory that holds a ghost .py file gets an __init__.py if one was
         # witnessed to exist; otherwise leave it as a namespace package
         return g

@@ -90,8 +90,9 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
   errors in 8,460 verdicts, all false rejects.
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
-  module's skeleton and those of the modules it imports; a data file whole; and the static facts of
-  each file it discloses. Every disclosed line is listed by number, so what was disclosed and why can
+  module's skeleton and those of the modules it imports; a data file whole; a directory's entries,
+  the directories among them made with their own entries unknown; and the static facts of each file
+  it discloses. Every disclosed line is listed by number, so what was disclosed and why can
   be audited. The [quickstart](examples/quickstart) shows it end to end; its coverage on the audit's
   tasks is not reported here.
 * **The verifier footprint.** The lines the tests execute on the base and the gold-patched
@@ -209,9 +210,13 @@ model. They are not counted as disclosed; the regimes differ in how much of the 
 files they contain. In the audit's builds the reconstruction was written over an install's file
 wherever a regime's world named one (egg-info files, version files like `_version.py`, a file of
 pendulum's meson build): in 41 of the 102 graded tasks, in `stitch_all` and `stitch_files`, and in
-7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`). Where the real install
-writes no package metadata into the checkout, the lines a trace showed of its own install's
-egg-info are not built either: importlib.metadata read the trace's version from them.
+7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`). Lines a trace showed
+below `.git`, or below a `<name>.egg-info` directly in the root or in `src/` (where a setuptools
+install writes the project's metadata), are not built. Where the real install writes such metadata,
+the build has the real files whole; where it writes none, importlib.metadata would read the trace's
+version from the trace's lines, with nothing logged. That case was constructed: in the development
+data, egg-info lines appear in the traces of 4 of the 120 tasks, all in the root. A file a trace
+showed whole below package metadata elsewhere (a vendored package's `*.dist-info`) is built.
 
 | regime | what the reconstruction contains |
 |---|---|
@@ -563,7 +568,11 @@ script, and fall into three classes.
   are. This covers `os.path.exists`, `isdir`, `stat`, `glob` and `importlib.resources`. Listing a
   directory the reconstruction lacks (`os.listdir`, `os.walk`, `glob`, `pathlib`) is not logged
   either. Paths an `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but
-  are not created.
+  are not created. Below a `*.egg-info` or `*.dist-info` the hooks log nothing, and the build makes
+  no name known only to exist there, no file a trace showed there in part, and nothing a trace
+  showed below a `<name>.egg-info` in the root or `src/`: a run that reads such a file of a
+  repository that tracks one fails silently. None of the 120 development repositories tracks a path
+  below a `*.egg-info` or `*.dist-info` at its base commit.
 * **Harness bugs.** A package whose `__init__.py` is unknown has no `__file__`, so
   `importlib.resources` and `pkgutil.get_data` fail on it; a data file known to exist but never shown
   is written empty, so size probes read 0 bytes; a file shown whole loses its carriage returns and
@@ -686,7 +695,10 @@ version in each task's result (`python`); `analyze_dyn.py`, `compare_runs.py` an
 `heldout_report.py` count the interpreters a run's tasks recorded and warn when there is more than
 one. The tests run the hooks on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else
 the one `uv python find 3.9` finds, else `python3.9` on `PATH`); without one, the 3.9 cases are
-skipped with the reason. The published numbers come from the audit run before `1944dc8`; at HEAD,
+skipped with the reason. The 3.9 cases run in a virtual environment made from it with pytest >= 8
+installed from uv's cache (`--offline`), as a task environment has pytest; where uv cannot make one,
+the cases that need pytest on 3.9 are skipped with the reason. The published numbers come from the
+audit run before `1944dc8`; at HEAD,
 `dyn_run.py` gives the whole-file baselines and the control the footprint's tree facts, so those rows
 will differ. It also
 leaves out a candidate the real checkout cannot take (6 of the 1,224 drawn, in 2 tasks: patches that

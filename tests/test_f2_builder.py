@@ -127,7 +127,7 @@ def test_a_path_below_a_file_the_build_copied_over_a_name_known_only_by_name_is_
 def test_a_trace_that_read_its_own_installs_metadata_does_not_build_it():
     lines = {"acme/__init__.py": {1: "X = 1"},
              "acme.egg-info/PKG-INFO": {1: "Metadata-Version: 2.1", 2: "Name: acme", 3: "Version: 1.0.1.dev3"},
-             "src/acme_x.dist-info/METADATA": {1: "Name: acme-x"},
+             "src/acme_x.egg-info/PKG-INFO": {1: "Name: acme-x"},  # the same, in a src layout
              ".git/hooks/post-update.sample": {1: "#!/bin/sh"},
              "PKG-INFO": {1: "Metadata-Version: 1.0", 2: "Name: acme"}}  # an sdist's: some repositories track it
     g = GhostRepo.from_world(lines, {p: len(d) for p, d in lines.items()}, set(lines))

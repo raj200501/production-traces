@@ -176,7 +176,7 @@ def ghost_from_world(world: dict) -> GhostRepo:
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
                                 files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
                                 complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"),
-                                withheld=world.get("withheld"))
+                                withheld=world.get("withheld"), open_dirs=world.get("open_dirs", ()))
 
 
 def install_outputs(tree: str, manifest) -> tuple[list[str], list[str]]:

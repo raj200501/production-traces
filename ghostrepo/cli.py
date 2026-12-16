@@ -64,14 +64,15 @@ def _ensure_parent(path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
 
-WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "absent", "gone")
+WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "open_dirs", "absent", "gone")
 GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the repository lacks
 TOPS_FILE = ".ghost_tops.json"  # in a reconstruction: the top-level module names its world shows
 
 
 def load_world_extra(path: str) -> dict:
     """The optional parts of a world file: existence facts (``files_exist``, ``dirs_exist``,
-    ``complete_dirs``; see ``footprint.access_facts``), static facts per file (``facts``; see
+    ``complete_dirs``; see ``footprint.access_facts``; ``open_dirs``, directories a disclosed listing
+    named, whose entries are unknown: see ``ask.disclose``), static facts per file (``facts``; see
     ``ghostrepo.scope``), what the owner said the repository does not have (``absent``:
     directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``),
     and the lines disclosed blank whose text is not (``withheld``: comments, per file)."""
@@ -152,7 +153,7 @@ def cmd_build(a: argparse.Namespace) -> int:
                              files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
                              dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"],
                              facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)},
-                             withheld=extra["withheld"])
+                             withheld=extra["withheld"], open_dirs=extra["open_dirs"])
     g.write(a.out_dir)
     write_unknown_inits(a.out_dir, extra["absent"])
     write_site(a.out_dir)
@@ -165,7 +166,8 @@ def cmd_build(a: argparse.Namespace) -> int:
     # for grade's module check: a path the world shows need not be in the tree (an ls entry with no
     # extension is not created), and grade sees only the tree
     with open(os.path.join(a.out_dir, TOPS_FILE), "w") as fh:
-        json.dump(sorted(module_tops(set(lines) | exists | extra["files_exist"] | extra["dirs_exist"])), fh)
+        json.dump(sorted(module_tops(set(lines) | exists | extra["files_exist"] | extra["dirs_exist"]
+                                     | extra["open_dirs"])), fh)
     print(json.dumps({"files": g.summary(), "py_witnessed": sum(f.witnessed for f in g.files.values()),
                       "py_kept": sum(f.kept for f in g.files.values() if f.path.endswith(".py"))}))
     return 0
@@ -360,12 +362,16 @@ def cmd_disclose(a: argparse.Namespace) -> int:
     lines, lengths, exists = load_world(a.world)
     world = {"lines": lines, "lengths": lengths, "exists": exists, **load_world_extra(a.world)}
     real_lines: dict[str, list[str]] = {}  # what the owner may disclose: text files, not the verifier
+    entries: set[str] = set()  # what a listing names: binary files and links too, which build does not copy
     for dp, dns, fns in os.walk(a.repo):
         dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
         for fn in fns:
             full = os.path.join(dp, fn)
             rel = os.path.relpath(full, a.repo).replace(os.sep, "/")
-            if is_verifier(rel) or not is_text_path(rel) or os.path.islink(full):
+            if is_verifier(rel):
+                continue
+            entries.add(rel)
+            if not is_text_path(rel) or os.path.islink(full):
                 continue
             with open(full, "rb") as fh:
                 b = fh.read()
@@ -375,7 +381,7 @@ def cmd_disclose(a: argparse.Namespace) -> int:
     for path in a.needs:
         with open(path) as fh:
             requests |= {tuple(r) for r in json.load(fh).get("requests", [])}
-    oracle = Oracle(a.repo, real_lines, roots=["", "src"] + list(a.import_root or []))
+    oracle = Oracle(a.repo, real_lines, roots=["", "src"] + list(a.import_root or []), entries=entries)
     got = disclose(world, oracle, sorted(requests, key=str), real_lines, is_verifier)
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:

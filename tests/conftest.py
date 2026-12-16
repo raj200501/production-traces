@@ -4,9 +4,15 @@ import sys
 
 import pytest
 
-from _pythons import find_python39
+from _pythons import find_python39, with_pytest
 
 PY39, NO_PY39 = find_python39()
+
+
+@pytest.fixture(scope="session")
+def _py39(tmp_path_factory):
+    """The CPython 3.9 with pytest >= 8, as in a task environment: ``with_pytest``."""
+    return with_pytest(PY39, str(tmp_path_factory.mktemp("py39")))[0]
 
 
 @pytest.fixture(params=[pytest.param(sys.executable, id="python"),
@@ -14,5 +20,10 @@ PY39, NO_PY39 = find_python39()
 def py(request):
     """This Python, and a CPython 3.9: the task environments run 3.9, and the hooks must work there
     as well as here (on 3.9 the interpreter reads some builtins from a frame's dict; see
-    test_fix_ezyrb.py). Without a 3.9 its cases are skipped, with the reason."""
+    test_fix_ezyrb.py). Without a 3.9 its cases are skipped, with the reason. The 3.9 runs in a
+    virtual environment with pytest >= 8 made from it, as a task environment's does, where uv can
+    make one from its cache (``_pythons.with_pytest``); otherwise the cases that need pytest there
+    are skipped."""
+    if request.param == PY39:
+        return request.getfixturevalue("_py39")
     return request.param

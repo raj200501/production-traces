@@ -84,11 +84,17 @@ class Oracle:
     """The real repository, answering requests for code at the grain an owner discloses.
 
     ``files`` are the paths the owner may disclose (the repository minus the verifier, which every
-    reconstruction already has whole); ``roots`` are the directories modules are imported from."""
+    reconstruction already has whole); ``roots`` are the directories modules are imported from.
+    ``entries``: the files a listing of a directory names, ``files`` unless given. Where every build
+    copies the repository's other files whole (``scripts/ask_run.py``: the verifier, binary files,
+    what the install wrote), naming them adds nothing; where none does (``python -m ghostrepo
+    build``), a listing that left them out would be taken for whole."""
 
-    def __init__(self, tree: str, files: Iterable[str], roots: Iterable[str] = ("", "src")):
+    def __init__(self, tree: str, files: Iterable[str], roots: Iterable[str] = ("", "src"),
+                 entries: Optional[Iterable[str]] = None):
         self.tree = tree
         self.files = set(files)
+        self.entries = self.files if entries is None else set(entries)
         self.roots = sorted({r.strip("/") for r in roots} | {""}, key=len, reverse=True)
         self._lines: dict[str, list[str]] = {}
         self._ast: dict[str, Optional[ast.Module]] = {}
@@ -356,22 +362,33 @@ class Oracle:
 
     def listings(self, requests: Iterable[tuple]) -> dict[str, list[str]]:
         """Answers to ``("dir", path)`` requests: the files directly in each directory asked about
-        (paths relative to the root; directories with no files of their own list empty). A
-        directory the repository does not have is answered with nothing."""
-        out: dict[str, list[str]] = {}
+        (``entries``, paths relative to the root; directories with no files of their own list
+        empty). A directory the repository does not have is answered with nothing. The directories
+        in it are ``subdirs``."""
+        return {k: v[0] for k, v in self._listings(requests).items()}
+
+    def subdirs(self, requests: Iterable[tuple]) -> dict[str, list[str]]:
+        """The directories directly in each directory a ``("dir", path)`` request asks about, the
+        other half of its listing (those holding one of ``entries``). What each holds is not part
+        of the answer."""
+        return {k: v[1] for k, v in self._listings(requests).items()}
+
+    def _listings(self, requests: Iterable[tuple]) -> dict[str, tuple[list[str], list[str]]]:
         dirs: set[str] = set()
-        for f in self.files:
+        for f in self.entries:
             d = os.path.dirname(f)
             while d:
                 dirs.add(d)
                 d = os.path.dirname(d)
+        out: dict[str, tuple[list[str], list[str]]] = {}
         for r in requests:
             if r[0] != "dir":
                 continue
             d = "" if r[1] in (".", "") else r[1].rstrip("/")
             if d and d not in dirs:
                 continue
-            out[r[1]] = sorted(f for f in self.files if os.path.dirname(f) == d)
+            out[r[1]] = (sorted(f for f in self.entries if os.path.dirname(f) == d),
+                         sorted(s for s in dirs if os.path.dirname(s) == d))
         return out
 
     def absent_inits(self, requests: Iterable[tuple]) -> set[str]:
@@ -549,8 +566,9 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     """The owner's answer to ``requests``, added to ``world`` in place.
 
     ``world`` holds ``lines`` ({path: {n: text}}), ``lengths``, ``exists`` and, created if missing,
-    ``facts``, ``complete_dirs``, ``files_exist``, ``absent`` (directories with no ``__init__.py``)
-    and ``gone`` (see ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
+    ``facts``, ``complete_dirs``, ``files_exist``, ``open_dirs`` (directories a listing named, whose
+    entries are unknown), ``absent`` (directories with no ``__init__.py``) and ``gone`` (see
+    ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
     disclose; ``is_verifier``: paths every reconstruction already has whole. Lines a world already
     has keep their text (what a trace witnessed stays as witnessed). With its code, a Python file's
     static facts are disclosed (``ghostrepo.scope``: names and line numbers): without them a module
@@ -563,8 +581,8 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     from .scope import scope_facts
 
     facts_cache = {} if facts_cache is None else facts_cache
-    for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("absent", set),
-                       ("gone", set)):
+    for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("open_dirs", set),
+                       ("absent", set), ("gone", set)):
         world.setdefault(key, empty())
     world["withheld"] = {p: set(ks) for p, ks in (world.get("withheld") or {}).items()}
     requests = list(requests)
@@ -598,12 +616,17 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
             world["lines"][p][k] = real_lines[p][k - 1]
             new_lines += k not in shown.get(p, ())
             shown.setdefault(p, set()).add(k)
-    # a directory listing: every file in it exists (contents still unknown)
+    # a directory listing: every file in it exists (contents still unknown), and so does every
+    # directory in it, whose entries are unknown (an open directory: see GhostRepo.from_world)
+    subdirs = oracle.subdirs(requests)
     for d, fs in oracle.listings(requests).items():
         if d not in world["complete_dirs"]:
             world["complete_dirs"].add(d)
             new_lines += 1
         world["files_exist"].update(f for f in fs if not is_verifier(f))
+        new_open = {s for s in subdirs.get(d, ()) if not is_verifier(s)} - world["open_dirs"]
+        world["open_dirs"] |= new_open
+        new_lines += len(new_open)
     new_absent = oracle.absent_inits(requests) - world["absent"]
     world["absent"] |= new_absent
     new_gone = oracle.absent_names(requests) - world["gone"]
