@@ -130,7 +130,7 @@ been run since. Reviews of the grading code changed what is reported as follows.
 - Given the task list (`--tasks`), the report lists the listed tasks that have no result and the
   results of tasks the list does not hold. Before, a task that left no result went unnoticed.
 - A task whose real base or gold run was stopped is left out and counted (`2ec5147`), apart from
-  the tasks that do not reproduce (this commit; from `2ec5147` until then the report listed it among
+  the tasks that do not reproduce (`fd9015b`; from `2ec5147` until then the report listed it among
   them). Before, it was graded on the outcomes its runs had before the stop whenever those still
   made it reproduce (as a stopped base run, or a gold run stopped after a `FAIL_TO_PASS` test
   passed, could), and it did not reproduce otherwise.
@@ -140,16 +140,24 @@ been run since. Reviews of the grading code changed what is reported as follows.
   when its tests ran with nothing traced. `analyze_dyn.py` records that count per regime
   (`excluded_degenerate_footprint`) also for a regime it leaves with no task, which it dropped with
   nothing recorded before, and draws no figure when no regime has a task, where it failed before
-  (this commit).
+  (`fd9015b`).
 - A task whose process dies is recorded with stage `worker_died`, and the same command runs it again
   (`2ec5147`). Before, a worker that died left the run waiting for it. The report lists such a task
-  as not finished, with the listed tasks that have no result (this commit); from `2ec5147` until
+  as not finished, with the listed tasks that have no result (`fd9015b`); from `2ec5147` until
   then it took the record for a result, and listed the task as stopped on a harness error.
-- More runs withhold a verdict under 1 and 2, with records of kinds the main tier already had (this
-  commit): a directory whose entries are unknown (a path known only to exist that a file copied in
+- More runs withhold a verdict under 1 and 2, with records of kinds the main tier already had
+  (`fd9015b`): a directory whose entries are unknown (a path known only to exist that a file copied in
   below it made, or one an owner's listing named) is a package whose `__init__.py` is unknown, so a
   lookup of a name it lacks logs `undef` and asking for its file logs `nsinit`; an import that no
   finder could satisfy, at or below a path the reconstruction does not make or below a directory
   whose entries are unknown, logs `pathgap`; and a directory listed through a descriptor
   (`os.fwalk`) logs `dirgap` as one listed by path does, which the footprint now records too. Before,
   each of these could change a verdict with nothing logged.
+- A directory that a verifier footprint knows only to exist (`dirs_exist`: one its run probed, or
+  one in a directory it listed), that is not known whole and below which nothing is known, is
+  unmade, as a directory whose entries are unknown is (this commit): a lookup on it as a package
+  logs `undef` or `nsinit`, and a path missing or an import failing below it logs `pathgap`. Git
+  tracks no empty directory, so the real one holds files the reconstruction does not know. Before,
+  the build made it an empty directory, which imported as an empty namespace package with nothing
+  logged, so a lookup or an import that the program caught could change a verdict silently. It
+  reaches the footprint regimes, `fp_both_funcs` among them.

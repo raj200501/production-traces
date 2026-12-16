@@ -42,9 +42,12 @@ def test_names_known_to_exist_that_the_ghost_does_not_make_are_recorded(tmp_path
               "lib/sub/LICENSE", ".git", "pkg/__pycache__", "pkg.egg-info"}
     g = GhostRepo.from_world({"pkg/__init__.py": {1: ""}}, {"pkg/__init__.py": 1}, exists, dirs_exist={"out"})
     # docs/ is made (docs/conf.py is); lib/ and lib/sub/ hold only a name that is not; version
-    # control, caches and package metadata are no gaps
-    assert g.unmade == {"pkg/VERSION", "pkg/templates", "Makefile", "lib", "lib/sub", "lib/sub/LICENSE"}
+    # control, caches and package metadata are no gaps; out/, a directory known to exist with
+    # nothing known below it, is made and unmade, as its entries are unknown (git tracks no empty
+    # directory)
+    assert g.unmade == {"pkg/VERSION", "pkg/templates", "Makefile", "lib", "lib/sub", "lib/sub/LICENSE", "out"}
     g.write(str(tmp_path))
+    assert (tmp_path / "out").is_dir()
     assert (tmp_path / UNMADE_MANIFEST).read_text().split() == sorted(g.unmade)
     # a patch that deletes one: the patched repository lacks it too
     apply_patch_edits(str(tmp_path), "diff --git a/pkg/VERSION b/pkg/VERSION\ndeleted file mode 100644\n"

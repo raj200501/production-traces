@@ -4500,12 +4500,15 @@ class GhostRepo:
         one does, and ``unmade``, so that a path missing below one is a gap, and so that
         ``write_unknown_inits`` lists it as a package whose ``__init__.py`` is unknown (a cache, a
         virtual environment or package metadata is not made, as a name a trace listed there is not).
-        ``facts``: the static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on
-        the ones that are reconstructed in part. A path through a file of ``lines`` or
-        ``files_exist``, or through a ``.py`` name, is malformed and dropped (``through_file``);
-        other names in ``exists`` may be directories (``changelog.d``). ``withheld``: {path: lines}
-        disclosed blank whose real text is not (comments between statements): no code, but a
-        program reading the file as text reads something else there, so such a read is logged."""
+        A directory of ``dirs_exist`` that is not complete and below which nothing is known is
+        unmade too: the real one holds files (git tracks no empty directory) that the
+        reconstruction knows nothing of. ``facts``: the static facts of Python files
+        (``ghostrepo.scope.scope_facts``), enforced on the ones that are reconstructed in part. A
+        path through a file of ``lines`` or ``files_exist``, or through a ``.py`` name, is malformed
+        and dropped (``through_file``); other names in ``exists`` may be directories
+        (``changelog.d``). ``withheld``: {path: lines} disclosed blank whose real text is not
+        (comments between statements): no code, but a program reading the file as text reads
+        something else there, so such a read is logged."""
         files_exist = set(files_exist)
         known = set(lines) | files_exist
         # what a trace read of its own install's metadata (the egg-info its pip install -e wrote) or
@@ -4590,6 +4593,17 @@ class GhostRepo:
         made = set(g.files) | {d for p in g.files for d in _parents(os.path.dirname(p))}
         made |= {d2 for d in g.dirs for d2 in _parents(d)}
         g.unmade = {p for p in ((set(exists) | dirs) - made) | open_dirs if p and not _checkout_state(p)}
+        # A directory known to exist that the build makes with nothing known below it (a verifier
+        # footprint's dirs_exist: one its run probed, or one in a directory it listed) and that is not
+        # known whole holds files in the real repository, since git tracks no empty directory, and the
+        # reconstruction knows none of them. Like an open directory it is unmade: a path missing below
+        # it is a gap, and so is a failed import below it, and it imports as a package whose
+        # __init__.py is unknown (write_unknown_inits), not as an empty namespace package on which a
+        # lookup (hasattr) logs nothing. Test directories are copied whole.
+        below = {d for p in g.files for d in _parents(os.path.dirname(p))}
+        g.unmade |= {d for d in g.dirs - below - g.complete_dirs
+                     if d and d != "." and not _checkout_state(d)
+                     and not any(x in ("tests", "test", "testing") for x in d.split("/"))}
         # every package directory that holds a ghost .py file gets an __init__.py if one was
         # witnessed to exist; otherwise leave it as a namespace package
         return g
