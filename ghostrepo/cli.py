@@ -36,8 +36,8 @@ from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import SITECUSTOMIZE, GhostRepo, PatchFailed, apply_patch_edits, write_unknown_inits
-from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, missing_names, module_tops, python_text,
-                     unresolved)
+from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
+                     python_text, unresolved)
 
 VERIFIER_DIRS = ("tests", "test", "testing")
 VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
@@ -297,7 +297,9 @@ def cmd_grade(a: argparse.Namespace) -> int:
     rc, out = run_pytest(tree, a.python, a.pytest_args, a.timeout, {"GHOST_HIT_LOG": hit_log})
     from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run
 
-    hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.exists(hit_log) else []
+    hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.isfile(hit_log) else []
+    # a gap or stub import the hooks could not log, as the output shows it (runner.lost_records)
+    hit_lines += [k + " " + what for k, what in lost_records(out, {ln.split(" ", 1)[0] for ln in hit_lines})]
     tops_path = os.path.join(a.ghost_dir, TOPS_FILE)
     shown = json.load(open(tops_path)) if os.path.exists(tops_path) else []
     names = missing_names(out)

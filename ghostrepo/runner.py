@@ -57,8 +57,11 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # reconstruction has and probes or reads of paths it does not have, which real repositories
 # produce too (optional dependencies, probing for files), and other programs a test started (which
 # may read the reconstruction's files unmonitored). A child Python that runs without the hooks
-# ("child") is main: a gap there is an unlogged NameError.
-SIGNAL_CORE = ("gap", "stub", "hookfail", "patchfail")
+# ("child") is main: a gap there is an unlogged NameError. A gap or a stub import whose record the
+# hooks could not write (no descriptor left, a full disk, a test that closed the log) but whose
+# exception shows in the run's output is read from there ("gap_out", "stub_out"): core, as the
+# records it stands for.
+SIGNAL_CORE = ("gap", "stub", "hookfail", "patchfail", "gap_out", "stub_out")
 SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap",
                              "pathgap")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile", "extproc")
@@ -73,14 +76,15 @@ if _forbid:
     # and every file opened under it
     import atexit as _atexit0
     _forbid_roots = tuple({_os.path.abspath(_forbid) + _os.sep, _os.path.realpath(_forbid) + _os.sep})
+    _ghost_track_open_at()
     def _leak_open(ev, args):
         # (os and os.path as the hooks bound them at startup: a test's mock sees none of this)
         if ev == "open" and args and isinstance(args[0], (str, bytes, _os.PathLike)):
             try:
-                p = _gp.abspath(_gosn.fsdecode(_gosn.fspath(args[0])))
+                p = _ghost_opened(args[0])
             except Exception:
                 return
-            if p.startswith(_forbid_roots):
+            if p is not None and p.startswith(_forbid_roots):
                 _ghost_note("leak", "open:" + p)
     _sys.addaudithook(_leak_open)
     def _leak_modules():
@@ -105,9 +109,13 @@ if _log and _root:
     # it (_GhostOsFunc: in os.supports_*, not bound as a method in a class body).
     _fh = open("%s.%d" % (_log, _os.getpid()), "a", encoding="utf-8", errors="surrogateescape")
     _seen_paths = set()
-    def _note_path(tag, p):
+    _ghost_track_open_at()
+    def _note_path(tag, p, dir_fd=None):
+        # (a name opened or probed relative to a directory descriptor is resolved through it)
         try:
-            p = _gp.abspath(_gosn.fsdecode(_gosn.fspath(p)))
+            p = _ghost_opened(p, dir_fd)
+            if p is None:
+                return
             for r in _roots:
                 if p.startswith(r) or p + _os.sep == r:
                     rec = tag + p[len(r):]
@@ -131,7 +139,7 @@ if _log and _root:
         def __call__(self, *a, **k):
             p = a[0] if a else k.get("path")
             if isinstance(p, (str, bytes, _os.PathLike)):
-                _note_path("S ", p)
+                _note_path("S ", p, k.get("dir_fd"))
             return self._f(*a, **k)
     _ghost_wrap_os("stat", _FootprintStat)
 if _trace and _root:
@@ -262,46 +270,143 @@ def sh(cmd, cwd=None, env=None, timeout=None, input=None) -> tuple:
 STORM_LIMIT = 1000
 
 
+def _proc_state(pid: int) -> Optional[tuple]:
+    """``(state, session)`` of a process, from /proc; None once it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            f = fh.read().rsplit(b") ", 1)[1].split()
+        return f[0].decode("ascii", "replace"), int(f[3])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _proc_environ(pid: int) -> list:
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as fh:
+            return fh.read().split(b"\0")
+    except OSError:
+        return []
+
+
+def _own_line() -> set:
+    """This process and its ancestors: never stopped by stop_processes."""
+    out, pid = set(), os.getpid()
+    while pid > 1 and pid not in out:
+        out.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as fh:
+                pid = int(fh.read().rsplit(b") ", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            break
+    return out
+
+
+def stop_processes(session: Optional[int] = None, environ: Iterable[bytes] = (),
+                   below: Iterable[bytes] = ()) -> int:
+    """Kill (SIGKILL) every process of ``session``, and every process whose environment holds one
+    of the entries ``environ`` (``b"NAME=value"``) or an entry that starts with one of ``below``,
+    again until none is left (one may be starting others). Processes inherit the environment, so a
+    test's process that left the run's session (``setsid``, a double fork) still names the run's
+    hit log in it. This process and its ancestors are spared. Linux only (it reads /proc):
+    elsewhere it stops nothing. Returns how many processes it killed."""
+    environ, below = set(environ), tuple(below)
+    if not os.path.isdir("/proc/self"):
+        return 0
+    spared, killed = _own_line(), set()
+    for _ in range(50):
+        found = []
+        for d in os.listdir("/proc"):
+            if not d.isdigit() or int(d) in spared:
+                continue
+            pid = int(d)
+            st = _proc_state(pid)
+            if st is None or st[0] in ("Z", "X"):
+                continue
+            if session is not None and st[1] == session:
+                found.append(pid)
+            elif (environ or below) and any(e in environ or (below and e.startswith(below))
+                                            for e in _proc_environ(pid)):
+                found.append(pid)
+        if not found:
+            break
+        for pid in found:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                killed.add(pid)
+            except OSError:
+                pass
+        time.sleep(0.02)
+    return len(killed)
+
+
+def _exited(p: subprocess.Popen) -> bool:
+    """Whether ``p`` has exited, without reaping it: while it is not reaped its pid, and so its
+    process group and session id, cannot be taken by another process."""
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+        try:
+            return os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True
+    return p.poll() is not None
+
+
+def _stop_run(p: subprocess.Popen, env: Optional[Mapping[str, str]]) -> None:
+    """Stop what is left of a run: its process group, the rest of its session, and every process
+    whose environment names the run's hit log; then reap the command."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    log = (env or {}).get("GHOST_HIT_LOG")
+    mine = log and log != os.environ.get("GHOST_HIT_LOG")
+    stop_processes(session=p.pid, environ=[b"GHOST_HIT_LOG=" + os.fsencode(log)] if mine else ())
+    p.wait()
+
+
 def run_watched(cmd, cwd=None, env=None, timeout=None, hit_log: Optional[str] = None,
                 limit: int = STORM_LIMIT, poll: float = 0.25) -> tuple:
     """Run a test command and return ``(rc, output)`` as ``sh`` does (stdout, then stderr).
 
-    The command runs in a session of its own. It is stopped, with every process of its session,
-    at the timeout (rc ``"timeout"``) or once ``hit_log`` holds ``limit`` core-tier records (rc
-    ``"storm"``); what it printed until then is returned. Processes of the session still running
-    when the command exits (servers a test left behind) are stopped too."""
+    The command runs in a session of its own. It is stopped at the timeout (rc ``"timeout"``) or
+    once ``hit_log`` holds ``limit`` core-tier records (rc ``"storm"``); what it printed until then
+    is returned. However the run ends, and also when this function is interrupted (KeyboardInterrupt,
+    or SystemExit from a signal handler), every process of the command's session is stopped with
+    it, and so is every process whose environment names the run's hit log (``env``'s
+    GHOST_HIT_LOG): servers a test left behind, and processes that left the session."""
     with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
         p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fo, stderr=fe, stdin=subprocess.DEVNULL,
                              start_new_session=True)
-        t0 = time.monotonic()
-        off, core, rest, why = 0, 0, b"", None
-        while why is None:
-            try:
-                p.wait(timeout=poll)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            if timeout is not None and time.monotonic() - t0 > timeout:
-                why = "timeout"
-            elif hit_log:
-                try:
-                    with open(hit_log, "rb") as fh:
-                        fh.seek(off)
-                        data = fh.read()
-                except OSError:
-                    data = b""
-                if data:
-                    off += len(data)
-                    lines = (rest + data).split(b"\n")
-                    rest = lines.pop()
-                    core += sum(1 for ln in lines if ln.split(b" ", 1)[0].decode("ascii", "replace") in SIGNAL_CORE)
-                    if core >= limit:
-                        why = "storm"
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-        p.wait()
+            t0 = time.monotonic()
+            off, core, rest, why = 0, 0, b"", None
+            nap, last = 0.0005, t0
+            while why is None:
+                if _exited(p):
+                    break
+                time.sleep(nap)
+                nap = min(2 * nap, 0.05)
+                now = time.monotonic()
+                if now - last < poll:
+                    continue
+                last = now
+                if timeout is not None and now - t0 > timeout:
+                    why = "timeout"
+                elif hit_log:
+                    try:
+                        with open(hit_log, "rb") as fh:
+                            fh.seek(off)
+                            data = fh.read()
+                    except OSError:
+                        data = b""
+                    if data:
+                        off += len(data)
+                        lines = (rest + data).split(b"\n")
+                        rest = lines.pop()
+                        core += sum(1 for ln in lines if ln.split(b" ", 1)[0].decode("ascii", "replace") in SIGNAL_CORE)
+                        if core >= limit:
+                            why = "storm"
+        finally:
+            _stop_run(p, env)
         fo.seek(0)
         fe.seek(0)
         out = (fo.read() + fe.read()).decode("utf-8", "replace")
@@ -363,6 +468,46 @@ def missing_names(out: str, cap: int = 50) -> list[str]:
         if len(found) >= cap:
             break
     return sorted(found)[:cap]
+
+
+# a gap's exception as a traceback, pytest's report or a repr shows it (not the name alone: a
+# listing of builtins holds that too), and a stub module's ImportError (ghost.SITECUSTOMIZE)
+_GAP_OUT_RE = re.compile(r"^.*__GhostGap__(?::|\(|$).*$", re.M)
+_STUB_OUT_RE = re.compile(r"ghost repo: module (\S+) was never witnessed in the trace")
+
+
+def lost_records(out: str, kinds: Container[str]) -> list[tuple[str, str]]:
+    """``(kind, what)`` records that a run's output shows and its hit log (whose kinds are
+    ``kinds``) lacks: a gap's exception without a "gap" record ("gap_out", with the output line),
+    a stub module's ImportError without a "stub" record ("stub_out", with the module). The hooks
+    log either before raising it, so the record is missing only when they could not write it (no
+    descriptor left, a full disk, a test that closed the log's descriptor)."""
+    recs = []
+    if "gap" not in kinds:
+        m = _GAP_OUT_RE.search(out)
+        if m:
+            recs.append(("gap_out", m.group(0).strip()[:200]))
+    if "stub" not in kinds:
+        recs += [("stub_out", mod) for mod in dict.fromkeys(_STUB_OUT_RE.findall(out))]
+    return recs
+
+
+def remove_tree(path: str) -> None:
+    """Remove a directory a run used, with whatever the run left in it (directories it took the
+    write or search permission from included)."""
+    shutil.rmtree(path, ignore_errors=True)
+    if os.path.lexists(path) and not os.path.islink(path):
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+        for dp, dns, _ in os.walk(path):  # top down: each directory is opened up before it is entered
+            for d in dns:
+                try:
+                    os.chmod(os.path.join(dp, d), 0o700)
+                except OSError:
+                    pass
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def python_text(tree: str) -> str:
@@ -812,8 +957,28 @@ class TaskEnv:
                   trace_out: Optional[str] = None, open_log: Optional[str] = None,
                   patchfail: Optional[str] = None) -> dict:
         """``patchfail``: why the candidate patch could not be applied to ``tree`` (a
-        ``ghost.PatchFailed``), if it could not. The run is logged with it."""
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV", "COV_"))}
+        ``ghost.PatchFailed``), if it could not. The run is logged with it.
+
+        Every run has a hit log of its own (in a directory of its own under the work directory)
+        and a temporary directory of its own (TMPDIR, where pytest makes its basetemp): no run
+        reads another's records or cleans another's temporary files. Both are removed after the
+        run."""
+        runs = os.path.join(os.path.abspath(self.work), "runs")
+        os.makedirs(runs, exist_ok=True)
+        run_dir = tempfile.mkdtemp(prefix="run", dir=runs)
+        # beside the harness's own temporary files, not in the work directory: a test's socket
+        # path (at most 107 bytes) below it stays as short as under /tmp
+        tmp = tempfile.mkdtemp(prefix="g")
+        try:
+            return self._run_tests(tree, test_files, known, timeout, trace_out, open_log, patchfail,
+                                   os.path.join(run_dir, "hits.log"), tmp)
+        finally:
+            remove_tree(tmp)
+            remove_tree(run_dir)
+
+    def _run_tests(self, tree, test_files, known, timeout, trace_out, open_log, patchfail, hit_log, tmp) -> dict:
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("PYTHON", "VIRTUAL_ENV", "COV_")) and k != "PYTEST_DEBUG_TEMPROOT"}
         paths = [self.site, tree] + ([os.path.join(tree, "src")] if os.path.isdir(os.path.join(tree, "src")) else [])
         for r in self.import_roots:
             if os.path.join(tree, r) not in paths:
@@ -827,10 +992,8 @@ class TaskEnv:
             env["GHOST_OPEN_LOG"] = open_log
         if trace_out:
             env["GHOST_TRACE_OUT"] = trace_out
-        hit_log = os.path.join(self.work, "ghost_hits.log")
-        if os.path.exists(hit_log):
-            os.remove(hit_log)
         env["GHOST_HIT_LOG"] = hit_log
+        env["TMPDIR"] = tmp
         pytest_args = ["-m", "pytest", "--no-header", "-rA", "--tb=line", "-p", "no:cacheprovider",
                        "-W", "ignore::DeprecationWarning", *test_files]
         if trace_out and self.has_pytest_cov():
@@ -853,16 +1016,18 @@ class TaskEnv:
             hits["patchfail"] = 1
             examples.append(("patchfail " + patchfail)[:200])
             distinct.setdefault("patchfail " + patchfail, None)
-        if os.path.exists(hit_log):
+        lines = []
+        if os.path.isfile(hit_log):
             with open(hit_log, errors="replace") as fh:
-                for ln in fh:
-                    kind = ln.split(" ", 1)[0]
-                    hits[kind] = hits.get(kind, 0) + 1
-                    if len(examples) < 5 and ln.strip() not in examples:
-                        examples.append(ln.strip()[:200])
-                    if len(distinct) < 5000:
-                        distinct.setdefault(ln.strip(), None)
-            os.remove(hit_log)
+                lines = list(fh)
+        kinds = {ln.split(" ", 1)[0] for ln in lines}
+        for ln in lines + [k + " " + what for k, what in lost_records(out, kinds)]:
+            kind = ln.split(" ", 1)[0]
+            hits[kind] = hits.get(kind, 0) + 1
+            if len(examples) < 5 and ln.strip() not in examples:
+                examples.append(ln.strip()[:200])
+            if len(distinct) < 5000:
+                distinct.setdefault(ln.strip(), None)
         return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:],
                 "hits": hits, "hit_examples": examples, "hit_lines": list(distinct),
                 "missing_names": missing_names(out)}

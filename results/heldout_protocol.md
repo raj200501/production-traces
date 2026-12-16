@@ -22,8 +22,11 @@ results/heldout_tasks.json` and graded with the audit's command:
 `python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2`.
 As in the audit, a task that does not install, or whose environment does not reproduce it (no
 `FAIL_TO_PASS` test passes with the gold patch and fails on the base), is excluded and counted. So
-is an agent patch that the real checkout cannot take (neither `git apply` nor `patch` applies it):
-it has no real verdict to compare with, so no reconstruction grades it.
+is a task whose real base or gold run the harness stopped (at the timeout, or for a storm of
+records), which the audit's harness would have graded: such a run gives no verdict. So is an agent
+patch that the real checkout cannot take (neither `git apply` nor `patch` applies it): it has no
+real verdict to compare with, so no reconstruction grades it. A task whose process dies before it
+finishes is recorded with stage `worker_died`, and running the command again runs it again.
 
 ## Harness
 
