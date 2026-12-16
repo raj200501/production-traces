@@ -16,11 +16,13 @@ world a repository owner would disclose for the tests to run as they do there. `
 loud reconstruction: every unknown line raises when executed, unknown modules raise on import,
 and lookups of names a partial module may lack are logged. ``grade`` applies a patch to what the
 reconstruction knows, runs the tests, and answers pass, fail, or abstain (the run reached
-something the reconstruction does not know); an abstention lists what it needs (``needs``, and the
-same as ``requests`` for ``disclose``; nothing for a patch the reconstruction cannot take, since no
-disclosure makes it apply). ``disclose`` is the repository owner's side: from the real
-checkout it answers those requests with exactly the code they name (``ghostrepo.ask``), and writes
-the world grown by that much; ``build`` and ``grade`` again.
+something the reconstruction does not know, was stopped at the timeout, or skipped a test and
+logged an any-tier record: a module or file it lacks, or a program a test started; a pass needs a
+test that passed and none that failed); an abstention lists what it needs (``needs``, and the same
+as ``requests`` for ``disclose``; nothing for a patch the reconstruction cannot take, since no
+disclosure makes it apply). ``disclose`` is the repository owner's side: from the real checkout it
+answers those requests with exactly the code they name (``ghostrepo.ask``), and writes the world
+grown by that much; ``build`` and ``grade`` again.
 """
 
 from __future__ import annotations
@@ -175,6 +177,10 @@ def cmd_build(a: argparse.Namespace) -> int:
 
 # -- running tests ----------------------------------------------------------------------------
 
+# What run_pytest appends to the output of a run it stopped at the timeout (its rc is then -9).
+TIMED_OUT = "\nTIMEOUT"
+
+
 def run_pytest(tree: str, python: str, pytest_args: list[str], timeout: float,
                extra_env: Optional[dict] = None) -> tuple[int, str]:
     site = write_site(tempfile.mkdtemp(prefix="ghost_site_"))
@@ -188,15 +194,17 @@ def run_pytest(tree: str, python: str, pytest_args: list[str], timeout: float,
         return p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired as ex:
         out = (ex.stdout or b"").decode() if isinstance(ex.stdout, bytes) else (ex.stdout or "")
-        return -9, out + "\nTIMEOUT"
+        return -9, out + TIMED_OUT
     finally:
         shutil.rmtree(os.path.dirname(site), ignore_errors=True)
 
 
 def summarize(out: str) -> dict:
-    res = {"passed": [], "failed": [], "errors": []}
+    """The tests of pytest's short summary (``-rA``) by outcome; a skip names where it was
+    skipped, not the test."""
+    res = {"passed": [], "failed": [], "errors": [], "skipped": []}
     for ln in out.splitlines():
-        for key, tag in (("passed", "PASSED "), ("failed", "FAILED "), ("errors", "ERROR ")):
+        for key, tag in (("passed", "PASSED "), ("failed", "FAILED "), ("errors", "ERROR "), ("skipped", "SKIPPED ")):
             if ln.startswith(tag):
                 res[key].append(ln[len(tag):].split(" - ")[0].strip())
     return res
@@ -291,8 +299,8 @@ def cmd_grade(a: argparse.Namespace) -> int:
             # what was applied of it is not the patched program, and no disclosure makes the rest
             # apply: abstain, asking for nothing (a crash would exit 1, which reads as "fail")
             shutil.rmtree(tmp, ignore_errors=True)
-            print(json.dumps({"verdict": "abstain", "passed": 0, "failed": [], "errors": [], "needs": [],
-                              "hits": {"patchfail": 1}, "hit_examples": [f"patchfail {ex}"[:200]],
+            print(json.dumps({"verdict": "abstain", "passed": 0, "skipped": 0, "failed": [], "errors": [], "needs": [],
+                              "stopped": None, "hits": {"patchfail": 1}, "hit_examples": [f"patchfail {ex}"[:200]],
                               "requests": []}, indent=1))
             return 3
     hit_log = os.path.join(tmp, "hits.log")
@@ -332,11 +340,35 @@ def cmd_grade(a: argparse.Namespace) -> int:
     reqs = sorted(set(requests_from_run(map_hits(hit_lines, tree, a.ghost_dir, patch), un, a.ghost_dir)), key=str)
     res = summarize(out)
     shutil.rmtree(tmp, ignore_errors=True)
-    failed = bool(res["failed"] or res["errors"]) or rc not in (0, 5)
+    # a test failed, or pytest did (an exit status other than 0, or 5 for nothing collected)
+    broke = bool(res["failed"] or res["errors"]) or rc not in (0, 5)
+    # a run stopped at the timeout may not have given every test's outcome (pytest reports them
+    # when its session ends), and which tests a verdict needs is not known here: no verdict (what
+    # it logged until then is still asked for)
+    stopped = rc == -9 and out.endswith(TIMED_OUT)
+    # a skip can be the reconstruction's doing: a test that skips when a module or a file is
+    # missing skips where the reconstruction lacks it, which logs an any-tier record (nomodule,
+    # nofile; extproc for a program a test started, which reads the reconstruction unmonitored)
+    # that withholds no verdict by itself, and in the real repository it runs, and may fail. A run
+    # that skipped a test and logged such a record gets no verdict, and asks for what it lacked
+    from .runner import SIGNAL_ANY
+
+    unvouched_skip = bool(res["skipped"]) and any(hits.get(k) for k in SIGNAL_ANY)
     # abstain whenever the run reached what the reconstruction does not know, whatever the
     # outcome: a run that swallowed a stub's ImportError can pass where the real one fails
-    verdict = "abstain" if blocks_verdict(hits, hit_lines) else ("pass" if not failed else "fail")
-    print(json.dumps({"verdict": verdict, "passed": len(res["passed"]), "failed": res["failed"][:20],
+    if stopped or blocks_verdict(hits, hit_lines):
+        verdict = "abstain"
+    elif broke:
+        verdict = "fail"
+    elif unvouched_skip:
+        verdict = "abstain"
+    else:
+        # a pass needs a test that passed: a run in which every test was skipped, or none was
+        # collected, shows nothing that passes. The audit's graders likewise require every
+        # required test to pass
+        verdict = "pass" if res["passed"] else "fail"
+    print(json.dumps({"verdict": verdict, "passed": len(res["passed"]), "skipped": len(res["skipped"]),
+                      "stopped": "timeout" if stopped else None, "failed": res["failed"][:20],
                       "errors": res["errors"][:20], "needs": sorted({_need(r) for r in reqs})[:20],
                       "hits": hits, "hit_examples": examples,
                       "requests": [list(r) for r in reqs] if verdict == "abstain" else []}, indent=1))

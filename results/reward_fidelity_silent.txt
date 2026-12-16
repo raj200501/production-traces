@@ -54,6 +54,16 @@ silentFR PyCQA__flake8-bugbear-161 fp_both_funcs_nofacts 3d3720b8 hits= {'nofile
 silentFR PyCQA__flake8-bugbear-161 fp_both_funcs_nofacts 8df7c333 hits= {'nofile': 2, 'extproc': 2} fails= ['tests/test_bugbear.py::BugbearTestCase::test_selfclean_bugbear']
 silentFR PyCQA__flake8-bugbear-161 fp_both_funcs_nofacts bbb6b52d hits= {'nofile': 2, 'extproc': 2} fails= ['tests/test_bugbear.py::BugbearTestCase::test_selfclean_bugbear']
 silentFR PyCQA__flake8-bugbear-161 fp_both_funcs_nofacts c49e5a8e hits= {'nofile': 2, 'extproc': 2} fails= ['tests/test_bugbear.py::BugbearTestCase::test_selfclean_bugbear']
+STOPPED RPing__influx-prompt-17 control_full 641e7e23 rc= timeout hits= {}
+STOPPED RPing__influx-prompt-17 fp_base 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_gold 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_base+trace_f0 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_both 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_base_funcs 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_both_funcs 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_both_funcs_nofacts 641e7e23 rc= timeout hits= {'datagap': 4}
+STOPPED RPing__influx-prompt-17 fp_base_files 641e7e23 rc= timeout hits= {'nofile': 4}
+STOPPED RPing__influx-prompt-17 fp_gold_files 641e7e23 rc= timeout hits= {'nofile': 4}
 NOT DONE asottile__pyupgrade-308 validated 
 NOT DONE deardurham__ciprs-reader-38 validated 
 NOT DONE django-money__django-money-689 validated 
@@ -133,5 +143,10 @@ silentFR tcalmant__ipopo-120 stitch_files aee3c41e hits= {'nomodule': 1} fails= 
 silentFR tcalmant__ipopo-120 stitch_files b9147de4 hits= {'nomodule': 1} fails= ['tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_late_binding', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_immediate_rebind', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_incomplete_properties']
 silentFR tcalmant__ipopo-120 stitch_files db5c64ab hits= {'nomodule': 1} fails= ['tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_late_binding', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_immediate_rebind', 'tests/ipopo/test_requires_varfilter.py::RequiresVarFilterTest::test_incomplete_properties']
 NOT DONE testing-cabal__systemfixtures-9 install 
-{'graded': 20808, 'abstain': 11124, 'silentFR': 118}
+reconstruction regimes: {'graded': 19584, 'abstain': 11117, 'stopped': 9, 'silentFR': 118, 'silentFA': 0}
+control_full: {'graded': 1224, 'abstain': 0, 'stopped': 1, 'silentFR': 0, 'silentFA': 0}
+left out (degenerate footprint): 0 task-regimes, 0 candidate runs, 0 silent errors among them
+left out (real run stopped, no real verdict): 0 candidates
+rc of the real run not recorded (graded): 1224 candidates
+leak runs: 0
 per task: {'facebookincubator__submitit-38': 30, 'KyleJamesWalker__yamlsettings-36': 24, 'PyCQA__flake8-bugbear-161': 18, 'Bachmann1234__diff_cover-210': 12, 'mathLab__EZyRB-213': 12, 'mkdocs__mkdocs-2916': 12, 'tcalmant__ipopo-120': 6, 'scikit-hep__vector-444': 4}

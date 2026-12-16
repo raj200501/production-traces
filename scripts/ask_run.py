@@ -8,8 +8,12 @@ none and is left out), and then, from each starting world, runs rounds: build th
 grade every candidate that has no verdict yet; a run that logged no main signal gives its verdict,
 which is final; the signals of the runs that abstained become requests, the oracle answers them
 from the real checkout, and the next round starts with the answers added. A patch the
-reconstruction cannot take stays unresolved without asking. It stops when every candidate has a
-verdict, when a round discloses nothing new, or after MAX_ROUNDS.
+reconstruction cannot take stays unresolved without asking, and so does a run stopped by the
+timeout or the storm guard before every required test had an outcome that logged no main signal
+(``stopped``; one that logged a main signal abstains as any other does). A label whose run in the
+real checkout was stopped that way has no ground truth: it is left out (``real_stopped``), as one
+the checkout cannot take is. It stops when every candidate has a verdict, when a round discloses
+nothing new, or after MAX_ROUNDS.
 
 Starting worlds: ``empty`` (only what every regime has whole: the verifier, the binary files and
 what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and ``stitch_all`` (all
@@ -40,6 +44,7 @@ from common import REPOS  # noqa: E402
 from dyn_run import (git_apply, install_outputs, is_text_file, is_verifier, patch_paths,  # noqa: E402
                      pick_sources, read_lines, restore_from, union_worlds, world_part, write_regime)
 
+from analyze_dyn import stopped  # noqa: E402
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
 from ghostrepo.ghost import PatchFailed, apply_patch_edits  # noqa: E402
 from ghostrepo.runner import TaskEnv, copytree, python_text, task_python, unresolved  # noqa: E402
@@ -151,10 +156,16 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     # -- ground truth, graded again in this environment ----------------------------------------
     real: dict[str, bool] = {}
     res["not_applied"] = []  # the real checkout could not take the patch: no ground truth
+    # stopped by the timeout or the storm guard before every required test had an outcome: none either
+    res["real_stopped"] = []
     for lab, patch in list(patches.items()):
         r = run(tree, patch, "git", timeout)
         if not r["applied"]:
             res["not_applied"].append(lab)
+            del patches[lab]
+            continue
+        if stopped(r, REQ):
+            res["real_stopped"].append([lab, r["rc"]])
             del patches[lab]
             continue
         real[lab] = verdict(r["status"])
@@ -209,6 +220,9 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
         pending = list(patches)
         labels: dict[str, dict] = {}
         patchfail: dict[str, str] = {}  # label: why the reconstruction could not take its patch
+        # label: the rc of a run stopped before every required test had an outcome, with no main
+        # signal logged: nothing says what its tests give, and nothing names what to ask for
+        cut: dict[str, str] = {}
         rounds = []
         for rnd in range(1, MAX_ROUNDS + 1):
             t1 = time.time()
@@ -217,6 +231,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             disc = disclosed(world)
             reqs: list[tuple] = []
             n_ran = len(pending)
+            n_patchfail = n_cut = 0
             kinds: dict[str, int] = {}
             for lab in list(pending):
                 r = run(dst, patches[lab], "edits", timeout)
@@ -224,6 +239,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                     # it contradicts what the reconstruction knows, which no disclosure takes back
                     patchfail[lab] = next(h for h in r["hit_lines"] if h.startswith("patchfail "))
                     pending.remove(lab)
+                    n_patchfail += 1
                     continue
                 hits = dict(r["hits"])
                 un = unresolved(run_dir, r["missing_names"], local_tops, before) if r["missing_names"] else []
@@ -235,7 +251,13 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 if DEBUG:
                     print(f"[{iid} {name} r{rnd}] {lab[:8]} hits={hits} missing={r['missing_names'][:6]} "
                           f"un={un[:6]} lines={hit_lines[:6]}", file=sys.stderr, flush=True)
-                if not blocks_verdict(hits, hit_lines):
+                blocked = blocks_verdict(hits, hit_lines)
+                if not blocked and stopped(r, REQ):
+                    # no verdict, and no record to ask about: unresolved, as a patchfail is
+                    cut[lab] = r["rc"]
+                    pending.remove(lab)
+                    n_cut += 1
+                elif not blocked:
                     v = verdict(r["status"])
                     labels[lab] = {"round": rnd, "verdict": v, "real": real[lab], "frac_bytes": disc["frac_bytes"],
                                    "hits": hits}
@@ -255,7 +277,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             resolved = sum(1 for v in labels.values() if v["round"] == rnd)  # given a verdict
             rounds.append({"round": rnd, "frac_bytes": disc["frac_bytes"], "lines": disc["lines"],
                            "files": disc["files"], "ran": n_ran, "resolved": resolved,
-                           "patchfail": n_ran - resolved - len(pending), "pending": len(pending),
+                           "patchfail": n_patchfail, "stopped": n_cut, "pending": len(pending),
                            "requests": len(set(reqs)), "request_kinds": kinds,
                            "request_sample": sorted({str(q) for q in reqs})[:8],
                            "new_lines": new_lines, "new_absent": len(new_absent), "new_facts": new_facts,
@@ -269,8 +291,9 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             "rounds": len(rounds),
             "round_log": rounds,
             "labels": labels,
-            "unresolved": pending + sorted(patchfail),
+            "unresolved": pending + sorted(patchfail) + sorted(cut),
             "patchfail": patchfail,
+            "stopped": cut,
             "coverage": len(given) / max(1, len(patches)),
             "facts_files": len(world["facts"]),
             # static facts disclosed with the code: names and line numbers, no code, but disclosure

@@ -3,7 +3,9 @@
 For each starting world (``empty``: only the tests; ``trace_f0``: one failed trace; ``stitch_all``:
 every trace of the task), pooled over tasks:
 
-* coverage: the share of runs (base, gold and every candidate) that got a verdict;
+* coverage: the share of runs (base, gold and every candidate) that got a verdict; a patch the
+  reconstruction cannot take (``patchfail``) and a run stopped by the timeout or the storm guard
+  before every required test had an outcome (``stopped``) get none;
 * silent errors: verdicts that differ from the real repository's (every verdict ask_run gives
   comes from a run that logged no signal, so any error is silent);
 * disclosure: the share of the repository's text bytes the reconstruction held when each verdict
@@ -45,6 +47,8 @@ def summarize(results: list[dict]) -> dict:
             "tasks": len(rows), "runs": total, "verdicts": len(given),
             "coverage": exact_ci(len(given), total),
             "tasks_full_coverage": sum(1 for s in rows if not s["unresolved"]),
+            "patchfail": sum(len(s.get("patchfail", {})) for s in rows),
+            "stopped": sum(len(s.get("stopped", {})) for s in rows),
             "silent_errors": wrong, "silent_rate": exact_ci(wrong, len(given)),
             "silent_FA": sum(1 for v in given if v["verdict"] and not v["real"]),
             "silent_FR": sum(1 for v in given if v["real"] and not v["verdict"]),
@@ -71,6 +75,10 @@ def summarize(results: list[dict]) -> dict:
             "tasks_trace_needs_fewer_rounds": sum(1 for p in full if p["trace_f0"]["rounds"] < p["empty"]["rounds"]),
         }
     out["real_disagrees_with_audit"] = [r["instance_id"] for r in results if r.get("real_agrees_with_audit", 1.0) < 1.0]
+    # labels without ground truth, left out of every start: the real checkout could not take the
+    # patch, or its run there was stopped before every required test had an outcome
+    out["real_not_applied"] = sum(len(r.get("not_applied", [])) for r in results)
+    out["real_stopped"] = sum(len(r.get("real_stopped", [])) for r in results)
     return out
 
 
