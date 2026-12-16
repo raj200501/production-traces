@@ -213,8 +213,10 @@ been run since. Reviews of the grading code changed what is reported as follows.
   `git apply` refuses a patch, creates empty in the real checkout). In disclosure on demand, an
   owner's answer that a directory has no `__init__.py` now holds for a patched run too (`ask_run.py`
   grades each candidate in a patched copy of the build), which the held-out run does not use.
-- More runs withhold a verdict under 1 and 2 where the real run can differ, fewer where it cannot,
-  and a patch is applied to the reconstruction as the real checkout takes it (`ceaced3`). Each
+- More runs withhold a verdict under 1 and 2 where the real run can differ; where it cannot, a read
+  of a binary file a patch creates no longer withholds one, but a use of a path two levels below a
+  directory the footprint's own run found missing newly did (fixed in the next bullet); and a patch
+  is applied to the reconstruction as the real checkout takes it (`ceaced3`). Each
   directory above a path that a patch deletes or renames away and that holds nothing in the
   reconstruction (bytecode caches aside) is removed and unmade, known whole or not, and so is a name
   known only to exist that the patch shows to be a directory: whether it is there is a gap
@@ -226,8 +228,9 @@ been run since. Reviews of the grading code changed what is reported as follows.
   entry was a name known only to exist stayed, and the directory above stayed whole, each with
   nothing logged. A path the verifier footprint's run found missing (`known_absent`) vouches for
   itself only: making, writing or entering a path there logs `pathgap` for the directory above it
-  where the reconstruction lacks that directory and the real one may have it, and the footprint
-  records every tracked directory above what its run touched (`dirs_exist`). Before, such a write
+  where the reconstruction lacks that directory and the real one may have it (revised in the next
+  bullet), and the footprint records every tracked directory above what its run touched
+  (`dirs_exist`). Before, such a write
   failed in the reconstruction with nothing logged. A binary part with no data (`Binary files ...
   differ`, which `git apply` refuses) is taken as GNU `patch` then takes it: a file it creates is
   made empty and known whole, one it renames is moved with its bytes, and one it changes is left as
@@ -241,3 +244,38 @@ been run since. Reviews of the grading code changed what is reported as follows.
   and 1 file of the smoke run's 221), 8 of out7's graded patches (candidates of one task) and none
   of the smoke run's empty a directory, and none has binary data, a copy part, or a binary rename
   or change.
+- More runs withhold a verdict under 1 and 2 where the real run can differ, and fewer where it
+  cannot (`46dd605`). A directory a patch empties whose `__init__.py` is unknown keeps it unknown if
+  the test patch makes the directory again (before, a package holding only a subpackage the patch
+  emptied was removed with it and, made again, imported as an empty namespace package, so a lookup
+  on it logged nothing). A candidate's part on a path the test patch deletes is applied, so a
+  directory both empty is gone (before, it stayed, empty). Parts the reconstruction does not apply
+  fail the patch (`patchfail`): a part whose header git quoted (before, it was merged into the part
+  before it) or that ends in a carriage return (GNU `patch` applies such a patch without the
+  carriage returns; before, they were kept), a second part from the same old path (before, a copy
+  followed by a change of its source was overwritten by it, so the copy was neither made nor
+  refused), a rename between a path the test patch writes and one it does not (before, skipped
+  whole), and a symbolic link or submodule (before, a link was written through). A file ends as the
+  patch ends it (before, every file ended with a newline) and takes the mode the patch gives it,
+  keeping its execute bit on a rename (before, no mode was set); a part that changes only the mode
+  keeps what is known of the file, a rename with hunks moves the file's partial-module entry, a link
+  the patch deletes is removed wherever it points, and a binary rename moves over a file already
+  there (before, it failed the patch, which GNU `patch` takes). A verifier footprint discloses every
+  tracked path its run used (entered, changed, moved or removed) and every one a successful
+  `os.lstat` or `os.access` found (before, its own regime could lack them, so such a use or probe
+  failed with nothing logged), and its known-absent path is the topmost one with nothing of the
+  repository at or below it, so the directory above it, which a use there asks for, is one the real
+  repository has (before, a use two levels below a missing directory logged `pathgap` in the
+  footprint's own regime). Any use of a path at or below a known-absent one (making, writing,
+  entering, removing, moving or linking it, changing its mode or times) asks for that directory;
+  where the reconstruction lacks it and the real repository may have it, the record names the
+  nearest path above that is known to exist and not made, or known only by name (the bullet above
+  said making, writing or entering, and the directory above). Since `ceaced3`, a use of a directory
+  a patch empties logs `pathgap` in the whole-repository control too, which the analysis counts
+  there, as it counts `patchfail`: the control lacks the install's bytecode as well. On the
+  development data, none of the graded patches of out7 (1,326) or of the smoke run (221) has a
+  quoted or carriage-return header, a copy, a link, a submodule or a rename, or deletes or renames a
+  path the test patch touches; 27 of out7's and 8 of the smoke run's leave a file without a final
+  newline (39 and 17 files), with no silent error among the regime runs recorded for them; 3 of
+  out7's create an executable file (agents' scripts that no test runs). How often a run uses a
+  tracked path without opening or probing it cannot be counted from the stored footprints.
