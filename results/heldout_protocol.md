@@ -162,7 +162,7 @@ been run since. Reviews of the grading code changed what is reported as follows.
   logged, so a lookup or an import that the program caught could change a verdict silently. It
   reaches the footprint regimes, `fp_both_funcs` among them.
 - More runs withhold a verdict under 1 and 2, with a record of a kind the main tier already had
-  (this commit): a directory that a candidate or the gold patch writes in, and that the
+  (`3c07292`): a directory that a candidate or the gold patch writes in, and that the
   reconstruction does not make, makes with its entries unknown, or holds as a name known only to
   exist, is one whose other entries are unknown after the patch too, so a path missing or an import
   failing below it logs `pathgap`, as it did before the patch. Before, the patch dropped it from the
@@ -175,8 +175,24 @@ been run since. Reviews of the grading code changed what is reported as follows.
   and stitch runs and 8 of its 1,989 footprint-regime runs, and in 40 of out7's 9,282 and 135 of its
   11,934 (a static count). All but 123 of out7's 175 logged another main-tier record then, as did
   all but 9 of the smoke run's 22 (the same 9 runs, of one task), so those could lose no verdict.
-  Re-run with `dyn_run.py` on `d7bfb2e` and on this commit's rule for such directories (none of
+  Re-run with `dyn_run.py` on `d7bfb2e` and on `3c07292`'s rule for such directories (none of
   their graded patches removes a path), the 8 tasks of the 123 gave the same verdict and records in
   all 1,904 of their regime runs, and the 123 kept their verdicts, each correct. The rule for
   removed paths can only drop a `pathgap` for a path the patched real repository lacks; 12 of out7's
   1,326 graded patches, in 4 tasks, remove a path.
+- More runs withhold a verdict under 1 and 2, and a patch is applied to the reconstruction as the
+  real checkout takes it (this commit). A directory that a patch writes in whose entries are unknown
+  is a package whose `__init__.py` is unknown whatever the patch put there (before, only where it
+  put a module, so a directory the reconstruction did not make that a patch filled with data files
+  alone imported as an empty namespace package, on which a lookup logged nothing), unless known to
+  have none. A directory known whole stays whole when a patch writes in it (before, a file missing
+  there became a `pathgap` after the patch). A directory a patch empties is removed, as `git apply`
+  removes it: gone if it was known whole, otherwise unmade, so whether it is there is a gap (before,
+  it stayed, and existed where the real one did not, with nothing logged; 8 of out7's 1,326 graded
+  patches, all candidates of one task, and none of the smoke run's 221, empty a directory). A binary
+  part deletes and creates its file, whose bytes stay unknown, so a read logs `datagap` (before, a
+  file it created was missing: 16 of out7's graded patches, in 8 tasks, create 34 binary files, and
+  1 of the smoke run's creates one, all with no binary data, which GNU `patch`, the fallback when
+  `git apply` refuses a patch, creates empty in the real checkout). In disclosure on demand, an owner's answer that a directory
+  has no `__init__.py` now holds for a patched run too (`ask_run.py` grades each candidate in a
+  patched copy of the build), which the held-out run does not use.

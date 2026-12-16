@@ -265,7 +265,9 @@ def test_a_module_the_patch_puts_where_entries_are_unknown_lists_its_package(tmp
     write_unknown_inits(str(root))
     assert _manifest(root, UNKNOWN_INIT_MANIFEST) == []
     apply_patch_edits(str(root), _new("pkg/plugins/new.py", "Y = 2") + _new("docs/tests/test_x.py", "Z = 3"))
-    assert _manifest(root, UNKNOWN_INIT_MANIFEST) == ["pkg/plugins"]  # tests are copied whole
+    # docs, a directory the patch writes in whose entries are unknown, is listed as an unmade
+    # directory is, whatever the patch put there (a test module); tests are copied whole
+    assert _manifest(root, UNKNOWN_INIT_MANIFEST) == ["docs", "pkg/plugins"]
     site.mkdir()
     (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
     (root / "t.py").write_text("from pkg.plugins.new import Y\n"
