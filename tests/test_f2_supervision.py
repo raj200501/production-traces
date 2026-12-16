@@ -125,6 +125,9 @@ def _task_env(tmp_path) -> TaskEnv:
 
 STAND_IN_WORKER = """
 import os, signal, sys
+# as a terminal starts it: not as the tests were started (a suite run as a background job, which
+# ignores Ctrl-C, would hand its ignored SIGINT down)
+signal.signal(signal.SIGINT, signal.default_int_handler)
 sys.path.insert(0, {root!r})
 from ghostrepo.runner import run_watched
 if {term}:  # as dyn_run's task processes do: SIGTERM ends the process through its finally clauses
@@ -247,8 +250,12 @@ def test_a_task_started_again_first_stops_what_an_earlier_attempt_left_running(t
 
 STUB_MAIN = """
 import os, signal, sys, time
-if {nohup}:  # as nohup starts it
-    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+# as nohup starts it, or as a terminal does: not as the tests were started (a suite run under nohup,
+# or as a background job, which ignores Ctrl-C, would hand its ignored signals down, and dyn_run
+# keeps a signal ignored at its start ignored)
+signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.signal(signal.SIGHUP, signal.SIG_IGN if {nohup} else signal.SIG_DFL)
 sys.path.insert(0, {root!r})
 sys.path.insert(0, {scripts!r})
 import dyn_run
@@ -374,7 +381,10 @@ def test_under_nohup_a_hangup_stops_nothing(tmp_path):
 
 
 TASK_ON_A_HELPER = """
-import multiprocessing, os, sys
+import multiprocessing, os, signal, sys
+# as a terminal starts it: not as the tests were started (a suite run as a background job would hand
+# its ignored SIGINT down, and a task process keeps a signal ignored at its start ignored)
+signal.signal(signal.SIGINT, signal.default_int_handler)
 sys.path.insert(0, {root!r})
 sys.path.insert(0, {scripts!r})
 import dyn_run
@@ -424,12 +434,20 @@ def test_the_runs_of_a_task_process_get_the_default_signal_handlers(tmp_path, mo
     code = ("import signal; print(signal.getsignal(signal.SIGINT) is signal.default_int_handler, "
             "signal.getsignal(signal.SIGTERM) == signal.SIG_DFL, signal.getsignal(signal.SIGHUP) == signal.SIG_DFL)")
     monkeypatch.setattr(dyn_run, "run_task", lambda job: run_watched([sys.executable, "-c", code], timeout=60)[1])
-    was = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    orig = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
+        # as a terminal starts dyn_run, not as the tests were started: under nohup, or as a
+        # background job, a signal is ignored, and dyn_run keeps it ignored (see
+        # test_under_nohup_a_hangup_stops_nothing)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        was = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
         dyn_run.supervise([(str(tmp_path / "t0.pkl"), str(tmp_path), 1.0)], 1)
-    finally:
         for s, h in was.items():
             assert signal.getsignal(s) is h
+    finally:
+        for s, h in orig.items():
             signal.signal(s, h)
     assert capsys.readouterr().out.split() == ["True", "True", "True"]
 

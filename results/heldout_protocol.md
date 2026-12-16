@@ -23,7 +23,9 @@ results/heldout_tasks.json` and graded with the audit's command:
 As in the audit, a task that does not install, or whose environment does not reproduce it (no
 `FAIL_TO_PASS` test passes with the gold patch and fails on the base), is excluded and counted. So
 is a task whose real base or gold run the harness stopped (at the timeout, or for a storm of
-records), which the audit's harness would have graded: such a run gives no verdict. So is an agent
+records), which the audit's harness would have graded whenever the outcomes before the stop still
+made the task reproduce: such a run gives no verdict. The report counts these tasks apart from those
+that do not reproduce (`dyn_run.py`'s `real_stopped`). So is an agent
 patch that the real checkout cannot take (neither `git apply` nor `patch` applies it): it has no
 real verdict to compare with, so no reconstruction grades it. So is an agent patch whose run in the
 real checkout was stopped, at the timeout or by the storm guard, before every required test had an
@@ -37,7 +39,8 @@ checkout cannot take, is none of these: the report lists it by name as not cover
 `dyn_run.py` writes a task's result when the task ends, so a task with no result was not run, is
 still running, or was lost; the report lists every task of `results/heldout_tasks.json` that has
 none. A task whose process dies before it finishes is recorded with stage `worker_died`, and
-running the command again runs it again.
+running the command again runs it again; such a record is no result, and the report lists the task
+as not finished, with the tasks that have none.
 
 ## Harness
 
@@ -78,7 +81,8 @@ each task one trial.
 The report also lists each regime the analysis leaves out of a task (one built from a degenerate
 footprint), each run that touched the real checkout, the candidate runs that were stopped (per
 regime), the candidates whose real run was stopped, the candidates whose record holds no rc of their
-real run, and the listed tasks with no result.
+real run, the tasks whose real base or gold run was stopped, the tasks whose process died, and the
+listed tasks with no result.
 
 Every silent error is listed and its cause investigated. A hole found here may be fixed afterwards,
 but the held-out numbers stay those of the frozen harness; any re-run after a fix is reported
@@ -97,7 +101,8 @@ been run since. Reviews of the grading code changed what is reported as follows.
   path known to exist that the reconstruction does not make was probed, read, listed or run),
   `patchfail` (`46c1fcf`), `leak` (`8c9ca07`), and `gap_out` and `stub_out` (`2ec5147`: a gap or a
   stub import whose record the hooks could not write, read from the run's output; core tier, as the
-  records they stand for). The any tier lists the same kinds as before.
+  records they stand for). The any tier is the main tier with the same three kinds as before
+  (`nomodule`, `nofile`, `extproc`), so it holds these too.
 - A run that touched the real checkout (`leak`) gets no verdict under 1 and 2; before, it was graded.
   The report counts such runs.
 - The silent-error rates (1) and the validated pipeline's false accepts (4) carry the audit's
@@ -124,11 +129,27 @@ been run since. Reviews of the grading code changed what is reported as follows.
   counts the records without one; those candidates are graded.
 - Given the task list (`--tasks`), the report lists the listed tasks that have no result and the
   results of tasks the list does not hold. Before, a task that left no result went unnoticed.
-- A task whose real base or gold run was stopped is left out and counted (`2ec5147`). Before, it was
-  graded, with the outcomes that run had before the stop.
+- A task whose real base or gold run was stopped is left out and counted (`2ec5147`), apart from
+  the tasks that do not reproduce (this commit; from `2ec5147` until then the report listed it among
+  them). Before, it was graded on the outcomes its runs had before the stop whenever those still
+  made it reproduce (as a stopped base run, or a gold run stopped after a `FAIL_TO_PASS` test
+  passed, could), and it did not reproduce otherwise.
 - A footprint is degenerate also when its traced run was stopped or killed, or gave no status for a
   required test that the plain run gave one (`2ec5147`), and the report counts, per regime, the
   tasks it leaves out for a degenerate footprint (`68789fd`). Before, a footprint was degenerate only
-  when its tests ran with nothing traced.
+  when its tests ran with nothing traced. `analyze_dyn.py` records that count per regime
+  (`excluded_degenerate_footprint`) also for a regime it leaves with no task, which it dropped with
+  nothing recorded before, and draws no figure when no regime has a task, where it failed before
+  (this commit).
 - A task whose process dies is recorded with stage `worker_died`, and the same command runs it again
-  (`2ec5147`). Before, a worker that died left the run waiting for it.
+  (`2ec5147`). Before, a worker that died left the run waiting for it. The report lists such a task
+  as not finished, with the listed tasks that have no result (this commit); from `2ec5147` until
+  then it took the record for a result, and listed the task as stopped on a harness error.
+- More runs withhold a verdict under 1 and 2, with records of kinds the main tier already had (this
+  commit): a directory whose entries are unknown (a path known only to exist that a file copied in
+  below it made, or one an owner's listing named) is a package whose `__init__.py` is unknown, so a
+  lookup of a name it lacks logs `undef` and asking for its file logs `nsinit`; an import that no
+  finder could satisfy, at or below a path the reconstruction does not make or below a directory
+  whose entries are unknown, logs `pathgap`; and a directory listed through a descriptor
+  (`os.fwalk`) logs `dirgap` as one listed by path does, which the footprint now records too. Before,
+  each of these could change a verdict with nothing logged.

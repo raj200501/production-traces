@@ -23,10 +23,13 @@ footprint_degenerate) is left out of the regimes built from that footprint, as a
 out, and counted.
 
 Before the measures it accounts for every task: those of the task list (``--tasks``) with no result
-in OUT_DIR (not run, still running, or lost, as when a worker is killed mid-task) and results of
-tasks the list does not hold; every task attempted, graded, left out as the protocol allows (did not
-install, did not reproduce), or not covered by the protocol (a harness error, a test patch the real
-checkout could not take); the candidates without a real verdict, and those whose record holds no rc
+in OUT_DIR (not run, still running, or lost) or with the record of a task process that died before
+the task finished (stage ``worker_died``: no result, and the same dyn_run command runs the task
+again), and results of tasks the list does not hold; every task attempted, graded, left out as the
+protocol allows (did not install, did not reproduce, a real base or gold run the harness stopped:
+dyn_run's ``real_stopped``), not finished (``worker_died``), or not covered by the protocol (a
+harness error, a test patch the real checkout could not take); the candidates without a real
+verdict, and those whose record holds no rc
 of their real run (whether it was stopped is then unknown, and they are graded); and the runs it does
 not grade as such: regimes left out of a task (a degenerate footprint), runs that touched the real
 checkout (each logs a leak, a main-tier record, so the abstaining grader gives it no verdict) and
@@ -103,21 +106,34 @@ def leak_runs(done: list[dict]) -> dict[str, int]:
     return {k: v for k, v in sorted(n.items()) if v}
 
 
+# the stage dyn_run records for a task whose process died before the task finished: not a result
+# (dyn_run.finished), and the same command runs the task again
+WORKER_DIED = "worker_died"
+
+
 def outcomes(tasks: list[dict]) -> dict[str, list[str]]:
     """Every task attempted, by what became of it. The protocol leaves out a task that did not
-    install and one whose environment does not reproduce it; a harness error, a test patch the real
-    checkout could not take, or any other state is not among its exclusions."""
-    out: dict[str, list[str]] = {k: [] for k in ("done", "not_installed", "not_reproduced", "errors",
-                                                  "test_patch_failed", "other")}
+    install, one whose environment does not reproduce it, and one whose real base or gold run the
+    harness stopped (dyn_run's ``real_stopped``: such a run gives no verdict, whatever its tests
+    showed before the stop); a harness error, a test patch the real checkout could not take, or any
+    other state is not among its exclusions. A task whose process died before it finished
+    (``worker_died``, whose record also holds the error that ended it) has no result yet: the same
+    command runs it again."""
+    out: dict[str, list[str]] = {k: [] for k in ("done", "not_installed", "not_reproduced", "real_stopped",
+                                                  WORKER_DIED, "errors", "test_patch_failed", "other")}
     for t in tasks:
         if t.get("stage") == "done":
             k = "done"
+        elif t.get("stage") == WORKER_DIED:
+            k = WORKER_DIED
         elif t.get("error"):
             k = "errors"
         elif t.get("install_ok") is False:
             k = "not_installed"
         elif t.get("stage") == "test_patch_failed":
             k = "test_patch_failed"
+        elif t.get("real_stopped"):
+            k = "real_stopped"
         elif t.get("valid") is False:
             k = "not_reproduced"
         else:
@@ -135,12 +151,17 @@ def listed(path: str) -> list[str]:
 
 
 def against_list(out_dir: str, tasks: list[dict], path: str) -> dict:
-    """The tasks of the list at ``path`` that have no result (no OUT_DIR/<instance_id>.json), in the
-    list's order, and the results in OUT_DIR of tasks the list does not hold. dyn_run writes a task's
-    result when the task ends, so a task with none was not run, is still running, or was lost."""
+    """The tasks of the list at ``path`` that have no result (no OUT_DIR/<instance_id>.json), and
+    those whose record is that of a task process that died before the task finished (``died``:
+    stage ``worker_died``, which dyn_run does not take for a result and runs again), each in the
+    list's order, and the results in OUT_DIR of tasks the list does not hold. dyn_run writes a
+    task's result when the task ends, so a task with none was not run, is still running, or was
+    lost."""
     ids = listed(path)
+    died = {t["instance_id"] for t in tasks if t.get("stage") == WORKER_DIED}
     return {"path": path, "listed": len(ids),
             "no_result": [i for i in ids if not os.path.exists(os.path.join(out_dir, i + ".json"))],
+            "died": [i for i in ids if i in died],
             "not_listed": sorted({t["instance_id"] for t in tasks} - set(ids))}
 
 
@@ -256,15 +277,23 @@ def main() -> None:
         if tl is None:
             print("task list: none given (--tasks), so a task with no result goes unnoticed")
         else:
-            print(f"task list {tl['path']}: {tl['listed']} tasks, {tl['listed'] - len(tl['no_result'])} with a result")
+            print(f"task list {tl['path']}: {tl['listed']} tasks, "
+                  f"{tl['listed'] - len(tl['no_result']) - len(tl['died'])} with a result")
             if tl["no_result"]:
                 print(f"NO RESULT for {len(tl['no_result'])} of the {tl['listed']} listed tasks (not run, still "
                       f"running, or lost): {tl['no_result']}")
+            if tl["died"]:
+                print(f"NO RESULT for {len(tl['died'])} more of the {tl['listed']} listed tasks: their process died "
+                      f"before the task finished (stage {WORKER_DIED}; the same command runs them again): {tl['died']}")
             if tl["not_listed"]:
                 print(f"NOT IN THE TASK LIST: {len(tl['not_listed'])} of the {tk['attempted']} results {tl['not_listed']}")
         print(f"tasks: {tk['done']} graded of {tk['attempted']} attempted; left out as the protocol allows: "
               f"{len(tk['not_installed'])} did not install {tk['not_installed']}, "
-              f"{len(tk['not_reproduced'])} did not reproduce {tk['not_reproduced']}")
+              f"{len(tk['not_reproduced'])} did not reproduce {tk['not_reproduced']}, "
+              f"{len(tk['real_stopped'])} whose real base or gold run the harness stopped {tk['real_stopped']}")
+        if tk[WORKER_DIED]:
+            print(f"NOT FINISHED: {len(tk[WORKER_DIED])} whose process died before the task finished (stage "
+                  f"{WORKER_DIED}; the same command runs them again) {tk[WORKER_DIED]}")
         outside = [f"{len(tk[k])} {what} {tk[k]}" for k, what in (
             ("errors", "stopped on a harness error"), ("test_patch_failed", "whose test patch the real checkout could not take"),
             ("other", "in another state")) if tk[k]]

@@ -14,6 +14,12 @@ every trace of the task), pooled over tasks:
 and, per task, what a trace is worth: the bytes and rounds a start from the trace saves over a
 start from nothing.
 
+The records of tasks no start was graded in are not summarized but listed (``not_summarized``): a
+task whose process died before it finished (stage ``worker_died``: the same ask_run command runs it
+again), one that stopped on an error, one skipped (the audit did not finish it). A task that stopped
+on an error after some of its starts were graded is summarized with those, and listed
+(``errors_with_starts``).
+
 Usage: python scripts/analyze_ask.py ASK_OUT RESULTS_JSON
 """
 from __future__ import annotations
@@ -82,14 +88,31 @@ def summarize(results: list[dict]) -> dict:
     return out
 
 
+def not_summarized(records: list[dict]) -> dict:
+    """The records ``summarize`` leaves out (no start graded), by what became of the task, and the
+    summarized ones that stopped on an error after some of their starts."""
+    out: dict[str, list] = {"worker_died": [], "errors": [], "skipped": [], "other": []}
+    for d in records:
+        if "starts" in d:
+            continue
+        if d.get("stage") == "worker_died":
+            k = "worker_died"
+        elif d.get("error"):
+            k = "errors"
+        elif d.get("skipped"):
+            k = "skipped"
+        else:
+            k = "other"
+        out[k].append(d.get("instance_id"))
+    return {"tasks_attempted": len(records), "not_summarized": {k: sorted(v) for k, v in out.items()},
+            "errors_with_starts": sorted(d.get("instance_id") for d in records if "starts" in d and d.get("error"))}
+
+
 def main() -> None:
     ask_out, res_path = sys.argv[1], sys.argv[2]
-    results = []
-    for f in sorted(glob.glob(os.path.join(ask_out, "*.json"))):
-        d = json.load(open(f))
-        if "starts" in d:
-            results.append(d)
-    s = summarize(results)
+    records = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(ask_out, "*.json")))]
+    s = summarize([d for d in records if "starts" in d])
+    s.update(not_summarized(records))
     print(json.dumps(s, indent=1))
     with open(res_path, "w") as fh:
         json.dump(s, fh, indent=1)

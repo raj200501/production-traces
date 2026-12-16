@@ -11,9 +11,10 @@ from the real checkout, and the next round starts with the answers added. A patc
 reconstruction cannot take stays unresolved without asking, and so does a run stopped by the
 timeout or the storm guard before every required test had an outcome that logged no main signal
 (``stopped``; one that logged a main signal abstains as any other does). A label whose run in the
-real checkout was stopped that way has no ground truth: it is left out (``real_stopped``), as one
-the checkout cannot take is. It stops when every candidate has a verdict, when a round discloses
-nothing new, or after MAX_ROUNDS.
+real checkout was stopped that way has no ground truth: it is left out, as one the checkout cannot
+take is (``real_stopped`` lists such labels, as dyn_run.py's does a task's stopped real base or gold
+run, and ``real_stopped_rc`` gives each one's rc). It stops when every candidate has a verdict, when
+a round discloses nothing new, or after MAX_ROUNDS.
 
 Starting worlds: ``empty`` (only what every regime has whole: the verifier, the binary files and
 what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and ``stitch_all`` (all
@@ -153,7 +154,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     real: dict[str, bool] = {}
     res["not_applied"] = []  # the real checkout could not take the patch: no ground truth
     # stopped by the timeout or the storm guard before every required test had an outcome: none either
-    res["real_stopped"] = []
+    # (labels, as dyn_run lists them; the rc of each run beside them)
+    res["real_stopped"], res["real_stopped_rc"] = [], {}
     for lab, patch in list(patches.items()):
         r = run(tree, patch, "git", timeout)
         if not r["applied"]:
@@ -161,7 +163,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             del patches[lab]
             continue
         if stopped(r, REQ):
-            res["real_stopped"].append([lab, r["rc"]])
+            res["real_stopped"].append(lab)
+            res["real_stopped_rc"][lab] = r["rc"]
             del patches[lab]
             continue
         real[lab] = verdict(r["status"])

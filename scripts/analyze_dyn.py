@@ -123,9 +123,10 @@ def fp_footprints(name: str) -> set[str]:
 
 
 def left_out(name: str, task: dict) -> bool:
-    """Whether the analysis leaves this task out of a regime: a footprint whose tests ran while the
-    tracer saw nothing (dyn_run's ``footprint_degenerate``) says nothing about what the tests need,
-    so the regimes built from it are not graded for the task."""
+    """Whether the analysis leaves this task out of a regime: a degenerate footprint (dyn_run's
+    ``footprint_degenerate``: its traced run was stopped or killed, gave no status for a required
+    test that the plain run gave one, or ran its tests with nothing traced) says nothing about what
+    the tests need, so the regimes built from it are not graded for the task."""
     return bool(fp_footprints(name) & set(task.get("footprint_degenerate") or []))
 
 
@@ -436,6 +437,9 @@ def main() -> None:
         1 for t in done if sum(c["real"] == c["nebius"] for c in with_truth(t)) / max(1, len(with_truth(t))) == 1.0)
 
     regs: dict[str, dict] = {}
+    # per regime, the tasks left out for a degenerate footprint, also of a regime left with no task
+    # to grade (which has no entry in "regimes")
+    summary["excluded_degenerate_footprint"] = excluded = {}
     for name in REGIME_ORDER:
         per = []
         n_degenerate = 0
@@ -443,8 +447,8 @@ def main() -> None:
             reg = t["regimes"].get(name)
             if reg is None:
                 continue
-            # a footprint whose tests ran while the tracer saw nothing says nothing about what the
-            # tests need: leave those tasks out of the regimes built from it (and count them)
+            # a degenerate footprint (left_out) says nothing about what the tests need: leave those
+            # tasks out of the regimes built from it (and count them)
             if left_out(name, t):
                 n_degenerate += 1
                 continue
@@ -455,6 +459,8 @@ def main() -> None:
             elif name == "control_full":
                 reg = dict(reg, _complete=True)
             per.append((t, reg, grade(t, reg)))
+        if n_degenerate:
+            excluded[name] = n_degenerate
         if not per:
             continue
         r: dict = {"n_tasks": len(per), "n_excluded_degenerate_footprint": n_degenerate}
@@ -596,7 +602,9 @@ def main() -> None:
               f"{fmt(r['silent_task_rate']):>24s} {r['n_gold_wrong_silent']:>3d}/{r['n_gold_wrong']:<2d} {r['n_base_wrong_silent']:>3d}/{r['n_base_wrong']:<2d} "
               f"{r['n_test_flips_silent']:>8d}/{r['n_tests_unsignalled']:<9d} {fmt(r['test_flip_silent_rate']):>24s}")
 
-    if fig_dir:
+    if fig_dir and not regs:
+        print("no figure: no regime has a task to grade", file=sys.stderr)
+    elif fig_dir:
         os.makedirs(fig_dir, exist_ok=True)
         figure(regs, os.path.join(fig_dir, "reward_fidelity.png"))
 

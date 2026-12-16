@@ -235,7 +235,8 @@ def test_disclosure_on_demand_gives_a_stopped_run_no_verdict(tmp_path, monkeypat
     res = {}
     ask_run._ask(meta, trajs, audit, str(tmp_path / "work"), res, 1.0)
     assert "error" not in res, res.get("error")
-    assert res["real_stopped"] == [["bad2", "timeout"]]
+    # labels, as dyn_run.py lists a task's stopped real base or gold run, and each one's rc beside them
+    assert (res["real_stopped"], res["real_stopped_rc"]) == (["bad2"], {"bad2": "timeout"})
     assert sorted(res["real"]) == ["bad", "base", "gold", "good"]
     for name in ("trace_f0", "stitch_all"):
         s = res["starts"][name]

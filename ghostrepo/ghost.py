@@ -2056,6 +2056,30 @@ def _ghost_unmade_at(rel):
         below = True
         r = _gp.dirname(r)
     return None
+_ghost_imports_noted = set()
+def _ghost_import_gap(name, path):
+    # A module no finder found (_GhostMissingFinder) where the reconstruction does not know what is
+    # there: a top-level name whose directory (under the root or src) the world knows only by name,
+    # which the reconstruction does not make, or a submodule whose path is at or below such a name
+    # or a directory whose entries are unknown (_ghost_unmade_at). The real repository may have it,
+    # and an import that a test or the program catches would otherwise log nothing ("pathgap").
+    # A top-level name below a directory known only by name is no gap: every optional dependency's
+    # failed import would be one.
+    last = name.rpartition(".")[2]
+    if path is None:
+        hit = [r for r in (last, _gp.join("src", last)) if r in _ghost_unmade and _ghost_unmade_at(r) == r]
+    else:
+        hit = []
+        for loc in list(path):
+            rel = _ghost_rel(_gp.join(_gp.abspath(loc), last)) if isinstance(loc, str) else None
+            if rel is not None and not _ghost_whole(rel.split(_gos.sep)):
+                u = _ghost_unmade_at(rel)
+                if u:
+                    hit.append(u)
+    for u in hit:
+        if u not in _ghost_imports_noted:
+            _ghost_imports_noted.add(u)
+            _ghost_note("pathgap", u)
 def _ghost_absent(rel):
     # (kind, what) to log for a missing path, or None
     parts = rel.split(_gos.sep)
@@ -2281,13 +2305,28 @@ if _ghost_cd_manifest and _gp.exists(_ghost_cd_manifest):
     except Exception:
         _ghost_named = set()
     _ghost_rootr = _gp.realpath(_ghost_root)
+    def _ghost_in_rmtree():
+        # shutil.rmtree lists a directory through a descriptor to remove what it finds: the
+        # directory is gone afterwards in the real repository too, whatever the listing held
+        f = _gsys._getframe(2)
+        while f is not None:
+            if f.f_code.co_name.startswith("_rmtree") and f.f_code.co_filename.endswith("shutil.py"):
+                return True
+            f = f.f_back
+        return False
     def _ghost_list_hook(ev, args):
         if ev != "os.listdir" and ev != "os.scandir":
             return
         try:
             p = args[0] if args else None
             if isinstance(p, int):
-                return
+                # a listing through a descriptor (os.fwalk, os.scandir(fd)) is of the directory the
+                # descriptor is open on (/proc/self/fd, as for an open relative to one)
+                if _ghost_in_rmtree():
+                    return
+                p = _ghost_opened(".", p)
+                if p is None:
+                    return
             rp = _gp.realpath(_gosn.fsdecode(_gosn.fspath(p)) if p is not None else ".")
             if rp in _ghost_named:
                 # a name a trace showed with a dot in it is written as an empty file, but it may be a
@@ -4316,18 +4355,25 @@ def __ghost_missing__(name):
     raise ImportError("ghost repo: module " + str(name) + " was never witnessed in the trace")
 class _GhostMissingFinder:
     """Last on sys.meta_path: consulted only when no other finder can import a name. Notes
-    imports that fail under a package directory the reconstruction has."""
+    imports that fail under a package directory the reconstruction has, and logs a gap where the
+    reconstruction does not know what is there (_ghost_import_gap: a path known only to exist, or
+    one below a directory whose entries are unknown)."""
     @staticmethod
     def find_spec(name, path=None, target=None):
         parts = name.split(".")
-        if _ghost_root and "." in name and not any(
+        if _ghost_root and not any(
                 x in ("tests", "test", "testing", "conftest") or x.startswith("test_") for x in parts):
             # test modules are copied whole into every reconstruction: a missing one is really missing
-            top = parts[0]
-            for base in (_ghost_root, _gp.join(_ghost_root, "src")):
-                if _gp.isdir(_gp.join(base, top)):
-                    _ghost_note("nomodule", name)
-                    break
+            if "." in name:
+                top = parts[0]
+                for base in (_ghost_root, _gp.join(_ghost_root, "src")):
+                    if _gp.isdir(_gp.join(base, top)):
+                        _ghost_note("nomodule", name)
+                        break
+            try:  # (defined with the read hooks, below: an import that fails before then logs no gap)
+                _ghost_import_gap(name, path)
+            except Exception:
+                pass
         return None
 builtins.{GAP_EXC} = {GAP_EXC}
 builtins.{PRELUDE_NAME} = {PRELUDE_NAME}
@@ -4451,8 +4497,9 @@ class GhostRepo:
         (listing any other directory of the repository is logged as a ``dirgap``). ``open_dirs``:
         directories known to exist whose entries are unknown (an owner's listing of the directory
         above named them, ``ask.disclose``): made, so that the directory above lists as the real
-        one does, and ``unmade``, so that a path missing below one is a gap (a cache, a virtual
-        environment or package metadata is not made, as a name a trace listed there is not).
+        one does, and ``unmade``, so that a path missing below one is a gap, and so that
+        ``write_unknown_inits`` lists it as a package whose ``__init__.py`` is unknown (a cache, a
+        virtual environment or package metadata is not made, as a name a trace listed there is not).
         ``facts``: the static facts of Python files (``ghostrepo.scope.scope_facts``), enforced on
         the ones that are reconstructed in part. A path through a file of ``lines`` or
         ``files_exist``, or through a ``.py`` name, is malformed and dropped (``through_file``);
@@ -4607,14 +4654,26 @@ def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
     but the real one may have an ``__init__.py`` with re-exports the reconstruction never saw, so
     names it lacks are logged (see the import hooks). Test directories are copied whole and the
     top-level ``src`` directory is an import root, not a package. ``absent``: directories known
-    to have no ``__init__.py``."""
+    to have no ``__init__.py``.
+
+    A directory whose entries are unknown (in UNMADE_MANIFEST, which the reconstruction's ``write``
+    has written: an open directory, which an owner's listing named, or a path known only to exist
+    that a file copied in below it made) may hold Python files the reconstruction never saw, and
+    imports as an empty namespace package: it is listed too, whether or not it holds any. Unlisted,
+    a lookup on it (``hasattr``, its ``__file__``) would log nothing where the real package may
+    define the name."""
     absent = {a.strip("/") for a in absent}
+    try:
+        with open(os.path.join(root, UNMADE_MANIFEST)) as fh:
+            unknown = {ln.rstrip("\n").strip("/").replace("/", os.sep) for ln in fh if ln.strip()}
+    except OSError:
+        unknown = set()
     found = set()
     for dp, dns, fns in os.walk(root):
         dns[:] = sorted(x for x in dns if not x.startswith(".") and x != "__pycache__"
                         and x not in ("tests", "test", "testing"))
         rel = os.path.relpath(dp, root)
-        if rel == "." or not any(f.endswith(".py") for f in fns):
+        if rel == "." or not (rel in unknown or any(f.endswith(".py") for f in fns)):
             continue
         parts = rel.split(os.sep)
         for k in range(len(parts), 0, -1):  # the directory and every package above it

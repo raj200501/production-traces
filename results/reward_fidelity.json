@@ -20,6 +20,7 @@
  "n_candidates_real_pass": 614,
  "real_vs_nebius_agreement": 0.9967320261437909,
  "tasks_full_agreement": 98,
+ "excluded_degenerate_footprint": {},
  "regimes": {
   "control_full": {
    "n_tasks": 102,

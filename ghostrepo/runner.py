@@ -135,6 +135,8 @@ if _log and _root:
             _note_path("", args[0])
         elif ev in ("os.listdir", "os.scandir") and isinstance(args[0], (str, bytes, _os.PathLike)):
             _note_path("D ", args[0])
+        elif ev in ("os.listdir", "os.scandir") and isinstance(args[0], int):
+            _note_path("D ", ".", args[0])  # through a descriptor (os.fwalk): the directory it is open on
     _sys.addaudithook(_hook)
     class _FootprintStat(_GhostOsFunc):
         __slots__ = ()
