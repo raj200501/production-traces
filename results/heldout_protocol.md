@@ -155,9 +155,26 @@ been run since. Reviews of the grading code changed what is reported as follows.
   each of these could change a verdict with nothing logged.
 - A directory that a verifier footprint knows only to exist (`dirs_exist`: one its run probed, or
   one in a directory it listed), that is not known whole and below which nothing is known, is
-  unmade, as a directory whose entries are unknown is (this commit): a lookup on it as a package
+  unmade, as a directory whose entries are unknown is (`d7bfb2e`): a lookup on it as a package
   logs `undef` or `nsinit`, and a path missing or an import failing below it logs `pathgap`. Git
   tracks no empty directory, so the real one holds files the reconstruction does not know. Before,
   the build made it an empty directory, which imported as an empty namespace package with nothing
   logged, so a lookup or an import that the program caught could change a verdict silently. It
-  reaches the footprint regimes, `fp_both_funcs` among them.
+  reaches every footprint regime, `fp_both_funcs` among them.
+- Fewer runs withhold a verdict under 1 and 2 where the real run cannot differ, and more where it
+  can (this commit). The verifier footprint records the paths its run touches that the tree (the
+  checkout and the install's outputs) lacked when the run began: opened, probed, listed, made,
+  removed, moved or entered, or not found by `os.lstat` or `os.access` (`known_absent`, kept with
+  the footprint's tree facts). Nothing at or below one logs `pathgap`, and a package whose
+  `__init__.py` is among them is not one whose `__init__.py` is unknown. A directory with an
+  unknown `__init__.py` on `sys.path` logs `nsinit` once an import searches it, not at the next
+  import of anything. In `fp_base_files` and `fp_gold_files` a directory with a file given whole
+  below it is not unmade (3 directories of 2 development tasks). Before (at `d7bfb2e`), each of
+  these could withhold a verdict where the real run cannot differ. A directory unmade because a
+  footprint knows it only to exist stays so when a patch writes in it, so a path missing or an
+  import failing below it still logs `pathgap`. Removing a directory whose entries are unknown,
+  renaming another onto it or moving it logs `pathgap` (`shutil.rmtree`'s own removal does not),
+  and so does an import caught below one though a part of its name looks like a test's (`test_*`,
+  `conftest`, `tests`: a package so named, `test_support`, is no test file), unless the module is
+  below a test directory, whose files every reconstruction has whole. Before, each of these could
+  change a verdict with nothing logged.

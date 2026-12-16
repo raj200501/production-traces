@@ -127,7 +127,7 @@ def classify(tail: str) -> list[str]:
 
 
 # what a footprint knows about the file tree besides contents (see footprint.access_facts)
-TREE_FACTS = ("files_exist", "dirs_exist", "complete_dirs")
+TREE_FACTS = ("files_exist", "dirs_exist", "complete_dirs", "known_absent")
 
 
 def tree_dirs(paths) -> set[str]:
@@ -184,11 +184,13 @@ def world_part(w: dict, keep) -> dict:
     }
 
 
-def ghost_from_world(world: dict) -> GhostRepo:
+def ghost_from_world(world: dict, whole: Iterable[str] = ()) -> GhostRepo:
+    """``whole``: the files the build copies in whole after the reconstruction (``from_world``)."""
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
                                 files_exist=world.get("files_exist", ()), dirs_exist=world.get("dirs_exist", ()),
                                 complete_dirs=world.get("complete_dirs", ()), facts=world.get("facts"),
-                                withheld=world.get("withheld"), open_dirs=world.get("open_dirs", ()))
+                                withheld=world.get("withheld"), open_dirs=world.get("open_dirs", ()),
+                                known_absent=world.get("known_absent", ()), whole=whole)
 
 
 def install_outputs(tree: str, manifest) -> tuple[list[str], list[str]]:
@@ -221,8 +223,9 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
                  output_dirs: Iterable[str] = ()) -> GhostRepo:
     """The reconstruction a regime's build writes from ``world``: without the verifier and
     ``binary`` files, copied from the real tree before it is written, nor ``whole_files``, copied
-    after. A path through a whole file goes too: written first, it would make the file a directory
-    and the copy would land inside it. So does a file where a whole file's directory is (a dotted
+    after (known as a world's lines are: a directory one is in is not one whose entries are all
+    unknown, ``from_world``'s ``whole``). A path through a whole file goes too: written first, it
+    would make the file a directory and the copy would land inside it. So does a file where a whole file's directory is (a dotted
     name known only to exist, ``changelog.d``): the copy could not make the directory.
 
     Nor anything at, through or in the install's ``outputs`` and ``output_dirs``
@@ -234,7 +237,7 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
     path exist, as a verifier or binary file copied below it does; the hooks take such a path for
     whole only where it is complete, so a probe of what the reconstruction lacks below it is still
     a gap (``pathgap``)."""
-    g = ghost_from_world(world)
+    g = ghost_from_world(world, whole_files)
     whole_dirs = tree_dirs(whole_files)
     outputs, output_dirs = set(outputs), set(output_dirs)
 
@@ -627,8 +630,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         failed = (not isinstance(r["rc"], int) or r["rc"] < 0
                   or any(t in plain["status"] and t not in r["status"] for t in REQ))
         executed = env.trace_lines(trace_out)
-        # every process's opens, directory listings and stat probes under the root
-        facts = access_facts(env.open_records(opened), W_text, manifest)
+        # every process's opens, directory listings and stat probes under the root, and the paths
+        # it touched that the tree (the checkout and the install's outputs) lacked
+        facts = access_facts(env.open_records(opened), W_text, manifest, artifacts + artifact_dirs)
         opened_files = facts["opened"]
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):
             lines: dict[str, dict[int, str]] = {}
@@ -678,6 +682,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 "files_exist": {p for p in facts["files_exist"] if p not in lines},
                 "dirs_exist": set(facts["dirs_exist"]),
                 "complete_dirs": set(facts["complete_dirs"]),
+                "known_absent": set(facts["known_absent"]),
                 "verdict_matches_real": verdict(r["status"]) == verdict((rg if label == "gold" else rb)["status"]),
                 "traced_files": len(executed),
                 "ran_tests": any(r["status"].get(t) in ("PASSED", "FAILED") for t in REQ),

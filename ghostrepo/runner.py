@@ -105,10 +105,14 @@ if _root:
 if _log and _root:
     # what a run reads from the repository besides executing it: files opened ("path"), directories
     # listed ("D path") and paths probed for existence ("S path"; os.path.exists and friends raise
-    # no audit event, so os.stat is wrapped). One file per process, merged by the reader. Nothing
+    # no audit event, so os.stat is wrapped). And, only to tell what the repository lacks
+    # (footprint.access_facts' known_absent), the other paths it touches ("U path"): one it makes,
+    # removes, moves, links, changes or enters (the events of _ghost_path_args), and one os.lstat
+    # or os.access does not find. One file per process, merged by the reader. Nothing
     # here may change what the run does: names are written as os.fsdecode gives them (bytes that
     # are no UTF-8 as surrogates), nothing raises into the program, and os.stat stays a builtin to
-    # it (_GhostOsFunc: in os.supports_*, not bound as a method in a class body).
+    # it (_GhostOsFunc: in os.supports_*, not bound as a method in a class body), as do os.lstat
+    # and os.access.
     _fh = open("%s.%d" % (_log, _os.getpid()), "a", encoding="utf-8", errors="surrogateescape")
     _seen_paths = set()
     _ghost_track_open_at()
@@ -137,6 +141,13 @@ if _log and _root:
             _note_path("D ", args[0])
         elif ev in ("os.listdir", "os.scandir") and isinstance(args[0], int):
             _note_path("D ", ".", args[0])  # through a descriptor (os.fwalk): the directory it is open on
+        elif ev in _ghost_path_args:
+            try:
+                for i, d in _ghost_path_args[ev]:
+                    if isinstance(args[i], (str, bytes, _os.PathLike)):
+                        _note_path("U ", args[i], None if d is None or args[d] == -1 else args[d])
+            except Exception:
+                pass
     _sys.addaudithook(_hook)
     class _FootprintStat(_GhostOsFunc):
         __slots__ = ()
@@ -146,6 +157,23 @@ if _log and _root:
                 _note_path("S ", p, k.get("dir_fd"))
             return self._f(*a, **k)
     _ghost_wrap_os("stat", _FootprintStat)
+    class _FootprintMiss(_GhostOsFunc):
+        __slots__ = ()
+        def __call__(self, *a, **k):
+            try:
+                r = self._f(*a, **k)
+            except (FileNotFoundError, NotADirectoryError):
+                p = a[0] if a else k.get("path")
+                if isinstance(p, (str, bytes, _os.PathLike)):
+                    _note_path("U ", p, k.get("dir_fd"))
+                raise
+            if r is False:  # os.access answers instead of raising
+                p = a[0] if a else k.get("path")
+                if isinstance(p, (str, bytes, _os.PathLike)):
+                    _note_path("U ", p, k.get("dir_fd"))
+            return r
+    for _n in ("lstat", "access"):
+        _ghost_wrap_os(_n, _FootprintMiss)
 if _trace and _root:
     # a minimal line tracer (no third-party dependency): every line executed in files under the
     # root, keyed by repository-relative path

@@ -43,6 +43,7 @@ NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 UNMADE_MANIFEST = ".ghost_unmade"  # paths known to exist that the ghost does not make
+KNOWN_ABSENT_MANIFEST = ".ghost_known_absent"  # paths a verifier footprint's run touched that the repository lacks
 PRELUDE_NAME = "__ghost_gap__"
 DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated outside functions
 
@@ -1806,22 +1807,46 @@ class _GhostNamespaceSpec(type(_gsys.__spec__)):
     @cached.setter
     def cached(self, value):
         self._cached = value
-_ghost_paths_seen = set()
-def _ghost_check_paths():
+_ghost_paths_real = {}
+_ghost_paths_noted = set()
+import _frozen_importlib_external as _gfxp
+def _ghost_paths_reached(spec, path_asked):
     # A directory whose __init__.py the reconstruction does not know, put on sys.path itself:
     # something (pytest's rootdir-based import, for one) took it for a plain directory, so
     # modules below it import under other names than in the real repository, where an
-    # __init__.py would make it a package. What runs then depends on a file nobody saw.
+    # __init__.py would make it a package. What runs then depends on a file nobody saw, once an
+    # import searches the directory (one on sys.path that no import searches changes nothing).
+    # A top-level import that the path-based finder was asked for searched every entry if it
+    # found nothing, a namespace package or a module only a later finder knows; one that found a
+    # module in an entry searched those up to it; a built-in or frozen one searched none.
+    reals = []
     for p in list(_gsys.path):
-        if p in _ghost_paths_seen:
-            continue
-        _ghost_paths_seen.add(p)
-        try:
-            rp = _gp.realpath(p or _gosn.getcwd())
-        except Exception:
-            continue
-        if rp in _ghost_nsdirs:
-            _ghost_note("nsinit", _gp.relpath(rp, _ghost_root))
+        rp = ""
+        if isinstance(p, str):
+            try:
+                k = p if _gp.isabs(p) else (p, _gosn.getcwd())  # a relative entry follows the directory
+                rp = _ghost_paths_real.get(k)
+                if rp is None:
+                    rp = _ghost_paths_real[k] = _gp.realpath(p or _gosn.getcwd())
+            except Exception:
+                rp = ""
+        reals.append(rp)
+    pending = [i for i, rp in enumerate(reals) if rp in _ghost_nsdirs and rp not in _ghost_paths_noted]
+    if not pending:
+        return
+    upto = len(reals) if path_asked else -1
+    if spec is not None and not (spec.loader is None and spec.submodule_search_locations is not None):
+        o = spec.origin
+        if o and _gp.isabs(o):
+            d = _gp.dirname(o)
+            if spec.submodule_search_locations is not None:
+                d = _gp.dirname(d)  # a package's __init__ is in its own directory
+            d = _gp.realpath(d)
+            upto = next((i for i, rp in enumerate(reals) if rp == d), upto)
+    for i in pending:
+        if i <= upto and reals[i] not in _ghost_paths_noted:
+            _ghost_paths_noted.add(reals[i])
+            _ghost_note("nsinit", _gp.relpath(reals[i], _ghost_root))
 def _ghost_finders_after(cls):
     # the finders the import system asks after cls (all of them if cls is not on sys.meta_path):
     # the ones before it were asked already, and a finder asked twice shows it to a test
@@ -1835,12 +1860,17 @@ class _GhostPartialFinder:
     # working directory was removed, say).
     @classmethod
     def find_spec(cls, name, path=None, target=None):
-        if _ghost_nsdirs:
-            _ghost_check_paths()
+        asked = False
         for f in _ghost_finders_after(cls):
+            asked = asked or f is _gfxp.PathFinder
             spec = f.find_spec(name, path, target)
             if spec is None:
                 continue
+            if path is None and _ghost_nsdirs:
+                try:
+                    _ghost_paths_reached(spec, asked)
+                except Exception:
+                    pass
             try:
                 o = spec.origin
                 if (o and spec.loader is not None and _gp.isabs(o)  # not "built-in" or "frozen"
@@ -1856,6 +1886,11 @@ class _GhostPartialFinder:
             except Exception:
                 pass
             return spec
+        if path is None and _ghost_nsdirs:
+            try:
+                _ghost_paths_reached(None, asked)
+            except Exception:
+                pass
         return None
 if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
@@ -2014,6 +2049,10 @@ _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_r
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
 _ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
 _ghost_whole_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_complete_dirs")} if _ghost_root else set()
+# Paths a verifier footprint's run touched that the repository lacks (.ghost_known_absent): what a
+# run finds at or below one is what it, a patch or the test patch made there, in the real checkout
+# as here, so missing there is no gap.
+_ghost_absent_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_known_absent")} if _ghost_root else set()
 def _ghost_rel(path):
     for r in _ghost_rootp:
         if path.startswith(r):
@@ -2038,7 +2077,12 @@ def _ghost_known_absent(rel):
 def _ghost_unmade_at(rel):
     # rel, or the directory above it, that is known to exist and missing from the reconstruction;
     # or a name known only to exist above rel (whatever the run made of it, the real one's contents
-    # are unknown)
+    # are unknown). None at or below a path the repository is known to lack.
+    r = rel
+    while r and _ghost_absent_rel:
+        if r in _ghost_absent_rel:
+            return None
+        r = _gp.dirname(r)
     below = False
     r = rel
     while r:
@@ -2093,6 +2137,26 @@ def _ghost_absent(rel):
     if parts[-1].endswith((".py", ".pyc")):
         return None
     return "nofile", rel
+# Other uses of a path than probing, reading or listing it: entering it (chdir, a child's cwd),
+# making, writing, changing, moving or removing it or something in it, a database there. By event:
+# where its paths are, each with where its directory descriptor is (-1 if none; a path relative to
+# one, as shutil.rmtree passes them, is not relative to the working directory).
+_ghost_path_args = {"os.chdir": ((0, None),), "os.mkdir": ((0, 2),), "os.rmdir": ((0, 1),),
+                    "os.remove": ((0, 1),), "os.rename": ((0, 2), (1, 3)), "os.link": ((0, 2), (1, 3)),
+                    "os.symlink": ((1, 2),), "os.truncate": ((0, None),), "os.chmod": ((0, 2),),
+                    "os.chown": ((0, 3),), "os.utime": ((0, 3),), "sqlite3.connect": ((0, None),),
+                    "subprocess.Popen": ((2, None),)}
+def _ghost_in_rmtree():
+    # shutil.rmtree lists a directory through a descriptor to remove what it finds, then removes
+    # the directory: it is gone afterwards in the real repository too, whatever the listing held
+    # (the last rmdir is rmtree's own before Python 3.12)
+    f = _gsys._getframe(2)
+    while f is not None:
+        c = f.f_code
+        if (c.co_name.startswith("_rmtree") or c.co_name == "rmtree") and c.co_filename.endswith("shutil.py"):
+            return True
+        f = f.f_back
+    return False
 # Data the reconstruction does not fully know. Reading a non-Python file that the ghost has only in
 # part ("datagap"), or a path it does not have at all (see above), is logged: such a read can fail
 # or return wrong content that looks like an ordinary bug.
@@ -2106,23 +2170,18 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     except Exception:
         _ghost_data = set()
     _ghost_probes_noted = set()  # once each: a path may be probed again and again (a polling loop)
-    # Other uses of a path at or below one known to exist that the reconstruction lacks than
-    # probing, reading or listing it: entering it (chdir, a child's cwd), making, writing, changing,
-    # moving or removing it or something in it, a database there. Each can fail where the real one
-    # succeeds, or succeed where it fails (an exclusive create, a mkdir of a directory that exists).
-    # By event: where its paths are, each with where its directory descriptor is (-1 if none; a
-    # path relative to one, as shutil.rmtree passes them, is not relative to the working directory).
-    _ghost_path_args = {"os.chdir": ((0, None),), "os.mkdir": ((0, 2),), "os.rmdir": ((0, 1),),
-                        "os.remove": ((0, 1),), "os.rename": ((0, 2), (1, 3)), "os.link": ((0, 2), (1, 3)),
-                        "os.symlink": ((1, 2),), "os.truncate": ((0, None),), "os.chmod": ((0, 2),),
-                        "os.chown": ((0, 3),), "os.utime": ((0, 3),), "sqlite3.connect": ((0, None),),
-                        "subprocess.Popen": ((2, None),)}
-    def _ghost_used(p):
+    # A use of a path at or below one known to exist that the reconstruction lacks (_ghost_path_args)
+    # can fail where the real one succeeds, or succeed where it fails (an exclusive create, a mkdir
+    # of a directory that exists). So can removing a directory made with its entries unknown, or
+    # renaming another onto it (the real one is not empty), and moving it moves what it holds.
+    def _ghost_used(p, itself=False):
         if p is None or isinstance(p, int):
             return
         a = _ghost_opened(p)
         rel = None if a is None else _ghost_rel(a)
         u = rel is not None and not _ghost_whole(rel.split(_gos.sep)) and _ghost_unmade_at(rel)
+        if not u and itself and rel in _ghost_unmade and _gp.isdir(a) and not _ghost_in_rmtree():
+            u = rel  # (shutil.rmtree removes what it holds first, in the real repository too)
         if u and ("pathgap", u) not in _ghost_probes_noted:
             _ghost_probes_noted.add(("pathgap", u))
             _ghost_note("pathgap", u)
@@ -2133,7 +2192,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 try:
                     for i, d in w:
                         if d is None or args[d] == -1:
-                            _ghost_used(args[i])
+                            _ghost_used(args[i], ev == "os.rmdir" or ev == "os.rename")
                 except Exception:
                     pass
             return
@@ -2305,15 +2364,6 @@ if _ghost_cd_manifest and _gp.exists(_ghost_cd_manifest):
     except Exception:
         _ghost_named = set()
     _ghost_rootr = _gp.realpath(_ghost_root)
-    def _ghost_in_rmtree():
-        # shutil.rmtree lists a directory through a descriptor to remove what it finds: the
-        # directory is gone afterwards in the real repository too, whatever the listing held
-        f = _gsys._getframe(2)
-        while f is not None:
-            if f.f_code.co_name.startswith("_rmtree") and f.f_code.co_filename.endswith("shutil.py"):
-                return True
-            f = f.f_back
-        return False
     def _ghost_list_hook(ev, args):
         if ev != "os.listdir" and ev != "os.scandir":
             return
@@ -4370,6 +4420,10 @@ class _GhostMissingFinder:
                     if _gp.isdir(_gp.join(base, top)):
                         _ghost_note("nomodule", name)
                         break
+        if _ghost_root and not any(x in ("tests", "test", "testing") for x in parts[:-1]):
+            # unless every file the module could be is a verifier file, which every reconstruction
+            # has whole: one below a test directory. A module named test_* or conftest need not be
+            # one: a package of that name (test_support) is not.
             try:  # (defined with the read hooks, below: an import that fails before then logs no gap)
                 _ghost_import_gap(name, path)
             except Exception:
@@ -4484,12 +4538,14 @@ class GhostRepo:
     # paths known to exist that the ghost does not make, and directories it makes without their
     # entries (open_dirs)
     unmade: set = field(default_factory=set)
+    known_absent: set = field(default_factory=set)  # paths known to be missing from the repository
 
     @staticmethod
     def from_world(lines: dict[str, dict[int, str]], lengths: dict[str, int], exists: set[str],
                    files_exist: Iterable[str] = (), dirs_exist: Iterable[str] = (),
                    complete_dirs: Iterable[str] = (), facts: Optional[dict] = None,
-                   withheld: Optional[dict] = None, open_dirs: Iterable[str] = ()) -> "GhostRepo":
+                   withheld: Optional[dict] = None, open_dirs: Iterable[str] = (),
+                   known_absent: Iterable[str] = (), whole: Iterable[str] = ()) -> "GhostRepo":
         """``exists``: paths known to exist (a trace's ``ls`` does not say which are directories, so
         only names with an extension become files; the others are ``unmade``, and a run that finds
         one missing logs a ``pathgap``). ``files_exist`` / ``dirs_exist``: paths known to
@@ -4502,7 +4558,13 @@ class GhostRepo:
         virtual environment or package metadata is not made, as a name a trace listed there is not).
         A directory of ``dirs_exist`` that is not complete and below which nothing is known is
         unmade too: the real one holds files (git tracks no empty directory) that the
-        reconstruction knows nothing of. ``facts``: the static facts of Python files
+        reconstruction knows nothing of; ``whole``: the files the build copies in whole after the
+        reconstruction is written (a regime's whole files), which are known there as lines are.
+        ``known_absent``: paths the repository lacks (a verifier footprint's run probed, opened,
+        made or removed them: ``footprint.access_facts``). What a run finds at or below one is
+        what it, a patch or the test patch made there, so finding it missing is no gap; one the
+        world shows something at or below (a trace's own run made it) is dropped, as is one
+        through a file. ``facts``: the static facts of Python files
         (``ghostrepo.scope.scope_facts``), enforced on the ones that are reconstructed in part. A
         path through a file of ``lines`` or ``files_exist``, or through a ``.py`` name, is malformed
         and dropped (``through_file``); other names in ``exists`` may be directories
@@ -4600,10 +4662,16 @@ class GhostRepo:
         # it is a gap, and so is a failed import below it, and it imports as a package whose
         # __init__.py is unknown (write_unknown_inits), not as an empty namespace package on which a
         # lookup (hasattr) logs nothing. Test directories are copied whole.
-        below = {d for p in g.files for d in _parents(os.path.dirname(p))}
+        below = {d for p in list(g.files) + list(whole) for d in _parents(os.path.dirname(p))}
         g.unmade |= {d for d in g.dirs - below - g.complete_dirs
                      if d and d != "." and not _checkout_state(d)
                      and not any(x in ("tests", "test", "testing") for x in d.split("/"))}
+        # what the repository lacks, as far as nothing the world shows is there (only the topmost)
+        shown = {d for p in set(g.files) | g.dirs | g.unmade | set(whole) for d in _parents(p)}
+        absent = {os.path.normpath(p) for p in known_absent if p and not os.path.isabs(p)}
+        absent = {p for p in absent if p != "." and not p.startswith("..") and p not in shown
+                  and not _checkout_state(p) and not through_file(p, set(g.files) | set(whole))}
+        g.known_absent = {p for p in absent if not any(d in absent for d in _parents(os.path.dirname(p)))}
         # every package directory that holds a ghost .py file gets an __init__.py if one was
         # witnessed to exist; otherwise leave it as a namespace package
         return g
@@ -4619,6 +4687,8 @@ class GhostRepo:
             fh.write("".join(d + "\n" for d in sorted(self.complete_dirs)))
         with open(os.path.join(root, UNMADE_MANIFEST), "w") as fh:
             fh.write("".join(p + "\n" for p in sorted(self.unmade)))
+        with open(os.path.join(root, KNOWN_ABSENT_MANIFEST), "w") as fh:
+            fh.write("".join(p + "\n" for p in sorted(self.known_absent)))
         for path, gf in sorted(self.files.items()):
             dst = os.path.join(root, path)
             try:
@@ -4661,6 +4731,19 @@ class GhostRepo:
         return kinds
 
 
+def _manifest_set(root: str, name: str) -> set[str]:
+    try:
+        with open(os.path.join(root, name)) as fh:
+            return {ln.rstrip("\n") for ln in fh if ln.strip()}
+    except OSError:
+        return set()
+
+
+def _lacked(path: str, lacked: Container[str]) -> bool:
+    """Whether ``path`` is at or below one of ``lacked`` (KNOWN_ABSENT_MANIFEST's paths)."""
+    return any(d in lacked for d in _parents(path))
+
+
 def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
     """List the package directories under ``root`` that hold Python files but no ``__init__.py``,
     in UNKNOWN_INIT_MANIFEST. Call it once every file of a reconstruction is in place, and only when
@@ -4675,13 +4758,15 @@ def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
     that a file copied in below it made) may hold Python files the reconstruction never saw, and
     imports as an empty namespace package: it is listed too, whether or not it holds any. Unlisted,
     a lookup on it (``hasattr``, its ``__file__``) would log nothing where the real package may
-    define the name."""
+    define the name. Not one whose ``__init__.py`` the repository is known to lack
+    (KNOWN_ABSENT_MANIFEST, at or above it)."""
     absent = {a.strip("/") for a in absent}
     try:
         with open(os.path.join(root, UNMADE_MANIFEST)) as fh:
             unknown = {ln.rstrip("\n").strip("/").replace("/", os.sep) for ln in fh if ln.strip()}
     except OSError:
         unknown = set()
+    lacked = _manifest_set(root, KNOWN_ABSENT_MANIFEST)
     found = set()
     for dp, dns, fns in os.walk(root):
         dns[:] = sorted(x for x in dns if not x.startswith(".") and x != "__pycache__"
@@ -4692,7 +4777,8 @@ def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
         parts = rel.split(os.sep)
         for k in range(len(parts), 0, -1):  # the directory and every package above it
             d = os.sep.join(parts[:k])
-            if d == "src" or d in absent or os.path.exists(os.path.join(root, d, "__init__.py")):
+            if (d == "src" or d in absent or os.path.exists(os.path.join(root, d, "__init__.py"))
+                    or _lacked(d.replace(os.sep, "/") + "/__init__.py", lacked)):
                 continue
             found.add(d)
     out = sorted(found)
@@ -4922,11 +5008,13 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     written empty) or does not make (UNMADE_MANIFEST) becomes a directory. What else it holds is
     unknown, yet only listing it is logged as a gap (dirgap), and so is asking for the __init__.py
     of a package the patch puts a module in (nsinit, UNKNOWN_INIT_MANIFEST): finding another of
-    its entries missing is not. A file the patch creates must be missing there, or empty: one the
-    reconstruction holds empty or as a stub (known only to exist) is replaced. Any part of the
-    patch that cannot be made raises PatchFailed: a file the reconstruction knows where the patch
-    needs a directory, one whose text it knows (or a link) where the patch creates a file, a
-    directory where it creates or edits one."""
+    its entries missing is not. A directory the reconstruction makes with its entries unknown
+    (in UNMADE_MANIFEST and there: one a footprint knows only to exist) stays in UNMADE_MANIFEST,
+    so finding another of its entries missing is still a gap (pathgap). A file the patch creates
+    must be missing there, or empty: one the reconstruction holds empty or as a stub (known only
+    to exist) is replaced. Any part of the patch that cannot be made raises PatchFailed: a file
+    the reconstruction knows where the patch needs a directory, one whose text it knows (or a
+    link) where the patch creates a file, a directory where it creates or edits one."""
     at: list[str] = []  # the patch's paths, as each is applied
     try:
         return _apply_patch_edits(root, patch, skip, at)
@@ -4960,6 +5048,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     before = [set(s) for s in sets]
     pdata, unmade, name_only, complete, nsdirs = sets
     opened: set[str] = set()  # directories the patch writes in whose entries are unknown
+    lacked = _manifest_set(root, KNOWN_ABSENT_MANIFEST)
 
     def creatable(rel: str) -> None:
         """A part that creates ``rel`` applies in the real checkout only where nothing is there or
@@ -4983,7 +5072,9 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     def make_dirs(rel: str) -> None:
         """Make the directories ``rel`` is in. Each is one in the real repository if the patch
         applies there: one the reconstruction holds as a name known only to exist, or does not
-        make, becomes a directory whose other entries are unknown (``opened``)."""
+        make, becomes a directory whose other entries are unknown (``opened``). One it makes
+        with its entries unknown (unmade, there) stays so: what else it holds is as unknown as
+        before."""
         parts = rel.split("/")
         for i in range(1, len(parts)):
             d = "/".join(parts[:i])
@@ -4993,6 +5084,9 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                     raise PatchFailed(rel, d + " is a file")
                 os.remove(full)
             elif d not in unmade:
+                continue
+            elif os.path.isdir(full) and not os.path.islink(full):
+                opened.add(d)
                 continue
             for s in (pdata, unmade, name_only, complete):
                 s.discard(d)
@@ -5129,7 +5223,8 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             continue
         for k in range(len(parts), 0, -1):
             d = "/".join(parts[:k])
-            if d != "src" and not os.path.exists(os.path.join(root, d, "__init__.py")):
+            if (d != "src" and not os.path.exists(os.path.join(root, d, "__init__.py"))
+                    and not _lacked(d + "/__init__.py", lacked)):
                 nsdirs.add(d)
     if os.path.exists(side_path):
         with open(side_path, "w") as fh:

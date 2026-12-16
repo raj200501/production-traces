@@ -197,18 +197,27 @@ def function_lines(src: str, executed: Iterable[int]) -> set[int]:
     return {k for k in out if 1 <= k <= n}
 
 
-def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterable[str] = ()) -> dict:
+def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterable[str] = (),
+                 present: Iterable[str] = ()) -> dict:
     """What a run learned about the repository's files besides executing them, from its open log
-    (see ``runner.SITE_EXTRA``: ``path`` opened, ``D dir`` listed, ``S path`` probed with stat):
+    (see ``runner.SITE_EXTRA``: ``path`` opened, ``D dir`` listed, ``S path`` probed with stat,
+    ``U path`` used otherwise):
 
     * ``opened``: files it opened;
     * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed;
     * ``complete_dirs``: directories it listed. Every entry of such a directory is then disclosed
       as existing (``files_exist``), so a reconstruction lists it as the real run did, and listing
-      any other directory of the reconstruction is logged.
+      any other directory of the reconstruction is logged;
+    * ``known_absent``: the topmost of the paths it opened, probed, listed or used otherwise (made,
+      removed, moved or entered one; os.lstat or os.access did not find one) that the repository
+      lacks: neither tracked nor ``present``, nor a directory above one of those, nor below a file
+      of them (a path through a file fails otherwise than a missing one), nor bytecode caches
+      (``__pycache__``: the hooks take what is there for whole). What the run found at or below
+      one, it, the patch or the test patch made there.
 
     ``files``: the repository files whose existence can be disclosed (relative paths);
-    ``all_paths``: every tracked path, to tell directories apart."""
+    ``all_paths``: every tracked path, to tell directories apart; ``present``: what else the
+    tree held when the run began (an install's outputs, files and directories)."""
     files = set(files)
     dirs_all: set[str] = set()
     for p in set(all_paths) | files:
@@ -216,12 +225,14 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
         while d:
             dirs_all.add(d)
             d = os.path.dirname(d)
-    opened, probed, listed = set(), set(), set()
+    opened, probed, listed, used = set(), set(), set(), set()
     for r in records:
         if r.startswith("D "):
             listed.add(os.path.normpath(r[2:] or "."))
         elif r.startswith("S "):
             probed.add(os.path.normpath(r[2:] or "."))
+        elif r.startswith("U "):
+            used.add(os.path.normpath(r[2:] or "."))
         elif r:
             opened.add(os.path.normpath(r))
     files_exist = {p for p in probed if p in files}
@@ -234,5 +245,29 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
         complete.add(d)
         files_exist |= {p for p in files if os.path.dirname(p) == key}
         dirs_exist |= {s for s in dirs_all if os.path.dirname(s) == key}
+    have = set(all_paths) | files | {os.path.normpath(p) for p in present}
+    above = set(dirs_all)
+    for p in have:
+        d = os.path.dirname(p)
+        while d and d not in above:
+            above.add(d)
+            d = os.path.dirname(d)
+    lacked = set()
+    for p in opened | probed | listed | used:
+        if (p in (".", "") or os.path.isabs(p) or p == ".." or p.startswith("../") or p in have or p in above
+                or "__pycache__" in p.split("/")):
+            continue
+        d = os.path.dirname(p)
+        while d and not (d in have and d not in above):
+            d = os.path.dirname(d)
+        if not d:
+            lacked.add(p)
+    known_absent = set()
+    for p in lacked:
+        d = os.path.dirname(p)
+        while d and d not in lacked:
+            d = os.path.dirname(d)
+        if not d:
+            known_absent.add(p)
     return {"opened": opened, "files_exist": files_exist, "dirs_exist": dirs_exist,
-            "complete_dirs": complete}
+            "complete_dirs": complete, "known_absent": known_absent}

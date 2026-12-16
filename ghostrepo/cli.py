@@ -68,15 +68,16 @@ def _ensure_parent(path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
 
-WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "open_dirs", "absent", "gone")
+WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "open_dirs", "absent", "gone", "known_absent")
 GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the repository lacks
 TOPS_FILE = ".ghost_tops.json"  # in a reconstruction: the top-level module names its world shows
 
 
 def load_world_extra(path: str) -> dict:
     """The optional parts of a world file: existence facts (``files_exist``, ``dirs_exist``,
-    ``complete_dirs``; see ``footprint.access_facts``; ``open_dirs``, directories a disclosed listing
-    named, whose entries are unknown: see ``ask.disclose``), static facts per file (``facts``; see
+    ``complete_dirs``, ``known_absent``: paths the repository lacks; see ``footprint.access_facts``;
+    ``open_dirs``, directories a disclosed listing named, whose entries are unknown: see
+    ``ask.disclose``), static facts per file (``facts``; see
     ``ghostrepo.scope``), what the owner said the repository does not have (``absent``:
     directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``),
     and the lines disclosed blank whose text is not (``withheld``: comments, per file)."""
@@ -157,7 +158,8 @@ def cmd_build(a: argparse.Namespace) -> int:
                              files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
                              dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"],
                              facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)},
-                             withheld=extra["withheld"], open_dirs=extra["open_dirs"])
+                             withheld=extra["withheld"], open_dirs=extra["open_dirs"],
+                             known_absent=extra["known_absent"])
     g.write(a.out_dir)
     write_unknown_inits(a.out_dir, extra["absent"])
     write_site(a.out_dir)
@@ -216,6 +218,13 @@ def summarize(out: str) -> dict:
 
 def cmd_footprint(a: argparse.Namespace) -> int:
     repo = os.path.abspath(a.repo)
+    # What the tree held before the run (which may remove files): no path in it, nor below one the
+    # walk does not enter (what it skips, a link to a directory), is known to be missing from it.
+    before: set[str] = set()
+    for dp, dns, fns in os.walk(repo):
+        rel = os.path.relpath(dp, repo)
+        before |= {os.path.normpath(os.path.join(rel, x)).replace(os.sep, "/") for x in dns + fns}
+        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
     tmp = tempfile.mkdtemp(prefix="ghost_fp_")
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
     rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
@@ -244,7 +253,7 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     for dp, dns, fns in os.walk(repo):
         dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
         all_paths |= {os.path.relpath(os.path.join(dp, fn), repo).replace(os.sep, "/") for fn in fns}
-    facts = access_facts(records, {p for p in all_paths if not is_verifier(p)}, all_paths)
+    facts = access_facts(records, {p for p in all_paths if not is_verifier(p)}, all_paths, before)
     opened = facts["opened"]
     select = {"line": disclosed_lines, "function": function_lines}.get(a.grain)
     lines: dict[str, dict[int, str]] = {}
@@ -281,7 +290,7 @@ def cmd_footprint(a: argparse.Namespace) -> int:
             lines[rel], lengths[rel] = keep, len(rl)
             disclosed += sum(len(v.encode()) + 1 for v in keep.values())
     world = _world_json(lines, lengths, set(lines), {"withheld": held})
-    world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs")})
+    world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs", "known_absent")})
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
