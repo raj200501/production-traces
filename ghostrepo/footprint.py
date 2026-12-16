@@ -204,17 +204,19 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
     ``U path`` used otherwise):
 
     * ``opened``: files it opened;
-    * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed, and every
-      tracked directory above a path it opened, probed, listed or used otherwise (the real run found
-      it there: a reconstruction that lacked it would fail to write or list below it where the real
-      run did not);
+    * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed (stat,
+      lstat, access) or used otherwise (entered, made, changed, moved or removed one), directories
+      it opened or listed, and every tracked directory above a path it opened, probed, listed or
+      used otherwise (the real run found it there: a reconstruction that lacked it would fail to
+      enter, change, write or list there where the real run did not);
     * ``complete_dirs``: directories it listed. Every entry of such a directory is then disclosed
       as existing (``files_exist``), so a reconstruction lists it as the real run did, and listing
       any other directory of the reconstruction is logged;
-    * ``known_absent``: the topmost of the paths it opened, probed, listed or used otherwise (made,
-      removed, moved or entered one; os.lstat or os.access did not find one) that the repository
-      lacks: neither tracked nor ``present``, nor a directory above one of those, nor below a file
-      of them (a path through a file fails otherwise than a missing one), nor bytecode caches
+    * ``known_absent``: for each path it opened, probed, listed or used otherwise (made, removed,
+      moved or entered one; os.lstat or os.access did not find one) that the repository lacks, the
+      topmost path at or above it with nothing at or below it that is tracked or ``present``
+      (data/out for data/out/x.json, where data holds other files): not below a file of those (a
+      path through a file fails otherwise than a missing one), nor in a bytecode cache
       (``__pycache__``: the hooks take what is there for whole). What the run found at or below
       one, it, the patch or the test patch made there.
 
@@ -238,8 +240,10 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
             used.add(os.path.normpath(r[2:] or "."))
         elif r:
             opened.add(os.path.normpath(r))
-    files_exist = {p for p in probed if p in files}
-    dirs_exist = {p for p in probed if p in dirs_all}
+    # what it probed, and what it used otherwise (entered, made, changed, moved or removed): a
+    # regime that lacked one would fail where the real run did not
+    files_exist = {p for p in probed | used if p in files}
+    dirs_exist = {p for p in probed | used | opened | listed if p in dirs_all}
     for p in opened | probed | listed | used:
         if os.path.isabs(p) or p == ".." or p.startswith("../"):
             continue  # outside the repository (and dirname('/') is '/')
@@ -271,8 +275,13 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
         d = os.path.dirname(p)
         while d and not (d in have and d not in above):
             d = os.path.dirname(d)
-        if not d:
-            lacked.add(p)
+        if d:
+            continue  # below a file: a path through one fails otherwise than a missing one
+        # the topmost path at or above it with nothing tracked or present at or below it: the
+        # repository lacks that one too (data/out for data/out/x.json, where data holds other files)
+        while os.path.dirname(p) and os.path.dirname(p) not in have and os.path.dirname(p) not in above:
+            p = os.path.dirname(p)
+        lacked.add(p)
     known_absent = set()
     for p in lacked:
         d = os.path.dirname(p)

@@ -45,8 +45,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import REPOS  # noqa: E402
 from dyn_run import (attempt, finished, git_apply, install_outputs, is_text_file, is_verifier,  # noqa: E402
-                     patch_paths, pick_sources, read_lines, restore_from, supervise, task_id, union_worlds,
-                     world_part, write_regime, write_result)
+                     patch_paths, pick_sources, read_lines, restore_from, supervise, task_id, tp_skip,
+                     union_worlds, world_part, write_regime, write_result)
 
 from analyze_dyn import stopped  # noqa: E402
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
@@ -129,7 +129,7 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 failed = None if git_apply(run_dir, patch) else "git apply and patch failed"
             else:
                 try:
-                    apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
+                    apply_patch_edits(run_dir, patch, skip=tp_skip(tp_tree, tp_paths))
                 except PatchFailed as ex:
                     failed = str(ex)
         restore_from(run_dir, tp_tree, tp_paths)

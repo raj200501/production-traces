@@ -87,6 +87,14 @@ def patch_paths(patch: str) -> set[str]:
     return out
 
 
+def tp_skip(tp_tree: str, tp_paths: set[str]) -> frozenset:
+    """The test patch's paths whose parts in a candidate are not applied to a reconstruction: the
+    run puts them back from the test-patched tree (``restore_from``) whatever the candidate does.
+    Not one the test patch deletes: the candidate's part is applied (a directory it leaves empty
+    goes, as git apply removes it from the real checkout), and the run then removes the path."""
+    return frozenset(x for x in tp_paths if os.path.lexists(os.path.join(tp_tree, x)))
+
+
 def git_apply(tree: str, patch: str) -> bool:
     if not patch.strip():
         return True
@@ -495,7 +503,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 failed = None if git_apply(run_dir, patch) else "git apply and patch failed"
             else:
                 try:
-                    apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
+                    apply_patch_edits(run_dir, patch, skip=tp_skip(tp_tree, tp_paths))
                 except PatchFailed as ex:
                     failed = str(ex)
         restore_from(run_dir, tp_tree, tp_paths)

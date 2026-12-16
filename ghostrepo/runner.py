@@ -158,6 +158,8 @@ if _log and _root:
             return self._f(*a, **k)
     _ghost_wrap_os("stat", _FootprintStat)
     class _FootprintMiss(_GhostOsFunc):
+        # os.lstat and os.access (os.path.lexists, islink, a glob of a literal path): what they find
+        # is probed ("S "), what they miss is used ("U ")
         __slots__ = ()
         def __call__(self, *a, **k):
             try:
@@ -167,10 +169,10 @@ if _log and _root:
                 if isinstance(p, (str, bytes, _os.PathLike)):
                     _note_path("U ", p, k.get("dir_fd"))
                 raise
-            if r is False:  # os.access answers instead of raising
-                p = a[0] if a else k.get("path")
-                if isinstance(p, (str, bytes, _os.PathLike)):
-                    _note_path("U ", p, k.get("dir_fd"))
+            p = a[0] if a else k.get("path")
+            if isinstance(p, (str, bytes, _os.PathLike)):
+                # os.access answers False instead of raising
+                _note_path("U " if r is False else "S ", p, k.get("dir_fd"))
             return r
     for _n in ("lstat", "access"):
         _ghost_wrap_os(_n, _FootprintMiss)

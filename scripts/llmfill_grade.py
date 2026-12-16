@@ -22,7 +22,8 @@ import subprocess
 import sys
 import tokenize
 
-from dyn_run import classify, git_apply, is_text_file, is_verifier, patch_paths, read_lines, restore_from
+from dyn_run import (classify, git_apply, is_text_file, is_verifier, patch_paths, read_lines, restore_from,
+                     tp_skip)
 from ghostrepo.ghost import STUB_SRC, PatchFailed, apply_patch_edits, build_python_file
 from ghostrepo.runner import TaskEnv, copytree
 
@@ -383,7 +384,7 @@ def main() -> None:
             failed = None
             if patch:
                 try:
-                    apply_patch_edits(run_dir, patch, skip=frozenset(tp_paths))
+                    apply_patch_edits(run_dir, patch, skip=tp_skip(tp_tree, tp_paths))
                 except PatchFailed as ex:
                     failed = str(ex)
             restore_from(run_dir, tp_tree, tp_paths)

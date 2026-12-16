@@ -4914,8 +4914,12 @@ def apply_patch_to_dir(root: str, patch: str) -> list[str]:
 
 def split_patch_ops(patch: str) -> dict[str, dict]:
     """{old_path: {'path', 'new', 'deleted', 'hunks': [(old_start, old_len, [(op, text)])]}}, and
-    'binary' ("git" for a GIT binary patch part, "plain" for a 'Binary files ... differ' line) and
-    'copy' (a copy part: copy from / copy to) where a part has them.
+    where a part has them: 'binary' ("git" for a GIT binary patch part, "plain" for a 'Binary files
+    ... differ' line), 'copy' (a copy part: copy from / copy to), 'mode' (the mode a 'new file mode'
+    or 'new mode' line gives it), 'index_mode' (the mode on its 'index' line: the file's, which the
+    part leaves as it is), 'old_nonl' / 'new_nonl' (the old / new file's last line has no newline:
+    a '\\ No newline at end of file' line follows it), and 'bad': why the part cannot be read here
+    (a header whose paths git quoted, one that ends in CR, or a second part with the same old path).
 
     Unlike :func:`split_patch`, each hunk keeps its operations, so a patch can be applied as
     *edits only*: context lines are taken from the target file, not from the patch. Applying a
@@ -4925,13 +4929,34 @@ def split_patch_ops(patch: str) -> dict[str, dict]:
     cur = None
     rem_old = rem_new = 0
     for ln in (patch or "").split("\n"):
-        m = FILE_RE.match(ln)
-        if m:
-            cur = {"new": False, "deleted": False, "hunks": [], "path": m.group(2)}
-            out[m.group(1)] = cur
+        if ln.startswith("diff --git "):
+            m = FILE_RE.match(ln)
+            key = m.group(1) if m else ln
+            cur = {"new": False, "deleted": False, "hunks": [], "path": m.group(2) if m else ln}
+            if not m:
+                # git quotes a path with a byte outside ASCII ("a/caf\303\251.txt"): read as no part,
+                # its lines would go to the part before it
+                cur["bad"] = "a header whose paths are not read here (git quoted them)"
+            elif ln.endswith("\r"):
+                cur["bad"] = "a header that ends in CR (GNU patch strips the CR of every line then)"
+            elif key in out:
+                # two parts from one old path: a copy and a change of its source (git diff -C), or a
+                # file and a link that replaces it; keyed by old path, one would hide the other
+                cur["bad"] = "a second part with the same old path"
+            out[key] = cur
             rem_old = rem_new = 0
             continue
         if cur is None:
+            continue
+        if ln.startswith("\\"):
+            # '\ No newline at end of file', after the last line of the old file ('-'), of the new
+            # one ('+') or of both (a context line)
+            ops = cur["hunks"][-1][2] if cur["hunks"] else []
+            if ops:
+                if ops[-1][0] != "+":
+                    cur["old_nonl"] = True
+                if ops[-1][0] != "-":
+                    cur["new_nonl"] = True
             continue
         m = HUNK_RE.match(ln)
         if m:
@@ -4942,16 +4967,19 @@ def split_patch_ops(patch: str) -> dict[str, dict]:
         if rem_old <= 0 and rem_new <= 0:
             if ln.startswith("new file mode"):
                 cur["new"] = True
+                cur["mode"] = ln.split()[-1]
             elif ln.startswith("deleted file mode"):
                 cur["deleted"] = True
+            elif ln.startswith("new mode "):
+                cur["mode"] = ln.split()[-1]
+            elif ln.startswith("index ") and len(ln.split()) == 3:
+                cur["index_mode"] = ln.split()[-1]
             elif ln.startswith("GIT binary patch"):
                 cur["binary"] = "git"  # the patch's bytes, which git apply writes
             elif ln.startswith("Binary files "):
                 cur["binary"] = "plain"  # no bytes: git apply refuses it, GNU patch takes it
             elif ln.startswith("copy from "):
                 cur["copy"] = True  # the source stays (git diff -C)
-            continue
-        if ln.startswith("\\"):
             continue
         ops = cur["hunks"][-1][2]
         if ln.startswith("-"):
@@ -4967,9 +4995,12 @@ def split_patch_ops(patch: str) -> dict[str, dict]:
     return out
 
 
-def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> str:
+def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]],
+                old_nonl: bool = False, new_nonl: bool = False) -> str:
     """Apply hunks by position as edits only: removed lines are deleted and added lines inserted
-    at the positions the hunk names; the target's own lines stand in for context lines."""
+    at the positions the hunk names; the target's own lines stand in for context lines. The result
+    ends as the patch says the new file ends: with no newline after its last line (``new_nonl``),
+    with one where the old file had none (``old_nonl``), and otherwise as ``text`` ends."""
     lines = text.split("\n")
     trailing = bool(lines) and lines[-1] == ""
     if trailing:
@@ -4989,7 +5020,9 @@ def apply_edits(text: str, hunks: list[tuple[int, int, list[tuple[str, str]]]]) 
                 out.append(lines[i])
                 i += 1
         lines[s:i] = out
-    return "\n".join(lines) + ("\n" if lines else "")
+    if not lines:
+        return ""
+    return "\n".join(lines) + ("" if new_nonl else "\n" if old_nonl or trailing else "")
 
 
 def edit_known(known: dict[int, str], total: int,
@@ -5043,6 +5076,28 @@ class PatchFailed(Exception):
         self.path = path
 
 
+def _is_exec(path: str) -> bool:
+    """Whether ``path`` is a regular file (not a link) with an execute bit."""
+    try:
+        m = os.lstat(path).st_mode
+    except OSError:
+        return False
+    return m & 0o170000 == 0o100000 and bool(m & 0o111)
+
+
+def _set_exec(path: str, on: bool) -> None:
+    """Make a regular file executable or not, as git makes one: an execute bit where a read bit is,
+    or none; the other bits as the file was made. Anything else (a link, a directory) is left."""
+    try:
+        m = os.lstat(path).st_mode
+    except OSError:
+        return
+    if m & 0o170000 != 0o100000:
+        return
+    m &= 0o7777
+    os.chmod(path, (m | ((m & 0o444) >> 2)) if on else (m & ~0o111))
+
+
 def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> list[str]:
     """Apply a unified diff to a directory as positional edits. Returns the paths it wrote.
 
@@ -5066,17 +5121,26 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     caches aside), and a name known only to exist that the patch shows to be a directory, is
     removed and unmade, known whole or not: git apply removes a directory it empties, but the real
     one may hold what the reconstruction never saw, or bytecode the install compiled there. The
-    directory above it is no longer whole.
+    directory above it is no longer whole. Unless it was known whole, it stays a package whose
+    __init__.py is unknown (unless the patch removed that file, or it is known to have none): a
+    file the run restores below it (the test patch's) brings it back.
     A binary part with no data ('Binary files ... differ'), which git apply refuses, is taken as GNU
     patch takes it: a file it creates is made empty where nothing is there, one it renames is moved
-    with its bytes, one it changes is left as it is. A rename that changes nothing moves the file,
-    with what is known of it; an edit keeps the bytes of the lines it does not touch.
+    with its bytes (over a file that is there), one it changes is left as it is. A rename that
+    changes nothing moves the file, with what is known of it; an edit keeps the bytes of the lines
+    it does not touch, and ends the file as the patch ends it ('\\ No newline at end of file'). A
+    file keeps its execute bit through a rename, and takes the one a 'new file mode' or 'new mode'
+    line gives it.
     A file the patch creates must be missing there, or empty: one the reconstruction holds empty
     or as a stub (known only to exist) is replaced. Any part of the patch that cannot be made
     raises PatchFailed: a file the reconstruction knows where the patch needs a directory, one
     whose text it knows (or a link) where the patch creates a file, a directory where it creates
-    or edits one, binary data (GIT binary patch: git apply writes bytes not decoded here) and a
-    copy part (git apply keeps its source)."""
+    or edits one, binary data (GIT binary patch: git apply writes bytes not decoded here), a copy
+    part (git apply keeps its source), a link or a submodule (mode 120000 or 160000) the patch
+    makes or changes, a rename between a path in ``skip`` (the test patch's, which the run restores)
+    and one outside it, and a part that cannot be read here: a header whose paths git quoted (a
+    byte outside ASCII), one that ends in CR (GNU patch strips every line's CR then), or a second
+    part from the same old path."""
     at: list[str] = []  # the patch's paths, as each is applied
     try:
         return _apply_patch_edits(root, patch, skip, at)
@@ -5098,6 +5162,15 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             side = {}
     partial_path = os.path.join(root, PARTIAL_MANIFEST)
     partial: Optional[set] = None
+    partial0: Optional[set] = None
+
+    def get_partial() -> set:
+        nonlocal partial, partial0
+        if partial is None:
+            partial = _manifest_set(root, PARTIAL_MANIFEST)
+            partial0 = set(partial)
+        return partial
+
     manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST,
                  UNKNOWN_INIT_MANIFEST, REMOVED_MANIFEST)
     sets = []
@@ -5116,6 +5189,14 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             noinit = {ln.rstrip("\n").strip("/") for ln in fh if ln.strip()}
     except OSError:
         noinit = set()
+
+    def ns_ok(d: str) -> bool:
+        """Whether a package directory ``d`` without an __init__.py here is one whose __init__.py
+        is unknown, as write_unknown_inits lists them: not the top-level src, nor one known to have
+        none, nor one in a hidden or test directory or a bytecode cache."""
+        return (d != "src" and d not in noinit and not _lacked(d + "/__init__.py", lacked)
+                and not any(x.startswith(".") or x in ("__pycache__", "tests", "test", "testing")
+                            for x in d.split("/")))
 
     def creatable(rel: str) -> None:
         """A part that creates ``rel`` applies in the real checkout only where nothing is there or
@@ -5175,8 +5256,15 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         except (OSError, ValueError):
             facts_all = {}
     facts0 = json.dumps(facts_all, sort_keys=True)
-    for old_path, info in split_patch_ops(patch).items():
-        if info["path"] in skip or old_path in skip:
+    parts = split_patch_ops(patch)
+    for old_path, info in parts.items():
+        if info.get("bad"):
+            # which paths it names, and so whether they are test-patch paths, is not known
+            raise PatchFailed(info["path"], info["bad"])
+        if (info["path"] in skip) != (old_path in skip):
+            # git apply moves the file, and the run then restores the test-patch side only
+            raise PatchFailed(info["path"], "a rename to or from a test-patch path is not applied here")
+        if info["path"] in skip:
             continue
         at.append(info["path"])
         if info.get("copy"):
@@ -5186,6 +5274,11 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             # git apply writes the part's bytes (GNU patch refuses the part, so a patch the real
             # checkout took with one went through git apply): they are not decoded here
             raise PatchFailed(info["path"], "binary data (GIT binary patch) is not applied here")
+        kind = info.get("mode") or info.get("index_mode")
+        if kind in ("120000", "160000") and not info["deleted"]:
+            # a link's text is where it points, a submodule's a commit: edited as a file's, it would
+            # be written through the link
+            raise PatchFailed(info["path"], f"a link or a submodule (mode {kind}) is not applied here")
         if info["new"] and not info.get("binary"):  # patch takes a binary part over any file
             creatable(info["path"])
         if info["deleted"] or info["path"] != old_path:
@@ -5207,13 +5300,16 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             elif info["path"] != old_path:
                 if os.path.islink(src) or not os.path.isfile(src):
                     raise PatchFailed(info["path"], "a binary rename of a file the reconstruction lacks")
-                if os.path.lexists(dst):
-                    raise PatchFailed(info["path"], "a binary rename onto a path that is there")
+                if os.path.isdir(dst) and not os.path.islink(dst):
+                    raise PatchFailed(info["path"], "a binary rename onto a directory")
                 unknown = old_path in pdata or old_path in name_only
                 make_dirs(info["path"])
-                os.replace(src, dst)
+                os.replace(src, dst)  # GNU patch moves it over a file that is there
+                side.pop(info["path"], None)
+                facts_all.pop(info["path"], None)
                 for x in (pdata, name_only):
                     x.discard(old_path)
+                    x.discard(info["path"])
                 if unknown:
                     pdata.add(info["path"])  # bytes unknown here, as before the move
                 unmade.discard(info["path"])
@@ -5228,10 +5324,19 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         entry = side.pop(old_path, None)
         f_old = facts_all.pop(old_path, None)
         if info["deleted"]:
-            if os.path.exists(dst):
+            if os.path.lexists(dst):  # a link too, wherever it points
                 os.remove(dst)
             pdata.discard(old_path)
             name_only.discard(old_path)
+            continue
+        if (not info["hunks"] and not info["new"] and info["path"] == old_path
+                and os.path.lexists(src) and not os.path.isdir(src)):
+            # nothing to edit (its mode alone changes): it stays as it is, with what is known of it
+            if entry is not None:
+                side[old_path] = entry
+            if f_old is not None:
+                facts_all[old_path] = f_old
+            wrote.append(info["path"])
             continue
         if (info["path"] != old_path and not info["hunks"] and not info["new"]
                 and os.path.lexists(src) and not os.path.isdir(src)):
@@ -5247,9 +5352,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                 side[info["path"]] = entry
             if f_old is not None:
                 facts_all[info["path"]] = f_old
-            if partial is None:
-                partial = _manifest_set(root, PARTIAL_MANIFEST)
-            if old_path in partial:
+            if old_path in get_partial():
                 partial.discard(old_path)
                 partial.add(info["path"])
             if old_path in pdata or old_path in name_only:
@@ -5282,11 +5385,14 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             built, kind = (build_python_file(new_known, new_total, (f_new or {}).get("indent"))
                            if new_known else (None, "stub"))
             if built is not None:
-                if old_path != info["path"] and os.path.exists(src):
+                xbit = old_path != info["path"] and _is_exec(src)  # git apply keeps the mode
+                if old_path != info["path"] and os.path.lexists(src):
                     os.remove(src)
                 make_dirs(info["path"])
                 with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
                     fh.write(built)
+                if xbit:
+                    _set_exec(dst, True)
                 has = set(build_python_file.last_kept_lines or ()) if kind == "filled" else None
                 held = set(entry.get("withheld", ()))
                 held = [i + 1 for i, o in enumerate(line_origins(total, info["hunks"]))
@@ -5298,13 +5404,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                         facts_all[info["path"]] = f_new
                 if held:
                     side.setdefault(info["path"], {"total": new_total})["withheld"] = held
-                if partial is None:
-                    try:
-                        with open(partial_path) as fh:
-                            partial = {ln.strip() for ln in fh if ln.strip()}
-                    except OSError:
-                        partial = set()
-                partial.discard(old_path)
+                get_partial().discard(old_path)
                 if kind == "filled" and build_python_file.last_module_gap:
                     partial.add(info["path"])
                 pdata.discard(old_path)
@@ -5312,7 +5412,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                     pdata.add(info["path"])
                 wrote.append(info["path"])
                 continue
-    for old_path, info in split_patch_ops(patch).items():
+    for old_path, info in parts.items():
         if (info["path"] in skip or old_path in skip or info["path"] in wrote or info["deleted"]
                 or info.get("binary")):
             continue
@@ -5334,12 +5434,16 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             new = STUB_SRC
             fragment = True
         else:
-            new = apply_edits(text, info["hunks"]) if info["hunks"] else text
-        if old_path != info["path"] and os.path.exists(src):
+            new = (apply_edits(text, info["hunks"], info.get("old_nonl", False), info.get("new_nonl", False))
+                   if info["hunks"] else text)
+        xbit = old_path != info["path"] and _is_exec(src)  # git apply keeps the mode
+        if old_path != info["path"] and os.path.lexists(src):
             os.remove(src)
         make_dirs(info["path"])
         with open(dst, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
             fh.write(new)
+        if xbit:
+            _set_exec(dst, True)
         unmade.discard(info["path"])
         name_only.difference_update((old_path, info["path"]))  # gone, or a file whatever it holds
         if info["new"]:
@@ -5347,12 +5451,17 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         elif fragment or old_path in pdata:
             pdata.discard(old_path)
             pdata.add(info["path"])
+        if (info["new"] or old_path != info["path"]) and old_path in get_partial():
+            # a module whose top-level code is incomplete stays so where the patch moves it; one the
+            # patch creates (over a stub) is the patch's text
+            partial.discard(old_path)
+            if not info["new"]:
+                partial.add(info["path"])
         wrote.append(info["path"])
     # what the patch deleted or renamed away is missing from the patched repository too, unless the
     # patch puts something there: the hooks take a probe or a read of it that finds it missing for
     # no gap (_ghost_absent), as the real run finds it missing too
-    removed.difference_update(info["path"] for info in split_patch_ops(patch).values()
-                              if not info["deleted"])
+    removed.difference_update(info["path"] for info in parts.values() if not info["deleted"])
     # A directory the patch leaves empty is gone from the real checkout: git apply (and GNU patch)
     # remove it, and each directory above it that it leaves empty. But the real one may hold what
     # the reconstruction does not: entries it never saw, or bytecode the install compiled there (a
@@ -5365,7 +5474,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     # exist where the real one may not, and import as an empty namespace package, with nothing
     # logged; or, known whole, it would be gone where install bytecode keeps the real one.
     above = set()
-    for old_path, info in split_patch_ops(patch).items():
+    for old_path, info in parts.items():
         if (old_path in skip or info["path"] in skip
                 or not (info["deleted"] or info["path"] != old_path)):
             continue
@@ -5385,10 +5494,20 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             if d not in name_only:
                 raise PatchFailed(d, "the patch removes a path below it, and it is a file here")
             os.remove(full)
+        whole = d in complete
         unmade.add(d)
-        for x in (complete, nsdirs, name_only, pdata, removed):
+        for x in (complete, name_only, pdata, removed):
             x.discard(d)
         complete.discard(os.path.dirname(d) or ".")
+        # A file the run puts below it (the test patch's, which dyn_run restores) brings it back: as
+        # any directory whose entries are unknown, it is then a package whose __init__.py is unknown,
+        # on which a lookup logs undef (left out, it imports as an empty namespace package with nothing
+        # logged). Not one known whole (what it held is known: no __init__.py, or one the patch removed),
+        # nor one whose __init__.py the patch removed or that is known to have none.
+        if not whole and ns_ok(d) and d + "/__init__.py" not in removed:
+            nsdirs.add(d)
+        else:
+            nsdirs.discard(d)
     # A directory the patch writes in whose entries are unknown (``opened``), and each package above
     # it, may have an __init__.py the reconstruction never saw: it is listed as write_unknown_inits
     # lists an unmade directory, whatever the patch put there (a data file alone makes it an empty
@@ -5398,19 +5517,25 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     chains = [o.split("/") for o in opened]
     chains += [p.split("/")[:-1] for p in wrote
                if p.endswith(".py") and any(p.startswith(o + "/") for o in opened)]
-    for parts in chains:
-        if any(x.startswith(".") or x in ("__pycache__", "tests", "test", "testing") for x in parts):
+    for chain in chains:
+        if any(x.startswith(".") or x in ("__pycache__", "tests", "test", "testing") for x in chain):
             continue
-        for k in range(len(parts), 0, -1):
-            d = "/".join(parts[:k])
-            if (d != "src" and d not in noinit and not _lacked(d + "/__init__.py", lacked)
-                    and os.path.isdir(os.path.join(root, d))
+        for k in range(len(chain), 0, -1):
+            d = "/".join(chain[:k])
+            if (ns_ok(d) and os.path.isdir(os.path.join(root, d))
                     and not os.path.exists(os.path.join(root, d, "__init__.py"))):
                 nsdirs.add(d)
+    # the mode a part gives its file ('new file mode', 'new mode'), as git apply and GNU patch set it:
+    # executable or not (a mode on an 'index' line is the file's own, which both keep)
+    for old_path, info in parts.items():
+        mode = info.get("mode")
+        if mode not in ("100644", "100755") or info["deleted"] or info["path"] in skip:
+            continue
+        _set_exec(os.path.join(root, info["path"]), mode == "100755")
     if os.path.exists(side_path):
         with open(side_path, "w") as fh:
             json.dump(side, fh)
-    if partial is not None:
+    if partial is not None and partial != partial0:
         with open(partial_path, "w") as fh:
             fh.write("".join(p + "\n" for p in sorted(partial)))
     for name, s, s0 in zip(manifests, sets, before):
