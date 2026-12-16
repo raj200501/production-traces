@@ -43,6 +43,7 @@ NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 UNMADE_MANIFEST = ".ghost_unmade"  # paths known to exist that the ghost does not make
+REMOVED_MANIFEST = ".ghost_removed"  # paths a patch deleted or renamed away: missing after it
 PRELUDE_NAME = "__ghost_gap__"
 DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated outside functions
 
@@ -2014,6 +2015,7 @@ _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_r
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
 _ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
 _ghost_whole_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_complete_dirs")} if _ghost_root else set()
+_ghost_removed_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_removed")} if _ghost_root else set()
 def _ghost_rel(path):
     for r in _ghost_rootp:
         if path.startswith(r):
@@ -2035,6 +2037,10 @@ def _ghost_known_absent(rel):
             continue
         return d == rel or d in _ghost_whole_rel or st.st_mode & 0o170000 == 0o100000
     return "." in _ghost_whole_rel
+def _ghost_removed(rel):
+    # a path the patch deleted or renamed away, or one below it (.ghost_removed): the patched real
+    # repository lacks it too
+    return any(rel == r or rel.startswith(r + _gos.sep) for r in _ghost_removed_rel)
 def _ghost_unmade_at(rel):
     # rel, or the directory above it, that is known to exist and missing from the reconstruction;
     # or a name known only to exist above rel (whatever the run made of it, the real one's contents
@@ -2085,7 +2091,9 @@ def _ghost_absent(rel):
     parts = rel.split(_gos.sep)
     if _ghost_whole(parts) or (parts[-1].startswith("<") and parts[-1].endswith(">")):
         return None  # even if a trace seemed to show it (a traceback's "<string>", say)
-    u = _ghost_unmade_at(rel)
+    # finding missing what the patch removed is no gap: the real run finds it missing too (making,
+    # entering or importing it still is one: _ghost_used, _ghost_import_gap)
+    u = None if _ghost_removed(rel) else _ghost_unmade_at(rel)
     if u:
         return "pathgap", u
     if parts[-1] == "__init__.py" and _gp.dirname(rel) in _ghost_nsrel:
@@ -4920,13 +4928,18 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     A directory the patch writes in must be one in the real repository for the patch to apply
     there: a path the reconstruction holds as a name known only to exist (NAME_ONLY_MANIFEST,
     written empty) or does not make (UNMADE_MANIFEST) becomes a directory. What else it holds is
-    unknown, yet only listing it is logged as a gap (dirgap), and so is asking for the __init__.py
-    of a package the patch puts a module in (nsinit, UNKNOWN_INIT_MANIFEST): finding another of
-    its entries missing is not. A file the patch creates must be missing there, or empty: one the
-    reconstruction holds empty or as a stub (known only to exist) is replaced. Any part of the
-    patch that cannot be made raises PatchFailed: a file the reconstruction knows where the patch
-    needs a directory, one whose text it knows (or a link) where the patch creates a file, a
-    directory where it creates or edits one."""
+    unknown, as in any directory whose entries are unknown: it is not whole (listing it is logged
+    as a gap, dirgap), and it stays in UNMADE_MANIFEST, or is put there, so that finding another of
+    its entries missing, or an import failing below it, is a gap too (pathgap). What the patch
+    wrote there is present; a path it deletes or renames away, there or anywhere, is missing from
+    the patched repository too (REMOVED_MANIFEST), so a probe or a read that finds it missing is no
+    gap. A module the patch puts there makes its package one whose __init__.py is unknown
+    (UNKNOWN_INIT_MANIFEST: a name it lacks logs undef, its file nsinit).
+    A file the patch creates must be missing there, or empty: one the reconstruction holds empty
+    or as a stub (known only to exist) is replaced. Any part of the patch that cannot be made
+    raises PatchFailed: a file the reconstruction knows where the patch needs a directory, one
+    whose text it knows (or a link) where the patch creates a file, a directory where it creates
+    or edits one."""
     at: list[str] = []  # the patch's paths, as each is applied
     try:
         return _apply_patch_edits(root, patch, skip, at)
@@ -4949,7 +4962,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     partial_path = os.path.join(root, PARTIAL_MANIFEST)
     partial: Optional[set] = None
     manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST,
-                 UNKNOWN_INIT_MANIFEST)
+                 UNKNOWN_INIT_MANIFEST, REMOVED_MANIFEST)
     sets = []
     for name in manifests:
         try:
@@ -4958,7 +4971,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         except OSError:
             sets.append(set())
     before = [set(s) for s in sets]
-    pdata, unmade, name_only, complete, nsdirs = sets
+    pdata, unmade, name_only, complete, nsdirs, removed = sets
     opened: set[str] = set()  # directories the patch writes in whose entries are unknown
 
     def creatable(rel: str) -> None:
@@ -4983,7 +4996,10 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     def make_dirs(rel: str) -> None:
         """Make the directories ``rel`` is in. Each is one in the real repository if the patch
         applies there: one the reconstruction holds as a name known only to exist, or does not
-        make, becomes a directory whose other entries are unknown (``opened``)."""
+        make, becomes a directory whose other entries are unknown (``opened``). It is unmade, as
+        an open directory is: the hooks take a path missing below it for a gap unless it is there
+        (what the patch writes) or the directory is whole (``_ghost_unmade_at``), or the patch
+        removed it (``removed``: the real one lacks it too)."""
         parts = rel.split("/")
         for i in range(1, len(parts)):
             d = "/".join(parts[:i])
@@ -4994,8 +5010,12 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                 os.remove(full)
             elif d not in unmade:
                 continue
-            for s in (pdata, unmade, name_only, complete):
+            for s in (pdata, name_only, complete):
                 s.discard(d)
+            # it stays unmade (or, a name known only to exist, becomes so): dropped, a caught
+            # import of a module the real directory holds, or a probe of a file there, logged
+            # nothing at the main tier once the patch had written in it
+            unmade.add(d)
             opened.add(d)
         os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
 
@@ -5016,6 +5036,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             creatable(info["path"])
         if info["deleted"] or info["path"] != old_path:
             unmade.discard(old_path)  # the patched repository lacks it too
+            removed.add(old_path)
         if info.get("binary"):
             # a binary change cannot be applied as text edits: the ghost's bytes are not the
             # patched file's, so reading it is a data gap
@@ -5120,6 +5141,11 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             pdata.discard(old_path)
             pdata.add(info["path"])
         wrote.append(info["path"])
+    # what the patch deleted or renamed away is missing from the patched repository too, unless the
+    # patch puts something there: the hooks take a probe or a read of it that finds it missing for
+    # no gap (_ghost_absent), as the real run finds it missing too
+    removed.difference_update(info["path"] for info in split_patch_ops(patch).values()
+                              if not info["deleted"])
     for p in wrote:
         # a module put in a directory whose entries are unknown: its package may have an __init__.py
         # the reconstruction never saw, so it is listed as write_unknown_inits would have listed it

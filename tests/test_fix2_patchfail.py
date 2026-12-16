@@ -69,9 +69,12 @@ def test_a_name_known_only_to_exist_becomes_the_directory_the_patch_writes_in(tm
     assert (root / "cache" / "publicsuffix.org-tlds" / "list.json").read_text() == '{"tlds": ["com"]}\n'
     assert (root / "urls" / "a.txt").read_text() == "x\n"
     assert (root / "pkg" / "mod.py").read_text() == "def f():\n    return 2\n"
-    # each manifest drops the paths that became directories, and only those
+    # the paths that became directories are names known only to exist no more, and are not read as
+    # data; their other entries are unknown, so they are unmade, as an open directory is: this
+    # asserted UNMADE_MANIFEST == [] until the patch-into-unmade fix, and a missing entry below
+    # them (a caught import, a probe) then logged nothing at the main tier (test_fix3_patchdirs.py)
     assert _manifest(root, NAME_ONLY_MANIFEST) == ["NEWS.rst"]
-    assert _manifest(root, UNMADE_MANIFEST) == []
+    assert _manifest(root, UNMADE_MANIFEST) == ["cache/publicsuffix.org-tlds", "urls"]
     assert _manifest(root, PARTIAL_DATA_MANIFEST) == ["NEWS.rst"]
 
 

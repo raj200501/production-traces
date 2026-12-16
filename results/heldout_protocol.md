@@ -155,9 +155,28 @@ been run since. Reviews of the grading code changed what is reported as follows.
   each of these could change a verdict with nothing logged.
 - A directory that a verifier footprint knows only to exist (`dirs_exist`: one its run probed, or
   one in a directory it listed), that is not known whole and below which nothing is known, is
-  unmade, as a directory whose entries are unknown is (this commit): a lookup on it as a package
+  unmade, as a directory whose entries are unknown is (`d7bfb2e`): a lookup on it as a package
   logs `undef` or `nsinit`, and a path missing or an import failing below it logs `pathgap`. Git
   tracks no empty directory, so the real one holds files the reconstruction does not know. Before,
   the build made it an empty directory, which imported as an empty namespace package with nothing
   logged, so a lookup or an import that the program caught could change a verdict silently. It
   reaches the footprint regimes, `fp_both_funcs` among them.
+- More runs withhold a verdict under 1 and 2, with a record of a kind the main tier already had
+  (this commit): a directory that a candidate or the gold patch writes in, and that the
+  reconstruction does not make, makes with its entries unknown, or holds as a name known only to
+  exist, is one whose other entries are unknown after the patch too, so a path missing or an import
+  failing below it logs `pathgap`, as it did before the patch. Before, the patch dropped it from the
+  paths the reconstruction does not make: a caught import of a module the real directory holds
+  logged only `nomodule` (any tier), and a probe of a file there nothing at the main tier, so either
+  could change a verdict with nothing logged. A path the patch deletes or renames away is missing
+  from the patched repository too, and a probe or a read that finds it missing logs no `pathgap`;
+  before, one did below such a directory when the patch did not also write in it. On the
+  development data a graded patch writes in such a directory in 14 of the smoke run's 1,547 trace
+  and stitch runs and 8 of its 1,989 footprint-regime runs, and in 40 of out7's 9,282 and 135 of its
+  11,934 (a static count). All but 123 of out7's 175 logged another main-tier record then, as did
+  all but 9 of the smoke run's 22 (the same 9 runs, of one task), so those could lose no verdict.
+  Re-run with `dyn_run.py` on `d7bfb2e` and on this commit's rule for such directories (none of
+  their graded patches removes a path), the 8 tasks of the 123 gave the same verdict and records in
+  all 1,904 of their regime runs, and the 123 kept their verdicts, each correct. The rule for
+  removed paths can only drop a `pathgap` for a path the patched real repository lacks; 12 of out7's
+  1,326 graded patches, in 4 tasks, remove a path.
