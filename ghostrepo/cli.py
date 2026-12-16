@@ -9,7 +9,8 @@ would need for a verdict.
     python -m ghostrepo grade GHOST_DIR --patch P.diff [--python PY] -- PYTEST_ARGS... > G.json
     python -m ghostrepo disclose REPO_DIR WORLD.json --needs G.json [G.json ...] -o WORLD2.json
 
-A *world* is JSON: {"lines": {path: {lineno: text}}, "lengths": {path: n}, "exists": [path]}.
+A *world* is JSON: {"lines": {path: {lineno: text}}, "lengths": {path: n}, "exists": [path]},
+with optional parts (``load_world_extra``).
 ``world`` reads SWE-agent trajectories (lists of {"role", "text"} messages); several are stitched
 into one world. ``footprint`` runs the tests of a real checkout under a line tracer and writes the
 world a repository owner would disclose for the tests to run as they do there; a run that did not
@@ -30,16 +31,21 @@ grown by that much; ``build`` and ``grade`` again.
 from __future__ import annotations
 
 import argparse
+import base64
+import codecs
 import json
 import os
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
 from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
-from .ghost import SITECUSTOMIZE, GhostRepo, PatchFailed, apply_patch_edits, write_unknown_inits
+from .ghost import (NAME_ONLY_MANIFEST, PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, SITECUSTOMIZE, GhostRepo,
+                    PatchFailed, apply_patch_edits, write_unknown_inits)
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
                      python_text, unresolved)
 
@@ -80,13 +86,118 @@ def load_world_extra(path: str) -> dict:
     ``ask.disclose``), static facts per file (``facts``; see
     ``ghostrepo.scope``), what the owner said the repository does not have (``absent``:
     directories without an ``__init__.py``; ``gone``: names and modules; see ``ask.disclose``),
-    and the lines disclosed blank whose text is not (``withheld``: comments, per file)."""
+    and the lines disclosed blank whose text is not (``withheld``: comments, per file).
+
+    And what lines cannot say of a file, as the owner's checkout has it (``footprint`` and
+    ``disclose`` write these; a world without them builds as before): ``raw``, {path: its exact
+    bytes, base64} of the files the world holds whole whose bytes are not what ``build`` writes
+    from their lines (joined with LF, a newline after the last: a CR, no newline at the end, bytes
+    that are not UTF-8); ``executable``, the files it holds (as lines, or known to exist) that
+    have an execute bit (``write_exact``)."""
     with open(path) as fh:
         w = json.load(fh)
     out: dict = {k: set(w.get(k, [])) for k in WORLD_SETS}
     out["facts"] = dict(w.get("facts", {}))
     out["withheld"] = {p: set(ks) for p, ks in w.get("withheld", {}).items()}
+    out["raw"] = {p: b for p, b in (w.get("raw") or {}).items() if isinstance(b, str)}
+    out["executable"] = set(w.get("executable") or [])
     return out
+
+
+# -- what lines cannot say: a file's exact bytes and its mode -----------------------------------
+
+def _lines_bytes(ls: list[str]) -> bytes:
+    """What ``build`` writes for a file it has whole as the lines ``ls`` (``GhostRepo.write``):
+    the lines joined with LF, a newline after the last one."""
+    return ("\n".join(ls) + ("\n" if ls else "")).encode("utf-8", "surrogateescape")
+
+
+def _text_lines(data: bytes, universal: bool) -> list[str]:
+    """``data`` as lines: read as text (CRLF and a lone CR end a line: ``footprint``), or split at
+    LF with the CRs that end a line dropped (``gitrepo.split_lines``: ``disclose``)."""
+    s = data.decode("utf-8", "replace")
+    if universal:
+        s = s.replace("\r\n", "\n").replace("\r", "\n")
+    ls = s.split("\n")
+    if ls and ls[-1] == "":
+        ls = ls[:-1]
+    return ls if universal else [x.rstrip("\r") for x in ls]
+
+
+def _is_text_of(data: bytes, ls: list[str]) -> bool:
+    """Whether the bytes ``data`` are a file whose lines are ``ls``, as either reader takes them."""
+    return _text_lines(data, True) == ls or _text_lines(data, False) == ls
+
+
+def _raw_of(ls: list[str], data: bytes) -> Optional[str]:
+    """The world's ``raw`` entry (base64) of a file it holds whole as the lines ``ls`` whose bytes
+    are ``data``: None where ``build`` writes those bytes from the lines anyway, or where they are
+    not those lines (the file changed since)."""
+    if data == _lines_bytes(ls) or not _is_text_of(data, ls):
+        return None
+    return base64.b64encode(data).decode("ascii")
+
+
+def _whole_lines(d: Optional[dict], n: Optional[int]) -> Optional[list[str]]:
+    """The lines of a file a world holds whole (each of lines 1..n, and no other), else None."""
+    if d is None or n is None or len(d) != n or any(k not in d for k in range(1, n + 1)):
+        return None
+    return [d[k] for k in range(1, n + 1)]
+
+
+def _inside(path: str) -> bool:
+    """A relative path that stays inside the directory it is relative to."""
+    return bool(path) and not os.path.isabs(path) and ".." not in path.replace(os.sep, "/").split("/")
+
+
+def _made_whole(gf) -> bool:
+    """Whether the reconstruction made a file whole (``GhostRepo.write`` lists it in none of its
+    manifests of what it has in part): an exact module, or a data file with every line known; none
+    of their lines disclosed blank (``withheld``), nor known only by name."""
+    if gf.withheld or gf.name_only:
+        return False
+    return gf.kind == "exact" or (gf.kind == "nonpy" and gf.total is not None and gf.witnessed >= gf.total)
+
+
+def write_exact(out_dir: str, g: GhostRepo, lines: dict, lengths: dict, raw: dict, executable: set) -> None:
+    """What lines cannot say of the files the reconstruction ``g`` made in ``out_dir`` (written by
+    ``g.write``), from its world: each file it made whole whose ``raw`` bytes are known gets them
+    (a CR, no newline at the end), where they are the world's lines read as text; never one it has
+    in part (in a manifest of ``g.write``: ``.ghost_partial_data``, ``.ghost_partial``,
+    ``.ghost_name_only``), whose reads log what it lacks. Each file it made that the world says is
+    ``executable`` (an owner's checkout has an execute bit on it), a stub or a stand-in known to
+    exist too, gets the execute bits, and every other file it made has none (as one written into a
+    fresh directory). The verifier's files (copied from the checkout as they are) are left as they
+    are."""
+    part: set[str] = set()
+    for name in (PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, NAME_ONLY_MANIFEST):
+        try:
+            with open(os.path.join(out_dir, name)) as fh:
+                part |= {ln.rstrip("\n") for ln in fh if ln.strip()}
+        except OSError:
+            pass
+    for p, gf in sorted(g.files.items()):
+        if is_verifier(p) or not _inside(p):
+            continue
+        dst = os.path.join(out_dir, p)
+        if os.path.islink(dst) or not os.path.isfile(dst):
+            continue  # not written (a path that collides with a directory)
+        if p in raw and p not in part and _made_whole(gf):
+            ls = _whole_lines(lines.get(p), lengths.get(p))
+            try:
+                data: Optional[bytes] = base64.b64decode(raw[p], validate=True)
+            except ValueError:
+                data = None
+            if ls is not None and data is not None and _is_text_of(data, ls):
+                with open(dst, "wb") as fh:
+                    fh.write(data)
+            else:
+                print(f"ghostrepo build: the exact bytes of {p} are not its lines: built from its lines",
+                      file=sys.stderr)
+        mode = stat.S_IMODE(os.stat(dst).st_mode)
+        want = mode | 0o111 if p in executable else mode & ~0o111
+        if want != mode:
+            os.chmod(dst, want)
 
 
 def load_world(path: str) -> tuple[dict, dict, set]:
@@ -161,6 +272,8 @@ def cmd_build(a: argparse.Namespace) -> int:
                              withheld=extra["withheld"], open_dirs=extra["open_dirs"],
                              known_absent=extra["known_absent"])
     g.write(a.out_dir)
+    # before anything reads the tree: the exact bytes and the execute bits of what it made
+    write_exact(a.out_dir, g, lines, lengths, extra["raw"], extra["executable"])
     write_unknown_inits(a.out_dir, extra["absent"])
     write_site(a.out_dir)
     gone = os.path.join(a.out_dir, GONE_FILE)
@@ -216,15 +329,72 @@ def summarize(out: str) -> dict:
 
 # -- footprint --------------------------------------------------------------------------------
 
+def _snapshot_dir(repo: str) -> str:
+    """A new directory for a footprint's copy of the repository, outside it (where the temporary
+    directory is inside the repository, beside it: the run would find the copies)."""
+    snap = tempfile.mkdtemp(prefix="ghost_fp_snap_")
+    root, real = os.path.realpath(repo), os.path.realpath(snap)
+    if real.startswith(root.rstrip(os.sep) + os.sep):
+        os.rmdir(snap)
+        snap = tempfile.mkdtemp(prefix="ghost_fp_snap_", dir=os.path.dirname(root))
+    return snap
+
+
+def _utf8_size(path: str) -> Optional[int]:
+    """The size of a file that reads as UTF-8 text (as ``open(path, encoding="utf-8").read()``
+    does), else None; read a piece at a time, never whole."""
+    dec = codecs.getincrementaldecoder("utf-8")()
+    n = 0
+    try:
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                n += len(chunk)
+                dec.decode(chunk)
+        dec.decode(b"", final=True)
+    except (UnicodeDecodeError, OSError):
+        return None
+    return n
+
+
+def _stop_on_signal(signum, frame):
+    raise SystemExit(128 + signum)
+
+
 def cmd_footprint(a: argparse.Namespace) -> int:
     repo = os.path.abspath(a.repo)
+    # the snapshot is a copy of the repository's files: a footprint stopped by a signal (a
+    # timeout's SIGTERM, a closed terminal's SIGHUP) removes it too, as it stops its pytest
+    old = {}
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            old[sig] = signal.signal(sig, _stop_on_signal)
+        except (ValueError, OSError):  # not the main thread
+            pass
+    snap = _snapshot_dir(repo)
+    try:
+        return _footprint(a, repo, snap)
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
+        for sig, h in old.items():
+            signal.signal(sig, h)
+
+
+def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
     # What the tree held before the run (which may remove files): no path in it, nor below one the
     # walk does not enter (what it skips, a link to a directory), is known to be missing from it.
     # Its files are the repository's, as they were then: what the run makes (an output it moves
-    # into place, a database) is not, nor is what it writes into one of them.
+    # into place, a database) is not, nor is what it writes into one of them. Its regular files
+    # (not the verifier's) are copied into ``snap``, bytes and mode, and the world is read from
+    # the copies after the run, a file at a time: nothing of their text is held while the tests
+    # run (a large data file they never touch would be, whole). A link to a file of the
+    # repository reads as that file did; one to anything else (a verifier's file, a file outside
+    # the repository or below a directory the walk skips) as what it pointed to then, copied
+    # through the link: what the run read through it.
     before: set[str] = set()
     pre_files: set[str] = set()
-    pre_text: dict[str, str] = {}
+    copies: dict[str, str] = {}  # a file of the repository -> its copy in ``snap``
+    links: dict[str, str] = {}
+    pre_exec: set[str] = set()  # the files with an execute bit (through a link: its target's)
     for dp, dns, fns in os.walk(repo):
         rel = os.path.relpath(dp, repo)
         before |= {os.path.normpath(os.path.join(rel, x)).replace(os.sep, "/") for x in dns + fns}
@@ -234,11 +404,38 @@ def cmd_footprint(a: argparse.Namespace) -> int:
             pre_files.add(rp)
             if is_verifier(rp):
                 continue
+            full = os.path.join(dp, fn)
             try:
-                with open(os.path.join(dp, fn), encoding="utf-8") as fh:
-                    pre_text[rp] = fh.read()
-            except (UnicodeDecodeError, OSError):
+                st = os.stat(full)  # what os.stat and os.access answer for it
+            except OSError:
+                continue  # a dangling link
+            if not stat.S_ISREG(st.st_mode):
+                continue  # a pipe, a device: no text
+            if st.st_mode & 0o111:
+                pre_exec.add(rp)
+            if os.path.islink(full):
+                links[rp] = full
                 continue
+            copy = os.path.join(snap, rp)
+            try:
+                os.makedirs(os.path.dirname(copy), exist_ok=True)
+                shutil.copy2(full, copy)
+            except OSError:
+                continue
+            copies[rp] = copy
+    root = os.path.realpath(repo)
+    for rp, full in sorted(links.items()):
+        target = os.path.relpath(os.path.realpath(full), root).replace(os.sep, "/")
+        if target in copies:
+            copies[rp] = copies[target]
+            continue
+        copy = os.path.join(snap, rp)
+        try:
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copy2(full, copy)  # (through the link)
+        except OSError:
+            continue
+        copies[rp] = copy
     tmp = tempfile.mkdtemp(prefix="ghost_fp_")
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
     rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
@@ -269,34 +466,57 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     lines: dict[str, dict[int, str]] = {}
     held: dict[str, set] = {}
     lengths: dict[str, int] = {}
+    raw: dict[str, str] = {}
     total_bytes = disclosed = 0
-    for rel in sorted(pre_text):
-        src = pre_text[rel]
+    for rel in sorted(copies):
+        path = copies[rel]
+        ex = executed.get(rel)
+        part = bool(rel.endswith(".py") and ex and select is not None)
+        # a file it opened, or probed (its size, mode or times) or used otherwise (moved, linked,
+        # changed one), whole: a stand-in that only exists would answer otherwise (a module it
+        # probed only is a stub, which logs if it runs)
+        if not part and not (ex or rel in executed or rel in opened or rel in facts["used_files"]
+                             or (rel in facts["probed_files"] and not rel.endswith(".py"))):
+            total_bytes += _utf8_size(path) or 0  # text or not, without reading it whole
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                src = fh.read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        size = os.path.getsize(path)
         rl = src.split("\n")
         if rl and rl[-1] == "":
             rl = rl[:-1]
-        total_bytes += len(src.encode())
-        ex = executed.get(rel)
-        if rel.endswith(".py") and ex and select is not None:
+        total_bytes += size
+        if part:
             keep = {k: rl[k - 1] for k in select(src, ex) if 1 <= k <= len(rl)}
             for k in layout_lines(src):
                 if 1 <= k <= len(rl) and k not in keep:
                     keep[k] = ""
                     if rl[k - 1]:  # a comment, its text withheld
                         held.setdefault(rel, set()).add(k)
-        elif (ex or rel in executed or rel in opened or rel in facts["used_files"]
-              or (rel in facts["probed_files"] and not rel.endswith(".py"))):
-            # a file it opened, or probed (its size, mode or times) or used otherwise (moved, linked,
-            # changed one), whole: a stand-in that only exists would answer otherwise (a module it
-            # probed only is a stub, which logs if it runs)
-            keep = {k + 1: v for k, v in enumerate(rl)}
         else:
-            continue
+            keep = {k + 1: v for k, v in enumerate(rl)}
         lines[rel], lengths[rel] = keep, len(rl)
-        disclosed += sum(len(v.encode()) + 1 for v in keep.values())
-    world = _world_json(lines, lengths, set(lines), {"withheld": held})
+        exact = None
+        if len(keep) == len(rl) and rel not in held:
+            # whole: its bytes where its lines lose them (a CR, no newline at the end)
+            with open(path, "rb") as fh:
+                exact = _raw_of(rl, fh.read())
+        if exact is not None:
+            raw[rel] = exact
+            disclosed += size
+        else:
+            disclosed += sum(len(v.encode()) + 1 for v in keep.values())
+    world = _world_json(lines, lengths, set(lines), {"withheld": held, "raw": raw})
     world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs", "known_absent")})
     world["files_exist"] = [p for p in world["files_exist"] if p not in lines]
+    # the mode it had: a file the world holds in any form (a stand-in known to exist too) that has
+    # an execute bit has one in the reconstruction (os.access(X_OK), running it)
+    exe = sorted(p for p in set(lines) | set(world["files_exist"]) if p in pre_exec)
+    if exe:
+        world["executable"] = exe
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
@@ -324,7 +544,8 @@ def cmd_grade(a: argparse.Namespace) -> int:
     before = python_text(tree)
     patch = ""
     if a.patch:
-        with open(a.patch) as fh:
+        # as git apply reads it: the carriage returns of a CRLF file's lines are part of them
+        with open(a.patch, newline="") as fh:
             patch = fh.read()
         try:
             apply_patch_edits(tree, patch)
@@ -450,10 +671,36 @@ def cmd_disclose(a: argparse.Namespace) -> int:
             requests |= {tuple(r) for r in json.load(fh).get("requests", [])}
     oracle = Oracle(a.repo, real_lines, roots=["", "src"] + list(a.import_root or []), entries=entries)
     got = disclose(world, oracle, sorted(requests, key=str), real_lines, is_verifier)
+    # What lines cannot say of the files the world now holds, from the checkout (what the world had
+    # of it stays): the exact bytes of each it holds whole whose lines lose them (a CR, no newline at
+    # the end, bytes that are not UTF-8), and which of those it holds in any form are executable
+    for p, d in world["lines"].items():
+        if p in world["raw"] or is_verifier(p) or not _inside(p) or world["withheld"].get(p):
+            continue
+        ls = _whole_lines(d, world["lengths"].get(p))
+        full = os.path.join(a.repo, p)
+        if ls is None or not os.path.isfile(full):
+            continue
+        try:
+            with open(full, "rb") as fh:
+                exact = _raw_of(ls, fh.read())
+        except OSError:
+            continue
+        if exact is not None:
+            world["raw"][p] = exact
+    for p in set(world["lines"]) | world["exists"] | world["files_exist"]:
+        if p in world["executable"] or is_verifier(p) or not _inside(p):
+            continue
+        try:
+            st = os.stat(os.path.join(a.repo, p))
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_mode & 0o111:
+            world["executable"].add(p)
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(_world_json(world["lines"], world["lengths"], world["exists"],
-                              {k: world[k] for k in (*WORLD_SETS, "facts", "withheld")}), fh)
+                              {k: world[k] for k in (*WORLD_SETS, "facts", "withheld", "raw", "executable")}), fh)
     print(json.dumps({"requests": len(requests), "disclosed": {p: _ranges(ks) for p, ks in got["shown"].items()},
                       "lines": got["lines"], "facts_files": got["facts"], "absent": sorted(got["absent"]),
                       "gone": sorted(got["gone"])}, indent=1))
