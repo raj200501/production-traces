@@ -147,5 +147,6 @@ reconstruction regimes: {'graded': 19584, 'abstain': 11117, 'stopped': 9, 'silen
 control_full: {'graded': 1224, 'abstain': 0, 'stopped': 1, 'silentFR': 0, 'silentFA': 0}
 left out (degenerate footprint): 0 task-regimes, 0 candidate runs, 0 silent errors among them
 left out (real run stopped, no real verdict): 0 candidates
+rc of the real run not recorded (graded): 1224 candidates
 leak runs: 0
 per task: {'facebookincubator__submitit-38': 30, 'KyleJamesWalker__yamlsettings-36': 24, 'PyCQA__flake8-bugbear-161': 18, 'Bachmann1234__diff_cover-210': 12, 'mathLab__EZyRB-213': 12, 'mkdocs__mkdocs-2916': 12, 'tcalmant__ipopo-120': 6, 'scikit-hep__vector-444': 4}

@@ -12,22 +12,25 @@ Computed from a dyn_run.py output directory with the audit's own grading code
 A silent error is a verdict that differs from the real repository's in a run that logged no
 main-tier signal. A patch the reconstruction cannot take (patchfail) is rejected by the strict and
 validated graders and gets no verdict from the abstaining one; so is a patch whose run was stopped
-by the timeout or the storm guard, which has no test outcomes. A candidate whose run in the real
-checkout was stopped has no real verdict, so no measure grades it. Every rate carries the audit's
-task-clustered interval (analyze_dyn.boot_ci): the verdicts of a task are not independent trials,
-and the pooled measure counts each candidate once per regime, so tasks are resampled with all their
-regimes. The share of tasks with any silent error carries the exact interval, each task one trial.
+by the timeout or the storm guard before every required test had an outcome. A candidate whose run
+in the real checkout was stopped that way has no real verdict, so no measure grades it. Every rate
+carries the audit's task-clustered interval (analyze_dyn.boot_ci): the smallest interval that holds
+both the percentile bootstrap over tasks and the exact interval with each task as one trial. The
+verdicts of a task are not independent trials, and the pooled measure counts each candidate once
+per regime, so a task counts with all its regimes. The share of tasks with any silent error carries
+the exact interval, each task one trial.
 
 Before the measures it accounts for every task: those of the task list (``--tasks``) with no result
 in OUT_DIR (not run, still running, or lost, as when a worker is killed mid-task) and results of
 tasks the list does not hold; every task attempted, graded, left out as the protocol allows (did not
 install, did not reproduce), or not covered by the protocol (a harness error, a test patch the real
-checkout could not take); the candidates without a real verdict; and the runs it does not grade as
-such: regimes left out of a task (a degenerate footprint), runs that touched the real checkout (each
-logs a leak, a main-tier record, so the abstaining grader gives it no verdict) and candidate runs
-stopped by the timeout or the storm guard. Several OUT_DIRs (for example the development set and the
-held-out set) are reported side by side, with the interpreters their tasks ran on (a warning when
-they differ).
+checkout could not take); the candidates without a real verdict, and those whose record holds no rc
+of their real run (whether it was stopped is then unknown, and they are graded); and the runs it does
+not grade as such: regimes left out of a task (a degenerate footprint), runs that touched the real
+checkout (each logs a leak, a main-tier record, so the abstaining grader gives it no verdict) and
+candidate runs stopped by the timeout or the storm guard. Several OUT_DIRs (for example the
+development set and the held-out set) are reported side by side, with the interpreters their tasks
+ran on (a warning when they differ).
 
 Usage: python scripts/heldout_report.py OUT_DIR [OUT_DIR ...] [--tasks LIST [LIST ...]] [--json PATH]
 
@@ -126,7 +129,8 @@ def against_list(out_dir: str, tasks: list[dict], path: str) -> dict:
 
 
 def stopped_runs(regs: dict[str, list]) -> dict[str, int]:
-    """Per regime, the graded candidate runs stopped by the timeout or the storm guard."""
+    """Per regime, the graded candidate runs stopped by the timeout or the storm guard before every
+    required test had an outcome."""
     n = {name: sum(c["stop_P"] + c["stop_N"] for _, _, c in per) for name, per in regs.items()}
     return {k: v for k, v in n.items() if v}
 
@@ -171,9 +175,14 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
                   "interpreters": A.interpreters(done),
                   # drawn, but the real checkout could not take the patch: no ground truth, not graded
                   "candidates_not_applied": sum(len(t.get("not_applied", ())) for t in done),
-                  # drawn, but the real run was stopped by the timeout or the storm guard: the same
+                  # drawn, but the real run was stopped by the timeout or the storm guard before
+                  # every required test had an outcome: the same
                   "candidates_real_stopped": [[t["instance_id"], c["hash"], c["rc"]] for t in done
-                                              for c in t["candidates"] if A.real_stopped(c)]},
+                                              for c in t["candidates"] if A.real_stopped(t, c)],
+                  # of all drawn, those whose record holds no rc of their real run: graded, since
+                  # whether that run was stopped is not known
+                  "candidates_drawn": sum(len(t["candidates"]) for t in done),
+                  "candidates_rc_unrecorded": A.rc_unrecorded(done)},
         "excluded_degenerate": left_out(done),
         "leak_runs": leak_runs(done),
         "stopped_runs": stopped_runs(regs),
@@ -245,8 +254,12 @@ def main() -> None:
         rs = tk["candidates_real_stopped"]
         print(f"candidates: {tk['candidates']} candidate patches ({tk['candidates_real_pass']} pass in the real "
               f"repository; {tk['candidates_not_applied']} more left out, the real checkout could not take them; "
-              f"{len(rs)} more left out, their real run was stopped by the timeout or the storm guard"
-              + (f": {rs})" if rs else ")"))
+              f"{len(rs)} more left out, their real run was stopped by the timeout or the storm guard before every "
+              f"required test had an outcome" + (f": {rs})" if rs else ")"))
+        if tk["candidates_rc_unrecorded"]:
+            print(f"RC OF THE REAL RUN NOT RECORDED for {tk['candidates_rc_unrecorded']} of the {tk['candidates_drawn']} "
+                  f"candidates (dyn_run.py did not record it): whether their real run was stopped is not known, and "
+                  f"they are graded")
         print(f"interpreters: {tk['interpreters']}")
         ex = r["excluded_degenerate"]
         print(f"left out (degenerate footprint): {len(ex)} task-regimes {ex}")
@@ -254,8 +267,8 @@ def main() -> None:
         print(f"runs that touched the real checkout: {sum(lk.values())}"
               + (f" (each logged a leak; the abstaining grader gives them no verdict) {lk}" if lk else ""))
         st = r["stopped_runs"]
-        print(f"candidate runs stopped by the timeout or the storm guard: {sum(st.values())}"
-              + (f" (no verdict under 1 and 2, rejected under 3 and 4) {st}" if st else ""))
+        print(f"candidate runs stopped by the timeout or the storm guard before every required test had an outcome: "
+              f"{sum(st.values())}" + (f" (no verdict under 1 and 2, rejected under 3 and 4) {st}" if st else ""))
         s = r["silent_all_reconstructions"]
         print(f"1. silent errors, all reconstruction regimes: {s['silent']}/{s['verdicts']} verdicts "
               f"(FR {s['silent_FR']}, FA {s['silent_FA']}) rate {fmt(s['rate'])}; "
@@ -275,8 +288,9 @@ def main() -> None:
         print(f"4. validated pipeline trace_f0: keeps {g['validated_envs']} environments; accepts "
               f"{g['validated_FA_counts'][0]}/{g['validated_FA_counts'][1]} wrong patches {fmt(g['validated_FA'])} "
               f"in {g['validated_tasks_with_FA']} tasks")
-        print(f"   rejected under 3 and 4 with no test outcome, in trace_f0: {g['refused']} candidate runs the "
-              f"reconstruction refused (patchfail), {g['stopped']} stopped by the timeout or the storm guard")
+        print(f"   rejected under 3 and 4 whatever their tests gave, in trace_f0: {g['refused']} candidate runs the "
+              f"reconstruction refused (patchfail), {g['stopped']} stopped by the timeout or the storm guard before "
+              f"every required test had an outcome")
     if a.json:
         with open(a.json, "w") as fh:
             json.dump(reps if len(reps) > 1 else reps[0], fh, indent=1)

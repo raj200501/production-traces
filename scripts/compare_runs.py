@@ -2,10 +2,10 @@
 
 For every task finished in both runs and every regime in both, counts candidates whose verdict
 changed and the false rejects / false accepts under each run, plus gold/base verdict changes, and
-the candidate runs each stopped by the timeout or the storm guard (a strict reject with no test
-outcome). A candidate whose real run was stopped in either has no real verdict there and is not
-compared (counted). Also shows the interpreters the compared tasks ran on, and warns when they
-differ.
+the candidate runs each stopped by the timeout or the storm guard before every required test had
+an outcome (a strict reject). A candidate whose real run was stopped that way in either has no real
+verdict there and is not compared (counted). Also shows the interpreters the compared tasks ran
+on, and warns when they differ.
 
 Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
 """
@@ -34,7 +34,8 @@ def load(d: str) -> dict[str, dict]:
 
 def verdict(run: dict, req: list[str]) -> bool:
     """The strict verdict, as analyze_dyn gives it: every required test passed, and a patch the
-    reconstruction refused (patchfail) fails."""
+    reconstruction refused (patchfail) fails, as does a run stopped before every required test had
+    an outcome."""
     return passed(run, req)
 
 
@@ -58,7 +59,7 @@ def main() -> None:
         req_a = ta["REQ_F2P"] + ta["REQ_P2P"]
         req_b = tb["REQ_F2P"] + tb["REQ_P2P"]
         # a candidate whose real run was stopped has no real verdict to compare with
-        cut = {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_stopped(c)}
+        cut = {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_stopped(t, c)}
         real = {c["hash"]: c["real"] for c in tb["candidates"] if c["hash"] not in cut}
         real_a = {c["hash"]: c["real"] for c in ta["candidates"] if c["hash"] not in cut}
         rows["_"]["tasks"] += 1
@@ -86,8 +87,8 @@ def main() -> None:
                 r["FA_a"] += (not ra_real) and va
                 r["FA_b"] += (not is_real) and vb
                 r["leak_b"] += bool((rb[h].get("hits") or {}).get("leak"))
-                r["stop_a"] += stopped(ra[h])
-                r["stop_b"] += stopped(rb[h])
+                r["stop_a"] += stopped(ra[h], req_a)
+                r["stop_b"] += stopped(rb[h], req_b)
     print(f"tasks compared: {rows['_']['tasks']}  (real verdicts changed: {rows['_']['real_verdict_changed']},"
           f" candidate sets differ: {rows['_']['candidate_sets_differ']}, candidates not compared, their real run"
           f" stopped: {rows['_']['real_run_stopped']})")

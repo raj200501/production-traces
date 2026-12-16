@@ -1,9 +1,11 @@
 """List the abstaining grader's silent errors in an audit: candidate runs whose verdict differs from the
 real repository's while the run logged no main-tier signal, counted as scripts/analyze_dyn.py counts
 them. Also lists leaks (runs that touched the real checkout; a leak is a main-tier record, so such a
-run gives no verdict), candidate runs stopped by the timeout or the storm guard (no verdict either,
-whatever they logged), candidates whose real run was stopped (no real verdict, so graded nowhere)
-and tasks that did not finish.
+run gives no verdict), candidate runs stopped by the timeout or the storm guard before every
+required test had an outcome (no verdict either, whatever they logged), candidates whose real run
+was stopped that way (no real verdict, so graded nowhere) and tasks that did not finish, and counts
+the candidates whose record holds no rc of their real run (graded: whether it was stopped is not
+known).
 
 One line per silent error: ``silentFR|silentFA TASK REGIME HASH hits= {...} fails= [...]``. A regime
 the analysis leaves out for a task (one built from a degenerate footprint, ``analyze_dyn.left_out``)
@@ -32,14 +34,15 @@ def main() -> None:
     tot = {"recon": collections.Counter(), "control": collections.Counter()}
     excluded: collections.Counter = collections.Counter()
     per_task: collections.Counter = collections.Counter()
-    leaks = no_truth = 0
+    leaks = no_truth = unrecorded = 0
     for t in A.load(out):
         if t.get("stage") != "done":
             print("NOT DONE", t["instance_id"], t.get("stage"), (t.get("error") or "")[-300:])
             continue
         req = t["REQ_F2P"] + t["REQ_P2P"]
+        unrecorded += A.rc_unrecorded([t])
         for cand in t["candidates"]:
-            if A.real_stopped(cand):
+            if A.real_stopped(t, cand):
                 no_truth += 1
                 print("REAL STOPPED", t["instance_id"], cand["hash"][:8], "rc=", cand["rc"])
         for name, reg in t["regimes"].items():
@@ -58,8 +61,9 @@ def main() -> None:
                 verdict = A.passed(runs[h], req)
                 # every directory of the complete control is complete: its listings are no gap (as analyze_dyn)
                 signal = A.has_signal(runs[h].get("hits"), SIGNAL_MAIN, complete=name == "control_full")
-                # a run stopped by the timeout or the storm guard gives no verdict, whatever it logged
-                cut = A.stopped(runs[h])
+                # a run stopped by the timeout or the storm guard before every required test had an
+                # outcome gives no verdict, whatever it logged
+                cut = A.stopped(runs[h], req)
                 silent = verdict != cand["real"] and not signal and not cut
                 kind = "silentFA" if verdict else "silentFR"
                 line = [kind, t["instance_id"], name, h[:8], "hits=", runs[h].get("hits"), "fails=",
@@ -87,6 +91,7 @@ def main() -> None:
     print(f"left out (degenerate footprint): {excluded['task-regimes']} task-regimes, {excluded['candidate runs']} "
           f"candidate runs, {excluded['silent errors']} silent errors among them")
     print(f"left out (real run stopped, no real verdict): {no_truth} candidates")
+    print(f"rc of the real run not recorded (graded): {unrecorded} candidates")
     print("leak runs:", leaks)
     print("per task:", dict(per_task.most_common()))
 

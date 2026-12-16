@@ -268,17 +268,22 @@ def test_a_stopped_reconstruction_run_gives_no_verdict_and_fails_under_the_stric
     assert (c["gold_wrong"], c["gold_wrong_silent"], c["valid_strict"], c["valid_validated"]) == (1, 0, 0, 0)
 
 
+MISSING = {t: "MISSING" for t in REQ}  # what dyn_run records for a run stopped before pytest's summary
+
+
 def _stopped_task():
-    """``ok`` and ``slow`` pass in the real checkout; ``late``'s real run was stopped, which dyn_run
-    records as the rc of the candidate's record. ``ok`` has no rc, as in results written before dyn_run
-    kept it. ``slow``'s run timed out in fp_both_funcs, with nothing logged."""
+    """``ok`` and ``slow`` pass in the real checkout; ``late``'s real run was stopped before any
+    required test had an outcome, which dyn_run records as the rc of the candidate's record and the
+    statuses of its real run. ``ok`` has no rc, as in results written before dyn_run kept it.
+    ``slow``'s run timed out in fp_both_funcs, with nothing logged."""
     cands = {"ok": True, "slow": True, "late": False}
     regs = {name: {h: _right(r) for h, r in cands.items()} for name in ("control_full", "trace_f0", "fp_both_funcs")}
-    regs["fp_both_funcs"]["slow"] = _run({}, rc="timeout")
+    regs["fp_both_funcs"]["slow"] = _run(MISSING, rc="timeout")
     t = _task("t", cands, regs)
     for c in t["candidates"]:
         if c["hash"] != "ok":
             c["rc"] = "timeout" if c["hash"] == "late" else 0
+    t["real_runs"]["late"]["status"] = dict(MISSING)
     return t
 
 
@@ -296,12 +301,18 @@ def test_the_held_out_report_grades_no_candidate_without_a_real_verdict_and_coun
     assert (r["silent_all_reconstructions"]["verdicts"], r["silent_all_reconstructions"]["stopped"]) == (3, 1)
     assert r["stopped_runs"] == {"fp_both_funcs": 1}
     text = _script("heldout_report.py", out).stdout
-    assert "1 more left out, their real run was stopped by the timeout or the storm guard: [['t', 'late', 'timeout']])" in text
-    assert "candidate runs stopped by the timeout or the storm guard: 1 (no verdict under 1 and 2" in text
+    assert ("1 more left out, their real run was stopped by the timeout or the storm guard before every required "
+            "test had an outcome: [['t', 'late', 'timeout']])") in text
+    assert ("candidate runs stopped by the timeout or the storm guard before every required test had an outcome: 1 "
+            "(no verdict under 1 and 2") in text
+    # "ok"'s record holds no rc: whether its real run was stopped is not known, and the report says so
+    assert tk["candidates_rc_unrecorded"] == 1
+    assert ("RC OF THE REAL RUN NOT RECORDED for 1 of the 3 candidates (dyn_run.py did not record it): whether their "
+            "real run was stopped is not known, and they are graded") in text
     # the analysis counts the same
     _script("analyze_dyn.py", out, str(tmp_path / "an.json"))
     res = json.load(open(tmp_path / "an.json"))
-    assert (res["n_candidates"], res["n_candidates_real_stopped"]) == (2, 1)
+    assert (res["n_candidates"], res["n_candidates_real_stopped"], res["n_candidates_rc_unrecorded"]) == (2, 1, 1)
     f = res["regimes"]["fp_both_funcs"]
     assert (f["n_graded"], f["n_answered"], f["n_abstained"], f["n_stopped"], f["n_strict_FR"]) == (2, 1, 0, 1, 1)
     assert f["abstain_coverage"][0] == 0.5 and f["n_silent_FR"] == 0
@@ -316,12 +327,14 @@ def test_dyn_silent_lists_stopped_runs_apart_from_silent_errors(tmp_path):
     assert "reconstruction regimes: {'graded': 4, 'abstain': 0, 'stopped': 1, 'silentFR': 0, 'silentFA': 0}" in lines
     assert "control_full: {'graded': 2, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}" in lines
     assert "left out (real run stopped, no real verdict): 1 candidates" in lines
+    assert "rc of the real run not recorded (graded): 1 candidates" in lines
 
 
 def test_compare_runs_leaves_out_a_candidate_whose_real_run_was_stopped(tmp_path):
     # in run a, the real run of "late" and the reconstruction's run of "slow" finished
     a = _stopped_task()
     a["candidates"][[c["hash"] for c in a["candidates"]].index("late")].pop("rc")
+    a["real_runs"]["late"]["status"] = dict(FAIL)
     a["regimes"]["fp_both_funcs"]["runs"]["slow"] = _right(True)
     b = _stopped_task()
     _write(tmp_path / "a", [a])
@@ -383,43 +396,79 @@ WRONG = ("diff --git a/calc/stats.py b/calc/stats.py\n--- a/calc/stats.py\n+++ b
          "@@ -1,2 +1,3 @@\n def mean(xs):\n+    # empty lists are the caller's problem\n     return sum(xs) / len(xs)\n")
 
 
-@pytest.mark.skipif(subprocess.run([sys.executable, "-c", "import pytest"]).returncode != 0, reason="no pytest")
-def test_grade_does_not_pass_a_run_in_which_no_test_passed(tmp_path):
-    """The trace never showed calc/fast.py, so the reconstruction skips the one test; the real
-    repository runs it and fails the wrong patch. With no test passed there is nothing to pass on,
-    as in the audit's graders, which require every required test to pass."""
+BASIC = "\n\ndef test_mean_basic():\n    assert mean([1, 3]) == 2\n"
+# a test file that skips one test whatever the reconstruction holds, and imports nothing it lacks
+PLAIN = ("import pytest\n\nfrom calc.stats import mean\n\n\ndef test_plain():\n    assert mean([2]) == 2\n\n\n"
+         "@pytest.mark.skip(reason='not on this platform')\ndef test_elsewhere():\n    assert False\n")
+HAS_PYTEST = subprocess.run([sys.executable, "-c", "import pytest"]).returncode == 0
+
+
+def _ghostrepo(*args):
+    p = subprocess.run([sys.executable, "-m", "ghostrepo", *args], env=dict(os.environ, PYTHONPATH=ROOT),
+                       capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def _skipping_repo(tmp_path):
+    """A repository whose test_mean_empty skips without calc/fast.py, which the trace never showed:
+    the reconstruction skips it, the real repository runs it and fails the wrong patch."""
     repo = tmp_path / "repo"
     (repo / "calc").mkdir(parents=True)
     (repo / "tests").mkdir()
     (repo / "calc" / "__init__.py").write_text("")
     (repo / "calc" / "stats.py").write_text(STATS)
     (repo / "calc" / "fast.py").write_text(FAST)
-    (repo / "tests" / "test_stats.py").write_text(TEST)
+    (repo / "tests" / "test_stats.py").write_text(TEST + BASIC)
+    (repo / "tests" / "test_plain.py").write_text(PLAIN)
     (tmp_path / "world.json").write_text(json.dumps({
         "lines": {"calc/stats.py": {"1": "def mean(xs):", "2": "    return sum(xs) / len(xs)"}},
         "lengths": {"calc/stats.py": 2, "calc/__init__.py": 0}, "exists": ["calc/__init__.py", "calc/stats.py"]}))
     (tmp_path / "wrong.diff").write_text(WRONG)
-    env = dict(os.environ, PYTHONPATH=ROOT)
-
-    def ghostrepo(*args):
-        p = subprocess.run([sys.executable, "-m", "ghostrepo", *args], env=env, capture_output=True, text=True)
-        return p.returncode, p.stdout, p.stderr
-
-    rc, out, err = ghostrepo("build", str(tmp_path / "world.json"), str(tmp_path / "ghost"), "--verifier-from", str(repo))
+    rc, out, err = _ghostrepo("build", str(tmp_path / "world.json"), str(tmp_path / "ghost"), "--verifier-from", str(repo))
     assert rc == 0, err
-    rc, out, err = ghostrepo("grade", str(tmp_path / "ghost"), "--patch", str(tmp_path / "wrong.diff"))
+    return repo
+
+
+@pytest.mark.skipif(not HAS_PYTEST, reason="no pytest")
+def test_grade_does_not_pass_a_run_that_skipped_a_test_where_the_reconstruction_lacked_a_module(tmp_path):
+    """One test passes, and test_mean_empty is skipped because calc/fast.py is missing, which logs
+    a failed import at the any tier only (nomodule). The real repository runs that test and fails
+    the wrong patch, so a pass would be a silent false accept (review of the consumers' fix, F8)."""
+    repo = _skipping_repo(tmp_path)
+    ghost, wrong = str(tmp_path / "ghost"), str(tmp_path / "wrong.diff")
+    rc, out, err = _ghostrepo("grade", ghost, "--patch", wrong)
     r = json.loads(out)
-    assert (rc, r["verdict"]) == (1, "fail")
-    assert (r["passed"], r["skipped"], r["hits"]) == (0, 1, {"nomodule": 1})  # an any-tier record only
-    # nothing collected (pytest's exit status 5) is no pass either
-    rc, out, err = ghostrepo("grade", str(tmp_path / "ghost"), "--", "-k", "no_such_test")
+    assert (rc, r["verdict"]) == (3, "abstain")
+    assert (r["passed"], r["skipped"], r["failed"], r["hits"]) == (2, 2, [], {"nomodule": 1})
+    assert r["needs"] == ["module calc.fast"]  # what it lacked: disclosure can answer it
+    # the same with every test skipped (the run F8 found passing): no verdict either
+    rc, out, err = _ghostrepo("grade", ghost, "--patch", wrong, "--", "tests/test_stats.py", "-k", "empty")
+    r = json.loads(out)
+    assert (rc, r["verdict"], r["passed"], r["skipped"]) == (3, "abstain", 0, 1)
+    # a skip where nothing is logged is the test's own: a test that passed, and none that failed, pass
+    rc, out, err = _ghostrepo("grade", ghost, "--patch", wrong, "--", "tests/test_plain.py")
+    r = json.loads(out)
+    assert (rc, r["verdict"], r["passed"], r["skipped"], r["hits"]) == (0, "pass", 1, 1, {})
+    # nothing collected (pytest's exit status 5) is no pass
+    rc, out, err = _ghostrepo("grade", ghost, "--", "-k", "no_such_test")
     assert (rc, json.loads(out)["verdict"]) == (1, "fail")
+    # the owner discloses what the abstention asked for, and the wrong patch fails, as in the real
+    # repository
+    (tmp_path / "grade.json").write_text(_ghostrepo("grade", ghost, "--patch", wrong)[1])
+    rc, out, err = _ghostrepo("disclose", str(repo), str(tmp_path / "world.json"), "--needs", str(tmp_path / "grade.json"),
+                              "-o", str(tmp_path / "world2.json"))
+    assert rc == 0, err
+    rc, out, err = _ghostrepo("build", str(tmp_path / "world2.json"), str(tmp_path / "ghost2"), "--verifier-from", str(repo))
+    assert rc == 0, err
+    rc, out, err = _ghostrepo("grade", str(tmp_path / "ghost2"), "--patch", wrong)
+    r = json.loads(out)
+    assert (rc, r["verdict"], r["failed"]) == (1, "fail", ["tests/test_stats.py::test_mean_empty"])
 
 
 SLOW = "import time\n\nfrom calc.stats import mean\n\n\ndef test_mean_slowly():\n    time.sleep(120)\n    assert mean([1, 3]) == 2\n"
 
 
-@pytest.mark.skipif(subprocess.run([sys.executable, "-c", "import pytest"]).returncode != 0, reason="no pytest")
+@pytest.mark.skipif(not HAS_PYTEST, reason="no pytest")
 def test_grade_gives_no_verdict_on_a_run_stopped_at_the_timeout(tmp_path):
     """The reconstruction knows every line of the repository, so the run logs nothing; it is stopped
     at the timeout before any test ends, which says nothing about what the tests would have given
