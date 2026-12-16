@@ -194,14 +194,16 @@ def test_running_a_file_known_in_part_or_giving_it_to_another_program_is_a_data_
 
 
 def test_a_whole_file_a_python_child_or_a_reconstructed_script_logs_no_data_gap(tmp_path, py):
-    """A guard: a Python child with the hooks logs what it reads itself, and a reconstructed module
-    that runs as a script logs its gaps as stubs."""
-    base = dict(PART, **{"tools/tool.py": "#!/usr/bin/env python3\nprint('hi')\n\n\ndef f():\n    return 1\n"})
-    seen = _seen({"pkg/__init__.py": "", "scripts/whole.sh": PART["scripts/whole.sh"]})
+    """A guard: a Python child with the hooks logs what it reads itself, and a whole script that
+    runs as a program logs nothing. (Until fix7 the script here was known in part, and this guard
+    took the quiet for right: run as a program, a module whose top-level code is incomplete runs
+    its unknown lines as nothing. It is a data gap now: tests/test_fix7_hooks.py.)"""
+    tool = "#!/usr/bin/env python3\nprint('hi')\n\n\ndef f():\n    return 1\n"
+    base = dict(PART, **{"tools/tool.py": tool})
+    seen = _seen({"pkg/__init__.py": "", "scripts/whole.sh": PART["scripts/whole.sh"], "tools/tool.py": tool})
     seen["data/notes.txt"] = {1: "first"}
-    seen["tools/tool.py"] = {1: "#!/usr/bin/env python3", 2: "print('hi')"}
     w = _world(seen)
-    w["lengths"].update({"data/notes.txt": 3, "tools/tool.py": 6})
+    w["lengths"].update({"data/notes.txt": 3})
     dst = _regime(tmp_path, base, w)
     script = ("import os, subprocess, sys\nsubprocess.run(['sh', 'scripts/whole.sh'])\n"
               "subprocess.run([sys.executable, '-c', 'pass', 'data/notes.txt'])\n"
