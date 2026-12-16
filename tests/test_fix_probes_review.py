@@ -57,16 +57,24 @@ def test_pytest_looking_aside_at_a_namespace_stand_in_is_not_logged(tmp_path, py
 
 def test_a_path_below_one_known_to_exist_that_the_ghost_lacks_is_a_gap(tmp_path, py):
     root, log, env = _setup(tmp_path, {"pkg/__init__.py": {1: ""}},
-                            exists={"pkg/__init__.py", "pkg/templates", "pkg/static"})
-    (root / "pkg" / "static").mkdir()  # one the build copied in after all: its contents are real
+                            exists={"pkg/__init__.py", "pkg/templates", "pkg/static", "pkg/assets"})
+    # two the build made after all: one to copy a file in below it (a verifier's, a binary one), whose
+    # other entries are as unknown as before, and one it holds whole (.ghost_complete_dirs)
+    (root / "pkg" / "static").mkdir()
+    (root / "pkg" / "static" / "logo.png").write_bytes(b"\x89PNG")
+    (root / "pkg" / "assets").mkdir()
+    with open(root / ".ghost_complete_dirs", "a") as fh:
+        fh.write("pkg/assets\n")
     hits = _run(py, root, env, log,
                 "import os, pathlib\n"
                 "assert not os.path.exists('pkg/templates/summary.txt')\n"
                 "assert not pathlib.Path('pkg/templates/sub/x.py').is_file()\n"  # noted once
                 "for f in (lambda: open('pkg/templates/a.html'), lambda: os.listdir('pkg/templates/sub')):\n"
                 "    try:\n        f()\n    except OSError:\n        pass\n"
-                "assert not os.path.exists('pkg/static/missing.css')\n")
-    assert hits == ["pathgap pkg/templates"] * 3 + ["nofile pkg/static/missing.css"]
+                "assert os.path.exists('pkg/static/logo.png')\n"
+                "assert not os.path.exists('pkg/static/missing.css')\n"
+                "assert not os.path.exists('pkg/assets/missing.css')\n")
+    assert hits == ["pathgap pkg/templates"] * 3 + ["pathgap pkg/static", "nofile pkg/assets/missing.css"]
 
 
 @pytest.mark.parametrize("code, gap", [

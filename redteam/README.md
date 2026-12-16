@@ -115,5 +115,14 @@ for, and so does a probe of its unknown `__init__.py` (pytest's). With these, `l
 `nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both Pythons;
 `absent_path_probes` logs `nofile` only, by design (the trace never saw those paths).
 
+A path known to exist but not written exists after all once the build copies a file in below it (a
+verifier's, a binary one, one the install wrote) or makes an empty directory the install made there.
+Its other entries are as unknown as before: a missing path below it logs `pathgap`, unless the path
+it is missing from is a directory the reconstruction has whole (`.ghost_complete_dirs`) or a regular
+file. The hooks took such a path for whole before, so a tracked file the trace never saw there was
+logged as `nofile` only. pytest >= 8 asks every entry of a directory it collects whether it is a
+virtual environment (`pyvenv.cfg` below it): for an entry that neither leads to nor lies under a path
+it was given, the probe is not logged, as its probe for an `__init__.py` already was not.
+
 Not yet made: `present_file_bytes`. A file known to exist but never shown is still written empty and
 its size probes read 0; a file shown whole still loses its carriage returns and gains a final newline.

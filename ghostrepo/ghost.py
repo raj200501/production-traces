@@ -1963,6 +1963,7 @@ def _ghost_wrap_os(name, cls):
 _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
 _ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
+_ghost_whole_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_complete_dirs")} if _ghost_root else set()
 def _ghost_rel(path):
     for r in _ghost_rootp:
         if path.startswith(r):
@@ -1971,22 +1972,39 @@ def _ghost_rel(path):
 def _ghost_whole(parts):
     return any(x in ("tests", "test", "testing", "__pycache__") or x.endswith((".egg-info", ".dist-info"))
                for x in parts)
+def _ghost_known_absent(rel):
+    # rel exists, or the deepest path above it that exists is a directory the reconstruction has
+    # whole (.ghost_complete_dirs) or a regular file (one the build copied in): then a missing rel
+    # is missing from the real repository too
+    d = rel
+    while d:
+        try:
+            st = _g_lstat(_gp.join(_ghost_root, d))
+        except OSError:
+            d = _gp.dirname(d)
+            continue
+        return d == rel or d in _ghost_whole_rel or st.st_mode & 0o170000 == 0o100000
+    return "." in _ghost_whole_rel
 def _ghost_unmade_at(rel):
     # rel, or the directory above it, that is known to exist and missing from the reconstruction;
     # or a name known only to exist above rel (whatever the run made of it, the real one's contents
     # are unknown)
     below = False
-    while rel:
-        if rel in _ghost_unmade:
+    r = rel
+    while r:
+        if r in _ghost_unmade:
             try:
-                _g_lstat(_gp.join(_ghost_root, rel))
+                _g_lstat(_gp.join(_ghost_root, r))
             except OSError:
-                return rel
-            return None  # copied in whole by the build, or made by the run (which was logged)
-        if below and rel in _ghost_named_rel:
-            return rel
+                return r
+            # it exists: the build copied a file in below it (a verifier's, a binary one, one the
+            # install wrote) or the run made it (which was logged), and its other entries are as
+            # unknown as before, unless rel is there or the directory it is missing from is whole
+            return None if _ghost_known_absent(rel) else r
+        if below and r in _ghost_named_rel:
+            return r
         below = True
-        rel = _gp.dirname(rel)
+        r = _gp.dirname(r)
     return None
 def _ghost_absent(rel):
     # (kind, what) to log for a missing path, or None
@@ -2088,14 +2106,23 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     # Probes raise no audit event (os.path.exists and friends, pathlib's, os.access): the stat
     # family is wrapped. A call that finds its path costs one extra call and nothing else.
     def _ghost_pytest_aside(f):
-        # pytest >= 8 asks every subdirectory of a directory it collects whether it is a package,
-        # then drops the ones that neither lead to nor lie under a path it was given: there the
-        # answer changes nothing
+        # pytest >= 8 asks every entry of a directory it collects whether it is a virtual
+        # environment to ignore (pyvenv.cfg below it: README.md/pyvenv.cfg for a file), and every
+        # subdirectory whether it is a package, then drops the ones that neither lead to nor lie
+        # under a path it was given: there the answer changes nothing
         c = f.f_code
-        if c.co_name != "pytest_collect_directory" or _gos.sep + "_pytest" + _gos.sep not in c.co_filename:
+        if _gos.sep + "_pytest" + _gos.sep not in c.co_filename:
             return False
         try:
-            p, s = f.f_locals["path"], f.f_locals["parent"].session
+            if c.co_name == "pytest_collect_directory":
+                p, s = f.f_locals["path"], f.f_locals["parent"].session
+            elif c.co_name == "_in_venv":
+                p, g = f.f_locals["path"], f.f_back
+                while g.f_code.co_name != "collect" or _gos.sep + "_pytest" + _gos.sep not in g.f_code.co_filename:
+                    g = g.f_back  # up to the directory's collector (none: an AttributeError)
+                s = g.f_locals["self"].session
+            else:
+                return False
             return not (s.isinitpath(p, with_parents=True) or any(i in p.parents for i in s._initialpaths))
         except Exception:
             return False
@@ -3779,6 +3806,12 @@ def _checkout_state(path: str) -> bool:
     return any(x in _CHECKOUT_STATE or x.endswith((".egg-info", ".dist-info")) for x in path.split("/"))
 
 
+def _install_state(path: str) -> bool:
+    """Checkout state that no repository tracks: version control, and the package metadata an install
+    writes. (A repository may track a PKG-INFO, or a package named venv, whose text a trace shows.)"""
+    return any(x in (".git", ".hg", ".svn") or x.endswith((".egg-info", ".dist-info")) for x in path.split("/"))
+
+
 def _misread(path: str) -> bool:
     """What a listing's parser can take for a name although it is none: an ``ls -R`` header
     ("dir:"), a quoted word of an error message ("'X':", "--help'"), a traceback's pseudo-file
@@ -3846,7 +3879,9 @@ class GhostRepo:
         reading the file as text reads something else there, so such a read is logged."""
         files_exist = set(files_exist)
         known = set(lines) | files_exist
-        lines = {p: d for p, d in lines.items() if not through_file(p, known)}
+        # what a trace read of its own install's metadata (an egg-info file its pip install -e wrote)
+        # or of version control is no more the repository's than a name it listed there (see below)
+        lines = {p: d for p, d in lines.items() if not through_file(p, known) and not _install_state(p)}
         exists = {p for p in exists if not through_file(p, known)}
         files_exist = {p for p in files_exist if not through_file(p, known)}
         g = GhostRepo()

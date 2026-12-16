@@ -209,7 +209,9 @@ model. They are not counted as disclosed; the regimes differ in how much of the 
 files they contain. In the audit's builds the reconstruction was written over an install's file
 wherever a regime's world named one (egg-info files, version files like `_version.py`, a file of
 pendulum's meson build): in 41 of the 102 graded tasks, in `stitch_all` and `stitch_files`, and in
-7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`).
+7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`). Where the real install
+writes no package metadata into the checkout, the lines a trace showed of its own install's
+egg-info are not built either: importlib.metadata read the trace's version from them.
 
 | regime | what the reconstruction contains |
 |---|---|

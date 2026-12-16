@@ -216,11 +216,12 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
     Nor anything at, through or in the install's ``outputs`` and ``output_dirs``
     (``install_outputs``), which the build also copies first: a trace saw the outputs of its own
     install (a version file, egg-info), not the real ones, and no manifest may take one for the
-    reconstruction's. The directories only they populate are given whole, so they are complete;
-    the reconstruction makes the empty ones (``dirs``), but not below a path the world knows only
-    by name (a submodule's directory in a directory a trace saw only in a listing). There it would
-    make that path exist, which the hooks take for one copied whole, so a probe of what the
-    reconstruction lacks below it would no longer be a gap."""
+    reconstruction's. The directories only they populate are given whole, so they are complete,
+    and the reconstruction makes the empty ones (``dirs``), also below a path the world knows only
+    by name (a submodule's directory in a directory a trace saw only in a listing). That makes the
+    path exist, as a verifier or binary file copied below it does; the hooks take such a path for
+    whole only where it is complete, so a probe of what the reconstruction lacks below it is still
+    a gap (``pathgap``)."""
     g = ghost_from_world(world)
     whole_dirs = tree_dirs(whole_files)
     outputs, output_dirs = set(outputs), set(output_dirs)
@@ -231,22 +232,14 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
             d = os.path.dirname(d)
         return bool(d) or p in outputs or through_file(p, outputs)
 
-    def below_unmade(p: str) -> bool:
-        d = os.path.dirname(p)
-        while d and d not in g.unmade:
-            d = os.path.dirname(d)
-        return bool(d)
-
     for p in list(g.files):
         # binary files are copied in whole; a trace that printed one saw no lines of it
         if (is_verifier(p) or os.path.isabs(p) or p.startswith("..") or p in whole_files or p in binary
                 or p in whole_dirs or through_file(p, whole_files) or given(p)):
             del g.files[p]
     g.unmade = {p for p in g.unmade if not given(p)}
-    filled = tree_dirs(outputs)  # made by the copies of the outputs anyway
-    shown = {d for d in output_dirs if d in filled or not below_unmade(d)}
-    g.dirs = {d for d in g.dirs if not given(d)} | shown
-    g.complete_dirs |= shown
+    g.dirs = {d for d in g.dirs if not given(d)} | output_dirs
+    g.complete_dirs |= output_dirs
     return g
 
 

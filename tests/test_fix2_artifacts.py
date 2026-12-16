@@ -204,7 +204,8 @@ def run_with_hooks(py: str, dst, script: str, log) -> tuple[list[str], list[str]
 def test_the_real_install_outputs_are_what_a_run_reads(tmp_path, py):
     """Before the fix the version file was a stub (a main-tier signal: coverage lost for nothing)
     and importlib.metadata read the trace's own version, with nothing logged (egg-info is whole to
-    the hooks): a silent difference. A listing of the install's directory was a dir gap."""
+    the hooks): a silent difference. A listing of the install's directory was a dir gap. The
+    trace's egg-info lines are no longer built even without the outputs (GhostRepo.from_world)."""
     env, manifest = checkout_and_install(tmp_path)
     files, dirs = install_outputs(env.tree, manifest)
     script = ("import os\n"
@@ -223,38 +224,35 @@ def test_the_real_install_outputs_are_what_a_run_reads(tmp_path, py):
         logged[label] = sorted({h.split(" ")[0] for h in hits})
     assert out["fixed"] == ["0.0.0 ['lib.linux-x86_64-cpython-39', 'temp']", "0.0.0"]
     assert logged["fixed"] == []
-    assert out["before"][0].startswith("1.4.2 ") and out["before"][1] == "ImportError"
+    assert out["before"][0].startswith("0.0.0 ") and out["before"][1] == "ImportError"
     assert "stub" in logged["before"] and "dirgap" in logged["before"]
 
 
-def test_an_empty_install_directory_does_not_make_a_path_known_only_by_name_exist(tmp_path, py):
+def test_an_empty_install_directory_below_a_path_known_only_by_name_is_made_and_the_path_stays_a_gap(
+        tmp_path, py):
     """charmcraft: a trace listed the root, so ``tools`` is known only by name and not made, and a
     probe or a read below it is a gap (``pathgap``, main tier). The checkout leaves a submodule's
-    directory empty in it (``tools/external``). Made, it made ``tools`` exist, which the hooks take
-    for a path copied whole: the probes of the tracked files the reconstruction lacks there logged
-    a missing file at the any tier, or nothing for a ``.py``."""
+    directory empty in it (``tools/external``). It is made, complete, which makes ``tools`` exist;
+    the hooks take an existing path known only by name for whole only where it is complete, so the
+    probes of the tracked files the reconstruction lacks there are still gaps. Before, they logged
+    a missing file at the any tier, or nothing for a ``.py``; and 88718e7 left the directory out."""
     env, manifest = checkout_and_install(tmp_path)
     files, dirs = install_outputs(env.tree, manifest)
     script = ("import os\n"
-              "print(os.path.exists('tools/run.sh'), os.path.exists('tools/viewer.py'))\n"
+              "print(os.path.exists('tools/run.sh'), os.path.exists('tools/viewer.py'),\n"
+              "      os.path.isdir('tools/external'), os.path.exists('tools/external/x'))\n"
               "try:\n"
               "    open('tools/run.sh').read()\n"
               "except OSError as ex:\n"
               "    print(type(ex).__name__)\n")
     dst = tmp_path / "fixed"
     build(env.tree, str(dst), LISTED, files, dirs)
-    assert not os.path.lexists(dst / "tools") and SUBMODULE not in complete_dirs(str(dst))
-    assert {d for d in dirs if d != SUBMODULE} <= complete_dirs(str(dst))  # the other ones are made
+    assert os.path.isdir(dst / SUBMODULE) and "tools" in read(str(dst / ".ghost_unmade")).decode().split()
+    assert set(dirs) <= complete_dirs(str(dst)) and "tools" not in complete_dirs(str(dst))
     out, hits = run_with_hooks(py, dst, script, tmp_path / "fixed.log")
-    assert out == ["False False", "FileNotFoundError"]
-    assert hits and set(hits) == {"pathgap tools"}
-    # the build before this fix: the same, with the empty directory made
-    before = tmp_path / "before"
-    build(env.tree, str(before), LISTED, files, dirs)
-    os.makedirs(before / SUBMODULE)
-    out, hits = run_with_hooks(py, before, script, tmp_path / "before.log")
-    assert out == ["False False", "FileNotFoundError"]
-    assert hits and set(hits) == {"nofile tools/run.sh"}
+    assert out == ["False False True False", "FileNotFoundError"]
+    # the complete directory's missing entry is missing from the real checkout too: no gap there
+    assert set(hits) == {"pathgap tools", "nofile tools/external/x"}
 
 
 HEAD = "diff --git a/acme/core.py b/acme/core.py\n--- a/acme/core.py\n+++ b/acme/core.py\n"
@@ -337,9 +335,9 @@ def test_the_audit_builds_every_regime_with_the_install_outputs_whole(tmp_path, 
         assert named == {m: [] for m in named} and ".ghost_unmade" in named, name
         listed = "tools" in manifest(dst, ".ghost_unmade")  # known only by name: the traces listed the root
         assert listed == (name.startswith(("trace", "stitch")) or name == "fp_base+trace_f0"), name
-        assert os.path.isdir(os.path.join(dst, SUBMODULE)) != listed, name
-        assert os.path.lexists(os.path.join(dst, "tools")) != listed, name
-        assert OUTPUT_DIRS - ({SUBMODULE} if listed else set()) <= complete_dirs(dst), name
+        assert os.path.isdir(os.path.join(dst, SUBMODULE)), name
+        assert OUTPUT_DIRS <= complete_dirs(dst), name
+        assert not listed or "tools" not in complete_dirs(dst), name  # made by the submodule's, not whole
         if name == "control_full":
             assert complete_dirs(dst) == tree_dirs(TRACKED) | OUTPUT_DIRS
     assert len(FakeEnv.seen) == 17 * 5  # base, gold and three candidates in each regime
@@ -360,5 +358,4 @@ def test_disclosure_on_demand_builds_with_the_install_outputs_whole(tmp_path, ta
     assert len(FakeEnv.seen) == 3 * 4  # base, gold and two candidates from each starting world
     for s in FakeEnv.seen:
         assert s["differ"] == [] and s["named"] == {m: [] for m in s["named"]}
-        assert OUTPUT_DIRS - (set() if s["tools"] else {SUBMODULE}) <= s["complete"]
-    assert sum(not s["tools"] for s in FakeEnv.seen) == 2 * 4  # the traces listed the root
+        assert OUTPUT_DIRS <= s["complete"] and s["tools"] and "tools" not in s["complete"]
