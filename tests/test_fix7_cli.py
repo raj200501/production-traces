@@ -525,7 +525,10 @@ def test_a_script_a_footprint_s_run_ran_is_executable_in_its_regimes(tmp_path, p
         # on b3a7b85 (write_regime takes no modes; without them): False in fp_base and fp_base_funcs,
         # with nothing logged
         assert r.stdout.split() == ["t", "bin/tool.py", "True"], (name, r.stdout, r.stderr, hits)
-        assert _main(hits) == [], (name, hits)
+        # where the regime has the module's top-level code in part (its first line and its blank
+        # lines, which no line ran), running it as a program logs that (02adb88's hooks)
+        top_partial = "bin/tool.py" in (dst / ".ghost_partial").read_text().split()
+        assert _main(hits) == (["datagap bin/tool.py"] if top_partial else []), (name, hits)
 
 
 def test_a_trace_regime_takes_no_mode_from_the_checkout(tmp_path, py):
