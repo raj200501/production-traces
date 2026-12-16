@@ -860,7 +860,9 @@ list names ([self-audit log](#self-audit-log)). What the fixes leave open:
 
 Every audit so far found something. Each finding below was reproduced. Rows marked **open** are not
 fixed; the others were fixed, most with a regression test, in the commits cited (the commit messages
-give the details).
+give the details). The checks marked *before the held-out run* precede a validation on 115 tasks from
+repositories never used in development, whose protocol, task list and every change made to them since
+they were committed are in [`results/heldout_protocol.md`](results/heldout_protocol.md).
 
 | how it was found | what was wrong | fix |
 |---|---|---|
