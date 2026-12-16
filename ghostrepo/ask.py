@@ -491,7 +491,12 @@ def map_hits(hit_lines: Iterable[str], run_root: str, recon_root: str, patch: st
 
 def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str], regime_dir: str) -> list[tuple]:
     """Requests for everything a run reached and the reconstruction did not know. A patch the
-    reconstruction could not take ("patchfail") asks for nothing: it contradicts what is known."""
+    reconstruction could not take ("patchfail") asks for nothing: it contradicts what is known.
+
+    A name missing from a package whose ``__init__.py`` the reconstruction (``regime_dir``) does
+    not have, a namespace stand-in (``ghost.write_unknown_inits``), asks for that file and also
+    whether there is one (``("init", dir)``): where the real package has none, only that answer
+    (``absent``, see ``disclose``) ends the lookups the stand-in logs."""
     root = os.path.realpath(regime_dir)
     reqs: list[tuple] = []
 
@@ -521,6 +526,13 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
         elif kind == "undef" and ".py" in what:
             path = what[: what.index(".py") + 3]
             reqs.append(("module_file", path))
+            pkg = os.path.dirname(path)
+            if (os.path.basename(path) == "__init__.py" and pkg
+                    and not os.path.exists(os.path.join(root, pkg, "__init__.py"))):
+                # the stand-in of a package whose __init__.py is unknown: a module_file request
+                # alone is answered with nothing where the real package has none, and the next
+                # round builds the same stand-in
+                reqs.append(("init", pkg))
         elif kind == "nsinit" and what:
             reqs.append(("init", what.rstrip("/")))
         elif kind == "dirgap" and what:
@@ -571,9 +583,9 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     """The owner's answer to ``requests``, added to ``world`` in place.
 
     ``world`` holds ``lines`` ({path: {n: text}}), ``lengths``, ``exists`` and, created if missing,
-    ``facts``, ``complete_dirs``, ``files_exist``, ``open_dirs`` (directories a listing named, whose
-    entries are unknown), ``absent`` (directories with no ``__init__.py``) and ``gone`` (see
-    ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
+    ``facts``, ``complete_dirs``, ``files_exist``, ``dirs_exist``, ``open_dirs`` (directories a
+    listing named, whose entries are unknown), ``absent`` (directories with no ``__init__.py``) and
+    ``gone`` (see ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
     disclose; ``is_verifier``: paths every reconstruction already has whole. Lines a world already
     has keep their text (what a trace witnessed stays as witnessed). With its code, a Python file's
     static facts are disclosed (``ghostrepo.scope``: names and line numbers): without them a module
@@ -581,13 +593,19 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     def header might be dedented, and every lookup of a name it lacks stays a signal no further
     disclosure can answer. Comments disclosed blank are recorded in ``withheld``, created if
     missing; a request that reads a Python file as text (the whole file, or a line of it that is
-    withheld) discloses them. Returns what is new: counts of lines and facts, the sets of absent
-    directories and gone names, and the disclosed line numbers per file."""
+    withheld) discloses them.
+
+    A listed directory is known whole (``complete_dirs``) and to be a directory (``dirs_exist``),
+    so it is not open, nor is one listed before; the files in it exist (``files_exist``), the
+    directories in it that are not known whole are open, and with no ``__init__.py`` in its
+    listing it is ``absent``, as a directory is whose ``("init", dir)`` request the real repository
+    has no file for. Returns what is new: counts of lines and facts, the sets of absent directories
+    and gone names, and the disclosed line numbers per file."""
     from .scope import scope_facts
 
     facts_cache = {} if facts_cache is None else facts_cache
-    for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("open_dirs", set),
-                       ("absent", set), ("gone", set)):
+    for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("dirs_exist", set),
+                       ("open_dirs", set), ("absent", set), ("gone", set)):
         world.setdefault(key, empty())
     world["withheld"] = {p: set(ks) for p, ks in (world.get("withheld") or {}).items()}
     requests = list(requests)
@@ -622,17 +640,33 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
             new_lines += k not in shown.get(p, ())
             shown.setdefault(p, set()).add(k)
     # a directory listing: every file in it exists (contents still unknown), and so does every
-    # directory in it, whose entries are unknown (an open directory: see GhostRepo.from_world)
-    subdirs = oracle.subdirs(requests)
-    for d, fs in oracle.listings(requests).items():
+    # directory in it, whose entries are unknown unless it is known whole (an open directory: see
+    # GhostRepo.from_world). The listed directory is a directory known whole: no longer open (an
+    # open one is unmade, and a patch that writes in it would drop it from complete_dirs), and with
+    # no __init__.py in its listing it has none (absent), which ends the lookups its namespace
+    # stand-in logs (write_unknown_inits)
+    listings, subdirs = oracle.listings(requests), oracle.subdirs(requests)
+    no_init: set[str] = set()
+    for d, fs in listings.items():
         if d not in world["complete_dirs"]:
             world["complete_dirs"].add(d)
             new_lines += 1
         world["files_exist"].update(f for f in fs if not is_verifier(f))
-        new_open = {s for s in subdirs.get(d, ()) if not is_verifier(s)} - world["open_dirs"]
+        dd = d.strip("/")
+        if dd not in ("", "."):
+            world["dirs_exist"].add(dd)  # made as a directory, also with a dot in its name
+            if f"{dd}/__init__.py" not in fs and not is_verifier(f"{dd}/__init__.py"):
+                no_init.add(dd)
+    for d in listings:
+        new_open = ({s for s in subdirs.get(d, ()) if not is_verifier(s)} - world["open_dirs"]
+                    - world["complete_dirs"])
         world["open_dirs"] |= new_open
         new_lines += len(new_open)
-    new_absent = oracle.absent_inits(requests) - world["absent"]
+    # an open directory known whole, listed here or before
+    for d in world["open_dirs"] & world["complete_dirs"]:
+        world["open_dirs"].discard(d)
+        world["dirs_exist"].add(d)
+    new_absent = (oracle.absent_inits(requests) | no_init) - world["absent"]
     world["absent"] |= new_absent
     new_gone = oracle.absent_names(requests) - world["gone"]
     world["gone"] |= new_gone
