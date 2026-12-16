@@ -279,3 +279,49 @@ been run since. Reviews of the grading code changed what is reported as follows.
   newline (39 and 17 files), with no silent error among the regime runs recorded for them; 3 of
   out7's create an executable file (agents' scripts that no test runs). How often a run uses a
   tracked path without opening or probing it cannot be counted from the stored footprints.
+- More runs withhold a verdict under 1 and 2 where the real run can differ, and fewer where it
+  cannot (`b3a7b85`). A verifier footprint holds whole every text file its run opened, probed (its
+  size, mode or times) or used otherwise (moved, linked, changed or removed it); of the modules,
+  those it opened as files or used otherwise, and those it ran no line of. Its regimes copy those
+  files from the checkout, bytes and mode as they are: the footprint regimes disclose more than
+  before, and the disclosure the report gives for them counts it. Before, a file its run used
+  without opening it, or that a successful `os.lstat` or `os.access` found, was an empty,
+  non-executable stand-in, so reading it after a rename, running it after a `chmod`, an `X_OK`
+  check and `lstat`'s size and mode answered otherwise than the real checkout with nothing logged;
+  and a file it opened was rebuilt from its lines, without carriage returns and with a final
+  newline. A file known in part stays so under a name the run moves or links it to, and running it
+  or naming it to a program other than a Python with the hooks logs `datagap` (before, nothing;
+  both revised in the next bullet). A listing at or below a path the footprint's run found missing
+  is no gap (before, `dirgap`; revised in the next bullet). A directory known whole whose child
+  directory a patch empties keeps that knowledge (before, made again, it was a package whose
+  `__init__.py` is unknown). The whole-repository control has tracked links to directories (before,
+  it lacked them). `ghostrepo footprint` takes the repository for the tree before the run; the
+  held-out run does not use it. On the development data, no stored footprint holds a file that only
+  a use or an `lstat` disclosed; 11 of the 52 non-Python files the footprints opened lack a final
+  newline (6 of 119 tasks), all read by parsers that ignore it.
+- More runs withhold a verdict under 1 and 2 where the real run can differ, and fewer where it
+  cannot (`02adb88`, `0e8d716`); and the footprint regimes give the files they make the
+  checkout's execute bits (`8f9b81f`; before, a module held as a stub or in part was not
+  executable). A file known in part is followed by its device and inode, in the process that moves
+  or links it, wherever it goes and while it is what is there: a move counts once its call returns
+  (a rename or link that fails onto a name leaves what was there), a link made to such a file is
+  followed by a program that reads through it, and a name the run writes anew or removes is
+  cleared (before, `b3a7b85` followed names: moved out of the repository or read through a renamed
+  directory it logged nothing, and a failed move or a name written anew still counted). A module
+  whose top-level code is incomplete logs `datagap` when it is run as a program (`python f.py`,
+  `python -m`, `runpy`) or renamed (before, it ran with its gaps unlogged). A program other than a
+  Python with the hooks logs `datagap` where its words, as far as the hooks know it, name a file
+  known in part it reads, or a directory holding one it reads below: not for a program that uses
+  only the name (`rm`, `touch`, `chmod`, `ln -s`; before, `datagap`), an option's value (`cut -d
+  /`) or a copy's destination; and now for `.` and `source`, an input redirect, a shell's `-c`
+  arguments, `env -C`, `make`'s makefile, `chmod --reference`, `git check-ignore`, and the words a
+  pattern, a command substitution or a `for` loop gives (before, nothing). A listing at or below a
+  path the footprint's run found missing is no gap until a process of the run renames a directory
+  of the repository that may hold what the reconstruction lacks, or starts a program that may put
+  such a thing there unseen (`mv` of one, `xargs`, `cpio`, `find -exec`, `awk`, `sed`, `make`, a
+  shell script run from a file, a program the hooks do not know); from then on it logs `dirgap`
+  (before, `b3a7b85` never logged one there). A directory a shell pattern lists in a footprint's
+  run is one the footprint holds whole, as one its run listed. `ghostrepo build` writes a file's
+  bytes and execute bit where the world carries them, `ghostrepo footprint` copies what its run
+  reads to disk before a patch can change it, and `ghostrepo grade` reads a patch as `git apply`
+  does; the held-out run uses none of them.
