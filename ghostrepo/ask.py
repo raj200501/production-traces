@@ -499,7 +499,7 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
         elif kind == "pathgap" and what:  # a file or a directory: the owner knows which
             reqs.append(("file", what.strip("/")))
             reqs.append(("dir", what.strip("/")))
-        elif kind in ("stub", "nomodule") and what:
+        elif kind in ("stub", "stub_out", "nomodule") and what:  # (stub_out: its record was lost)
             reqs.append(("module", what))
         elif kind == "undef" and ".py" in what:
             path = what[: what.index(".py") + 3]
@@ -523,25 +523,30 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
 
 # -- one round of the protocol: what still blocks a verdict, and the owner's answer ------------
 
+STUB_KINDS = ("stub ", "stub_out ")  # a stub module's import, logged or read from the output
+
+
 def drop_answered(hit_lines: Iterable[str], unresolved_names: Iterable[str],
                   gone: Iterable[str]) -> tuple[list[str], list[str]]:
     """A run's records and unresolved names without those the owner has already answered with
     "the repository has no such thing" (``gone``: names it defines nowhere, and ``mod:NAME`` for
-    modules it does not have). Such a lookup fails in the real repository too."""
+    modules it does not have). Such a lookup fails in the real repository too. A stub import read
+    from the output (``stub_out``, its record lost) is dropped as the record would be."""
     gone = set(gone)
     un = [e for e in unresolved_names
           if e.split(":")[-1] not in gone and ("mod:" + e.split(":")[-1]) not in gone]
     hits = [h for h in hit_lines
-            if not (h.startswith(("stub ", "nomodule ")) and "mod:" + h.split(" ", 1)[1] in gone)]
+            if not (h.startswith(STUB_KINDS + ("nomodule ",)) and "mod:" + h.split(" ", 1)[1] in gone)]
     return hits, un
 
 
 def blocks_verdict(hits: dict, hit_lines: Iterable[str]) -> bool:
     """Whether a run must abstain: it logged a main signal (``runner.SIGNAL_MAIN``), where a stub
-    module counts by the records left after ``drop_answered``."""
+    module's import counts by the records left after ``drop_answered``."""
     from .runner import SIGNAL_MAIN
 
-    return any(hits.get(k) for k in SIGNAL_MAIN if k != "stub") or any(h.startswith("stub ") for h in hit_lines)
+    return (any(hits.get(k) for k in SIGNAL_MAIN if k not in ("stub", "stub_out"))
+            or any(h.startswith(STUB_KINDS) for h in hit_lines))
 
 
 def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines, is_verifier,

@@ -14,11 +14,12 @@ wrote into the checkout are given in full in every regime; the regimes differ on
 the rest of the repository (the *world*) they contain.
 
 Each task runs in a process of its own, up to N at a time, in a work directory of its own
-(GHOST_WORK/<iid>, one directory per attempt below it). Stopping dyn_run (SIGTERM, Ctrl-C, or
-SIGKILL: its task processes get SIGTERM when it dies) stops its tasks and their test runs; a task
-whose process dies without finishing it (the OOM killer) gets the result stage "worker_died",
-with the error that ended it, and runs again the next time dyn_run is started. Two dyn_runs never
-run one task at once (a lock beside its work directory): the second skips it.
+(GHOST_WORK/<iid>, one directory per attempt below it). Stopping dyn_run stops its tasks and their
+test runs, and a stopped task records no result, so the next dyn_run runs it: SIGTERM, Ctrl-C, a
+hangup (SIGHUP; nohup makes dyn_run ignore it), or SIGKILL (its task processes get SIGTERM when
+it dies). A task whose process dies without finishing it (the OOM killer) gets the result stage
+"worker_died", with the error that ended it, and runs again the next time dyn_run is started.
+Two dyn_runs never run one task at once (a lock beside its work directory): the second skips it.
 
 Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N] [--limit N]
 """
@@ -51,7 +52,7 @@ from ghostrepo.ghost import (GhostRepo, PatchFailed, apply_patch_edits, line_ori
                              split_patch_ops, through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
 from ghostrepo.runner import (RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, remove_tree,
-                              sh, stop_processes, task_python, unresolved)
+                              run_tmpdirs, sh, stop_processes, task_python, unresolved)
 from ghostrepo.scope import scope_facts
 
 WORK = os.path.abspath(os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn")))
@@ -333,14 +334,15 @@ def finished(out_path: str) -> bool:
         return True
 
 
-def task_dir(iid: str) -> str:
-    return os.path.join(os.path.abspath(WORK), iid)
+def task_dir(iid: str, work: Optional[str] = None) -> str:
+    """The work directory of task ``iid``: below ``work``, by default GHOST_WORK."""
+    return os.path.join(os.path.abspath(work or WORK), iid)
 
 
-def task_runs(iid: str) -> list[bytes]:
+def task_runs(iid: str, work: Optional[str] = None) -> list[bytes]:
     """What the environment of every test run of a task holds (its hit log is below the task's
     work directory): stop_processes finds an attempt's runs by it."""
-    return [b"GHOST_HIT_LOG=" + os.fsencode(task_dir(iid) + os.sep)]
+    return [b"GHOST_HIT_LOG=" + os.fsencode(task_dir(iid, work) + os.sep)]
 
 
 def task_lock(path: str) -> Optional[int]:
@@ -361,44 +363,61 @@ def write_result(out_path: str, res: dict) -> None:
     os.replace(out_path + ".tmp", out_path)
 
 
+def attempt(iid: str, out_path: str, res: dict, body, work: Optional[str] = None) -> Optional[str]:
+    """One attempt at task ``iid``: ``body(directory)`` fills ``res``, which is saved at ``out_path``.
+    Returns None, or why there was no attempt: the task has its result ("cached"), or another
+    process holds the task's lock (another dyn_run, or ask_run, with the same work directory).
+
+    The attempt holds the lock (beside the task's work directory, below ``work``) throughout. It
+    first stops what earlier attempts left running and removes what they left (sweep_task), then
+    runs in a directory of its own below the task's work directory, removed afterwards (unless
+    GHOST_KEEP). An exception of ``body`` is recorded in ``res["error"]``; when the task process
+    is stopped (SystemExit, KeyboardInterrupt) nothing is saved."""
+    if finished(out_path):
+        return "cached"
+    tdir = task_dir(iid, work)
+    os.makedirs(tdir, exist_ok=True)
+    lock = task_lock(tdir + ".lock")
+    if lock is None:
+        return "skipped, another process is running it"
+    try:
+        if finished(out_path):  # another process finished it since the check above
+            return "cached"
+        t_start = time.time()
+        # an earlier attempt's runs still going (its dyn_run was killed mid-task): stopped, else
+        # they load the machine and write into what they left
+        left = sweep_task(iid, work)
+        if left:
+            res["stopped_leftovers"] = left
+        remove_tree(tdir)
+        os.makedirs(tdir)
+        # a directory of its own for this attempt: nothing an earlier one left can write into it
+        here = tempfile.mkdtemp(prefix="a", dir=tdir)
+        try:
+            body(here)
+        except Exception:
+            res["error"] = traceback.format_exc()[-3000:]
+        res["secs"] = round(time.time() - t_start, 1)
+        write_result(out_path, res)
+        if not os.environ.get("GHOST_KEEP"):
+            remove_tree(tdir)
+        return None
+    finally:
+        os.close(lock)
+
+
 def run_task(args) -> str:
     task_file, out_dir, timeout_scale = args
     with open(task_file, "rb") as fh:
         d = pickle.load(fh)
     meta, trajs = d["meta"], d["trajs"]
     iid = meta["instance_id"]
-    out_path = os.path.join(out_dir, iid + ".json")
-    if finished(out_path):
-        return f"{iid}: cached"
-    os.makedirs(task_dir(iid), exist_ok=True)
-    lock = task_lock(task_dir(iid) + ".lock")
-    if lock is None:
-        return f"{iid}: skipped, another dyn_run is running it"
-    try:
-        if finished(out_path):  # another dyn_run finished it since the check above
-            return f"{iid}: cached"
-        t_start = time.time()
-        res: dict = {"instance_id": iid, "repo": meta["repo"], "stage": "start"}
-        # an earlier attempt's runs still going (its dyn_run was killed mid-task): stopped, else
-        # they load the machine and write into what they left
-        left = stop_processes(below=task_runs(iid))
-        if left:
-            res["stopped_leftovers"] = left
-        remove_tree(task_dir(iid))
-        os.makedirs(task_dir(iid))
-        # a directory of its own for this attempt: nothing an earlier one left can write into it
-        work = tempfile.mkdtemp(prefix="a", dir=task_dir(iid))
-        try:
-            _run(meta, trajs, work, res, timeout_scale, out_dir)
-        except Exception:
-            res["error"] = traceback.format_exc()[-3000:]
-        res["secs"] = round(time.time() - t_start, 1)
-        write_result(out_path, res)
-        if not os.environ.get("GHOST_KEEP"):
-            remove_tree(task_dir(iid))
-        return f"{iid}: {res['stage']} {res.get('valid')} {res['secs']}s"
-    finally:
-        os.close(lock)
+    res: dict = {"instance_id": iid, "repo": meta["repo"], "stage": "start"}
+    why = attempt(iid, os.path.join(out_dir, iid + ".json"), res,
+                  lambda work: _run(meta, trajs, work, res, timeout_scale, out_dir))
+    if why:
+        return f"{iid}: {why}"
+    return f"{iid}: {res['stage']} {res.get('valid')} {res['secs']}s"
 
 
 def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0,
@@ -807,12 +826,13 @@ def main() -> None:
 
 # -- task processes -------------------------------------------------------------------------------
 
-STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM}
+# Ctrl-C (SIGINT) and a hangup (SIGHUP, the terminal closed) reach every process of dyn_run's
+# process group: the supervisor, its task processes and the helpers they wait on (git, uv).
+STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 
 
 def _exit_on_signal(signum, frame):
-    # SIGTERM ends the process through its finally clauses: run_watched stops the run in flight,
-    # the supervisor its task processes
+    # SIGTERM and SIGHUP end the supervisor through its finally clause, which stops its task processes
     raise SystemExit(128 + signum)
 
 
@@ -820,11 +840,27 @@ def _no_op(signum, frame):
     pass
 
 
-def _task_process(job, conn, parent: int) -> None:
-    # Ctrl-C is the supervisor's: it stops the task. Caught, not ignored: an ignored signal stays
-    # ignored across exec, in every test the task runs.
-    signal.signal(signal.SIGINT, _no_op)
-    signal.signal(signal.SIGTERM, _exit_on_signal)
+def _stop_task(signum, frame):
+    # A stop signal ends a task process through its finally clauses: run_watched stops the run in
+    # flight, and attempt saves nothing. Later ones do nothing, so as not to cut that short: after
+    # Ctrl-C comes the supervisor's SIGTERM (and SIGKILL, after the grace period).
+    for s in STOP_SIGNALS:
+        if signal.getsignal(s) is _stop_task:
+            signal.signal(s, _no_op)
+    raise SystemExit(128 + signum)
+
+
+def _task_process(job, conn, parent: int, run=None) -> None:
+    # Every stop signal ends the task (_stop_task). Ctrl-C and a hangup reach the helpers it waits
+    # on (git, uv) too; if the task process outlived them, it would record their failure as the
+    # task's result, which the next dyn_run takes for finished. Caught, not ignored, so the tests
+    # the task runs get the default handlers (an ignored signal stays ignored across exec). But a
+    # signal dyn_run was started to ignore (SIGHUP under nohup, SIGINT in a background job) stays
+    # ignored, in the helpers and tests too, as it did before; SIGTERM, the supervisor's, always
+    # stops the task.
+    for s in STOP_SIGNALS:
+        if s == signal.SIGTERM or signal.getsignal(s) != signal.SIG_IGN:
+            signal.signal(s, _stop_task)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     try:  # SIGTERM when the supervisor dies, even by SIGKILL (Linux's PR_SET_PDEATHSIG)
         import ctypes
@@ -833,25 +869,37 @@ def _task_process(job, conn, parent: int) -> None:
         pass
     if os.getppid() != parent:  # it died before that
         raise SystemExit(128 + signal.SIGTERM)
-    conn.send(run_task(job))
+    conn.send((run or run_task)(job))
 
 
-def _task_id(job) -> str:
+def task_id(job) -> str:
+    """The instance id of a job: its first item is the task's pickle, TASKS_DIR/<iid>.pkl."""
     return os.path.basename(job[0])[:-len(".pkl")]
 
 
-def _task_lock_after(iid: str) -> Optional[int]:
-    """The lock of a task whose process has ended, or None if another dyn_run has taken the task
+def sweep_task(iid: str, work: Optional[str] = None) -> int:
+    """Stop what the runs of a task's earlier attempts left running (a task process killed mid-run
+    leaves its run going), and remove the TMPDIRs they left outside the task's work directory
+    (runner.run_tmpdirs). Returns how many processes it stopped."""
+    left = stop_processes(below=task_runs(iid, work))
+    for t in run_tmpdirs(task_dir(iid, work)):
+        remove_tree(t)
+    return left
+
+
+def _task_lock_after(iid: str, work: Optional[str] = None) -> Optional[int]:
+    """The lock of a task whose process has ended, or None if another process has taken the task
     up since: what its runs leave is then its own."""
-    os.makedirs(os.path.abspath(WORK), exist_ok=True)
-    return task_lock(task_dir(iid) + ".lock")
+    os.makedirs(os.path.abspath(work or WORK), exist_ok=True)
+    return task_lock(task_dir(iid, work) + ".lock")
 
 
-def _worker_died(job, code: Optional[int]) -> str:
+def _worker_died(job, code: Optional[int], work: Optional[str] = None, result=None) -> str:
     """A task process that ended without finishing its task (the OOM killer, a crash): what is
-    left of its runs is stopped, and the task's result says how it ended (the next dyn_run runs
-    it again)."""
-    iid, out_path = _task_id(job), os.path.join(job[1], _task_id(job) + ".json")
+    left of its runs is stopped and removed, and the task's result says how it ended (the next
+    invocation runs it again)."""
+    iid = task_id(job)
+    out_path = result(job) if result else os.path.join(job[1], iid + ".json")
     if code is not None and code < 0:
         try:
             how = "signal " + signal.Signals(-code).name
@@ -859,24 +907,24 @@ def _worker_died(job, code: Optional[int]) -> str:
             how = f"signal {-code}"
     else:
         how = f"exit code {code}"
-    lock = _task_lock_after(iid)
+    lock = _task_lock_after(iid, work)
     if lock is None:
-        return f"{iid}: worker_died ({how}); another dyn_run is running the task now"
+        return f"{iid}: worker_died ({how}); another process is running the task now"
     try:
-        left = stop_processes(below=task_runs(iid))
+        left = sweep_task(iid, work)
         if not os.path.exists(out_path):
             write_result(out_path, {"instance_id": iid, "stage": "worker_died", "stopped_leftovers": left,
                                     "error": f"the task's process ended by {how} before the task finished"})
         if not os.environ.get("GHOST_KEEP"):
-            remove_tree(task_dir(iid))
+            remove_tree(task_dir(iid, work))
     finally:
         os.close(lock)
     return f"{iid}: worker_died ({how})"
 
 
-def _stop_tasks(running: dict) -> None:
+def _stop_tasks(running: dict, work: Optional[str] = None) -> None:
     """Stop the task processes still running: SIGTERM (each stops its run and exits), SIGKILL
-    after a grace period; then whatever their runs left."""
+    after a grace period; then whatever their runs left (sweep_task)."""
     if not running:
         return
     old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)  # a second Ctrl-C must not cut this short
@@ -891,21 +939,31 @@ def _stop_tasks(running: dict) -> None:
                 p.kill()
                 p.join()
             conn.close()
-            lock = _task_lock_after(_task_id(job))
+            lock = _task_lock_after(task_id(job), work)
             if lock is not None:
                 try:
-                    stop_processes(below=task_runs(_task_id(job)))
+                    sweep_task(task_id(job), work)
                 finally:
                     os.close(lock)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
 
-def supervise(jobs: list, workers: int) -> None:
-    """Run each job (run_task's argument) in a process of its own, ``workers`` at a time, and print
-    what each returns. A task process that dies without finishing its task is recorded and the
-    others go on (multiprocessing.Pool would wait for its task for ever)."""
-    was = signal.signal(signal.SIGTERM, _exit_on_signal)
+def supervise(jobs: list, workers: int, run=None, work: Optional[str] = None, result=None) -> None:
+    """Run ``run(job)`` (run_task by default) for each job in a process of its own, ``workers`` at a
+    time, and print what each returns. A job's first item is the task's pickle (task_id); its work
+    directory is below ``work`` (GHOST_WORK by default) and its result at ``result(job)`` (by
+    default in the directory that is the job's second item). A task process that dies without
+    finishing its task is recorded and the others go on (multiprocessing.Pool would wait for its
+    task for ever).
+
+    SIGTERM, Ctrl-C (KeyboardInterrupt) and a hangup (SIGHUP, unless it was ignored when this
+    started, as under nohup) end the supervisor through its finally clause, which stops the task
+    processes still running."""
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    for s, h in handlers.items():
+        if s == signal.SIGTERM or h != signal.SIG_IGN:
+            signal.signal(s, _exit_on_signal)
     ctx = multiprocessing.get_context("fork")
     todo, running = list(jobs), {}
     try:
@@ -913,7 +971,7 @@ def supervise(jobs: list, workers: int) -> None:
             while todo and len(running) < max(1, workers):
                 job = todo.pop(0)
                 r, w = ctx.Pipe(duplex=False)
-                p = ctx.Process(target=_task_process, args=(job, w, os.getpid()))
+                p = ctx.Process(target=_task_process, args=(job, w, os.getpid(), run))
                 # the task process sets its own handlers before it takes a stop signal
                 old = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
                 try:
@@ -932,12 +990,14 @@ def supervise(jobs: list, workers: int) -> None:
                     pass
                 r.close()
                 p.join()
-                print(msg if msg is not None else _worker_died(job, p.exitcode), flush=True)
+                print(msg if msg is not None else _worker_died(job, p.exitcode, work, result), flush=True)
     finally:
         try:
-            _stop_tasks(running)
+            _stop_tasks(running, work)
         finally:
-            signal.signal(signal.SIGTERM, was)
+            for s, h in handlers.items():
+                if h is not None:
+                    signal.signal(s, h)
 
 
 if __name__ == "__main__":

@@ -25,8 +25,12 @@ As in the audit, a task that does not install, or whose environment does not rep
 is a task whose real base or gold run the harness stopped (at the timeout, or for a storm of
 records), which the audit's harness would have graded: such a run gives no verdict. So is an agent
 patch that the real checkout cannot take (neither `git apply` nor `patch` applies it): it has no
-real verdict to compare with, so no reconstruction grades it. A task whose process dies before it
-finishes is recorded with stage `worker_died`, and running the command again runs it again.
+real verdict to compare with, so no reconstruction grades it. A task whose verifier footprint is
+degenerate (the traced run was stopped or killed, gave no status for a required test that the plain
+run gave one, or ran its tests with nothing traced; `dyn_run.py` lists the footprint in
+`footprint_degenerate`) is left out of the regimes built from that footprint, and counted
+(`scripts/heldout_report.py`). A task whose process dies before it finishes is recorded with stage
+`worker_died`, and running the command again runs it again.
 
 ## Harness
 

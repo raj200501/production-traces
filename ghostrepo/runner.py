@@ -494,7 +494,8 @@ def lost_records(out: str, kinds: Container[str]) -> list[tuple[str, str]]:
 
 def remove_tree(path: str) -> None:
     """Remove a directory a run used, with whatever the run left in it (directories it took the
-    write or search permission from included)."""
+    write or search permission from included). A link is removed, never followed: chmod would
+    change its target, outside the directory."""
     shutil.rmtree(path, ignore_errors=True)
     if os.path.lexists(path) and not os.path.islink(path):
         try:
@@ -503,11 +504,41 @@ def remove_tree(path: str) -> None:
             pass
         for dp, dns, _ in os.walk(path):  # top down: each directory is opened up before it is entered
             for d in dns:
+                p = os.path.join(dp, d)
+                if os.path.islink(p):  # os.walk lists links to directories here, and does not enter them
+                    continue
                 try:
-                    os.chmod(os.path.join(dp, d), 0o700)
+                    os.chmod(p, 0o700)
                 except OSError:
                     pass
         shutil.rmtree(path, ignore_errors=True)
+
+
+# A run's directory (TaskEnv.run_tests) holds the path of its TMPDIR, which is outside the work
+# directory: a sweep after the process that ran it was killed finds it there (run_tmpdirs).
+TMP_RECORD = "tmpdir"
+_TMP_NAME = re.compile(r"g[a-z0-9_]{8}")  # what mkdtemp(prefix="g") names, and nothing else
+
+
+def run_tmpdirs(work: str) -> list[str]:
+    """The TMPDIRs that runs in ``work`` (a TaskEnv's work directory, or a directory of them) made
+    outside it and did not remove: their process was killed. Only a directory that run_tests could
+    have made counts (named by mkdtemp, in this process's temporary directory, not a link): a test
+    can write the record."""
+    base = os.path.abspath(tempfile.gettempdir())
+    w = glob.escape(work)
+    out = []
+    for rec in sorted(glob.glob(os.path.join(w, "runs", "*", TMP_RECORD))
+                      + glob.glob(os.path.join(w, "*", "runs", "*", TMP_RECORD))):
+        try:
+            with open(rec, encoding="utf-8", errors="replace") as fh:
+                t = fh.read()
+        except OSError:
+            continue
+        if (os.path.isabs(t) and os.path.dirname(t) == base and _TMP_NAME.fullmatch(os.path.basename(t))
+                and os.path.isdir(t) and not os.path.islink(t)):
+            out.append(t)
+    return out
 
 
 def python_text(tree: str) -> str:
@@ -962,7 +993,7 @@ class TaskEnv:
         Every run has a hit log of its own (in a directory of its own under the work directory)
         and a temporary directory of its own (TMPDIR, where pytest makes its basetemp): no run
         reads another's records or cleans another's temporary files. Both are removed after the
-        run."""
+        run; if this process is killed first, the run's directory names the TMPDIR (run_tmpdirs)."""
         runs = os.path.join(os.path.abspath(self.work), "runs")
         os.makedirs(runs, exist_ok=True)
         run_dir = tempfile.mkdtemp(prefix="run", dir=runs)
@@ -970,6 +1001,8 @@ class TaskEnv:
         # path (at most 107 bytes) below it stays as short as under /tmp
         tmp = tempfile.mkdtemp(prefix="g")
         try:
+            with open(os.path.join(run_dir, TMP_RECORD), "w", encoding="utf-8") as fh:
+                fh.write(tmp)
             return self._run_tests(tree, test_files, known, timeout, trace_out, open_log, patchfail,
                                    os.path.join(run_dir, "hits.log"), tmp)
         finally:

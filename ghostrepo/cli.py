@@ -12,7 +12,9 @@ would need for a verdict.
 A *world* is JSON: {"lines": {path: {lineno: text}}, "lengths": {path: n}, "exists": [path]}.
 ``world`` reads SWE-agent trajectories (lists of {"role", "text"} messages); several are stitched
 into one world. ``footprint`` runs the tests of a real checkout under a line tracer and writes the
-world a repository owner would disclose for the tests to run as they do there. ``build`` writes a
+world a repository owner would disclose for the tests to run as they do there; a run that did not
+run its tests to the end (the timeout, a signal, pytest's exit status above 1) or whose tests ran
+with nothing traced writes none, and exits with a non-zero status. ``build`` writes a
 loud reconstruction: every unknown line raises when executed, unknown modules raise on import,
 and lookups of names a partial module may lack are logged. ``grade`` applies a patch to what the
 reconstruction knows, runs the tests, and answers pass, fail, or abstain (the run reached
@@ -211,6 +213,23 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     executed = TaskEnv.trace_lines(trace_out)
     records = TaskEnv.open_records(open_log)
     shutil.rmtree(tmp, ignore_errors=True)
+    res = summarize(out)
+    # A run whose pytest status is not 0 or 1 did not run its tests to the end: stopped at the
+    # timeout or killed (then the tracer, which writes at exit, wrote nothing), interrupted, or
+    # ended by an error or by finding no tests. A run whose tests ran while the tracer saw nothing
+    # (another tracer took over: pytest-cov) has no trace either, and every file it opened would be
+    # disclosed whole, code the tests never ran included. Neither is what the tests execute: no world.
+    why = None
+    if rc not in (0, 1):
+        why = ("the tests did not finish within --timeout" if out.endswith("\nTIMEOUT") else
+               f"the tests did not run to the end (pytest's exit status {rc})")
+    elif not executed and a.grain != "file" and (res["passed"] or res["failed"]):
+        why = "the tests ran but the line tracer recorded nothing (another tracer, such as pytest-cov's, replaced it)"
+    if why:
+        print(f"ghostrepo footprint: {why}: no world written", file=sys.stderr)
+        print(json.dumps({"error": why, "tests_passed": len(res["passed"]),
+                          "tests_failed": len(res["failed"]) + len(res["errors"])}))
+        return rc if isinstance(rc, int) and rc > 1 else 1
     all_paths: set[str] = set()
     for dp, dns, fns in os.walk(repo):
         dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
@@ -256,11 +275,10 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
-    res = summarize(out)
     print(json.dumps({"tests_passed": len(res["passed"]), "tests_failed": len(res["failed"]) + len(res["errors"]),
                       "files": len(lines), "disclosed_bytes": disclosed, "repo_bytes": total_bytes,
                       "disclosed_frac": round(disclosed / max(1, total_bytes), 4)}))
-    return 0 if rc in (0, 1) else rc
+    return 0
 
 
 # -- grade ------------------------------------------------------------------------------------

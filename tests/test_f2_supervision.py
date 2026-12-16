@@ -9,11 +9,21 @@ S1 an interrupted dyn_run left its runs in flight running unsupervised, and the 
    dyn_run and left no trace of the task; S7 runs shared /tmp, and opens relative to a directory
    descriptor were logged against the reconstruction's root; S8 a record the hooks could not write
    was dropped with nothing to show for it.
+
+A review of those fixes found more: a task process that ignored Ctrl-C outlived the helper it waited
+on and recorded the helper's failure as the task's result; ask_run ran its tasks in a pool, with no
+lock and no sweep, that SIGTERM left running; a hangup killed the task processes and left their runs
+going; ghostrepo footprint wrote a world from a run that did not finish; the held-out report did not
+count the tasks a degenerate footprint leaves out; removing a run's directory changed permissions
+outside it through a link; a stub import read from the output was neither asked for nor answered; a
+task process killed mid-run left its run's TMPDIR.
 """
 import json
 import os
 import pickle
+import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +37,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import dyn_run  # noqa: E402
+from ghostrepo import runner  # noqa: E402
 from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo  # noqa: E402
 from ghostrepo.runner import SIGNAL_CORE, SIGNAL_MAIN, SITE_EXTRA, TaskEnv, run_watched  # noqa: E402
 
@@ -236,89 +247,191 @@ def test_a_task_started_again_first_stops_what_an_earlier_attempt_left_running(t
 
 STUB_MAIN = """
 import os, signal, sys, time
+if {nohup}:  # as nohup starts it
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
 sys.path.insert(0, {root!r})
 sys.path.insert(0, {scripts!r})
 import dyn_run
+import {script} as script
+from ghostrepo.runner import run_watched, sh
 
 
-def run_task(args):
-    task_file, out_dir, scale = args
+def task(args):
+    task_file, out_dir = args[0], args[-2]
     iid = os.path.basename(task_file)[:-4]
-    with open(os.path.join(out_dir, iid + ".started"), "w") as fh:
+    mark = os.path.join(out_dir, iid)
+    with open(mark + ".started", "w") as fh:
         fh.write(str(os.getpid()))
     if iid == {dies!r}:
         os.kill(os.getpid(), signal.SIGKILL)  # the OOM killer
-    time.sleep({secs})
-    with open(os.path.join(out_dir, iid + ".json"), "w") as fh:
-        fh.write('{{"instance_id": "%s", "stage": "done"}}' % iid)
+    if iid in ("t0", "t2"):
+        # a helper in dyn_run's process group, as git and uv are (TaskEnv.checkout, install), whose
+        # failure the task records as its result
+        rc, out = sh(["sh", "-c", 'echo $$ > "$0"; exec sleep {secs}', mark + ".helper"])
+        if rc != 0:
+            dyn_run.write_result(mark + ".json", {{"instance_id": iid, "stage": "start", "error": "rc %s" % rc}})
+            return iid + ": failed"
+    else:
+        # a test run, in a session of its own (its hit log below the task's work directory)
+        log = os.path.join(os.path.abspath(script.WORK), iid, "a1", "runs", "r1", "hits.log")
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        code = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep({secs})"
+        run_watched([sys.executable, "-c", code, mark + ".run"], env=dict(os.environ, GHOST_HIT_LOG=log),
+                    timeout=60, hit_log=log)
+    dyn_run.write_result(mark + ".json", {{"instance_id": iid, "stage": "done"}})
     return iid + ": done"
 
 
-dyn_run.run_task = run_task
-dyn_run.task_python = lambda: "stub"
-dyn_run.WORK = {work!r}
-sys.argv = ["dyn_run.py", {tasks!r}, {out!r}, "--workers", "2"]
-dyn_run.main()
+script.{entry} = task
+script.task_python = lambda: "stub"
+script.WORK = {work!r}
+sys.argv = [{script!r}, *{args!r}, "--workers", "2"]
+script.main()
 """
 
 
-def _stub_main(tmp_path, dies="", secs=3.0):
+def _stub_main(tmp_path, dies="", secs=3.0, script="dyn_run", nohup=False):
+    """dyn_run (or ask_run) on four stub tasks, two at a time: t0 and t2 wait on a helper (git or uv
+    in the audit), t1 and t3 on a test run. Each writes OUT/<iid>.started (its pid), .helper or .run
+    (the pid of what it waits on), and its result once that ends."""
     tasks, out = tmp_path / "tasks", tmp_path / "out"
     tasks.mkdir()
     out.mkdir()
     (tasks / "order.json").write_text(json.dumps(["t0", "t1", "t2", "t3"]))
-    script = STUB_MAIN.format(root=ROOT, scripts=os.path.join(ROOT, "scripts"), tasks=str(tasks), out=str(out),
-                              dies=dies, secs=secs, work=str(tmp_path / "work"))
-    return [sys.executable, "-c", script], out
+    args = [str(tasks), str(out)] if script == "dyn_run" else [str(tasks), str(tmp_path / "audit"), str(out)]
+    code = STUB_MAIN.format(root=ROOT, scripts=os.path.join(ROOT, "scripts"), script=script, args=args,
+                            entry="run_task" if script == "dyn_run" else "ask_task", dies=dies, secs=secs,
+                            work=str(tmp_path / "work"), nohup=nohup)
+    return [sys.executable, "-c", code], out
 
 
-@pytest.mark.parametrize("how", ["SIGTERM", "SIGKILL", "Ctrl-C"])
-def test_stopping_dyn_run_stops_the_tasks_it_runs(tmp_path, how):
+def _pids(out, *suffixes) -> list:
+    pids = []
+    for f in sorted(os.listdir(out)):
+        if f.endswith(suffixes):
+            try:
+                pids.append(int(open(out / f).read()))
+            except ValueError:  # being written
+                pass
+    return pids
+
+
+STOPS = {"SIGTERM": lambda main: main.send_signal(signal.SIGTERM), "SIGKILL": lambda main: main.kill(),
+         # what a terminal sends to the job's process group on Ctrl-C, and when it closes
+         "Ctrl-C": lambda main: os.killpg(main.pid, signal.SIGINT),
+         "hangup": lambda main: os.killpg(main.pid, signal.SIGHUP)}
+
+
+@pytest.mark.parametrize("script,how", [("dyn_run", h) for h in STOPS]
+                         + [("ask_run", "SIGTERM"), ("ask_run", "Ctrl-C")])
+def test_stopping_dyn_run_stops_the_tasks_it_runs(tmp_path, script, how):
     """dyn_run stopped (kill, a scheduler, the OOM killer) left its pool workers running: they
-    finished their tasks, unsupervised, while a relaunch could start the same tasks. Ctrl-C reaches
-    every process of the terminal's process group, so its case passed before this change too; it
-    guards that the task processes, which ignore SIGINT, still stop with dyn_run."""
-    cmd, out = _stub_main(tmp_path)
+    finished their tasks, unsupervised, while a relaunch could start the same tasks; so did ask_run,
+    whose relaunch also deleted and rebuilt the directory an orphan was running in. A task process
+    that ignored Ctrl-C outlived the helper it waited on (a helper is in the terminal's process
+    group) and could record the helper's failure as its result, which the next dyn_run took for
+    finished; a hangup killed the task processes without stopping their runs. Every stopped task
+    must end without a result, with what it waited on, long before that would have ended by itself."""
+    cmd, out = _stub_main(tmp_path, secs=60.0, script=script)
     main = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL)
-    started = []
     try:
         t0 = time.monotonic()
-        while len(started) < 2:
+        while len(_pids(out, ".helper", ".run")) < 2:  # t0 waits on its helper, t1 on its run
             assert time.monotonic() - t0 < 60, "no task started"
-            started = sorted(f for f in os.listdir(out) if f.endswith(".started"))
             time.sleep(0.05)
         time.sleep(0.3)
-        {"SIGTERM": lambda: main.send_signal(signal.SIGTERM), "SIGKILL": main.kill,
-         "Ctrl-C": lambda: os.killpg(main.pid, signal.SIGINT)}[how]()
+        STOPS[how](main)
         main.wait(timeout=60)
-        time.sleep(4.0)  # longer than a task takes
+        for pid in _pids(out, ".started", ".helper", ".run"):
+            assert _gone(pid, 10), "still running"
+        # with them gone, nothing is left to write a result
         assert not [f for f in os.listdir(out) if f.endswith(".json")]
-        for f in started:
-            assert _gone(int(open(out / f).read()), 5)
     finally:
         main.kill()
-        for f in started:
+        for pid in _pids(out, ".started", ".helper", ".run"):
             try:
-                os.kill(int(open(out / f).read()), signal.SIGKILL)
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def test_under_nohup_a_hangup_stops_nothing(tmp_path):
+    """nohup starts dyn_run with SIGHUP ignored: its tasks, the helpers they wait on and their runs
+    go on through a hangup and record their results."""
+    cmd, out = _stub_main(tmp_path, secs=1.0, nohup=True)
+    main = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE, text=True)
+    try:
+        t0 = time.monotonic()
+        while len(_pids(out, ".helper", ".run")) < 2:
+            assert time.monotonic() - t0 < 60, "no task started"
+            time.sleep(0.05)
+        os.killpg(main.pid, signal.SIGHUP)
+        assert main.wait(timeout=60) == 0
+        got = {f[:-5]: json.load(open(out / f)) for f in os.listdir(out) if f.endswith(".json")}
+        assert {k: v["stage"] for k, v in got.items()} == dict.fromkeys(["t0", "t1", "t2", "t3"], "done")
+    finally:
+        main.kill()
+
+
+TASK_ON_A_HELPER = """
+import multiprocessing, os, sys
+sys.path.insert(0, {root!r})
+sys.path.insert(0, {scripts!r})
+import dyn_run
+from ghostrepo.runner import sh
+
+
+def run_task(job):
+    # what TaskEnv.checkout does: wait on git read-tree, and record its failure
+    rc, out = sh(["sh", "-c", 'echo $$ > "$0"; exec sleep 60', {helper!r}])
+    dyn_run.write_result({result!r}, {{"instance_id": "t0", "stage": "start", "error": "read-tree rc %s" % rc}})
+    return "t0: start"
+
+
+dyn_run.run_task = run_task
+r, w = multiprocessing.Pipe(duplex=False)
+dyn_run._task_process(("t0.pkl", ".", 1.0), w, os.getppid())
+"""
+
+
+def test_ctrl_c_stops_a_task_process_before_it_records_the_failure_of_the_helper_it_waits_on(tmp_path):
+    """Ctrl-C reaches the task process and the helper it waits on, which dies of it. The task
+    process ignored the signal, saw the helper fail and recorded that as the task's result, unless
+    the supervisor's SIGTERM came first: a result the next dyn_run takes for finished. Here the
+    supervisor's SIGTERM never comes."""
+    helper, result = str(tmp_path / "helper.pid"), str(tmp_path / "t0.json")
+    task = subprocess.Popen([sys.executable, "-c", TASK_ON_A_HELPER.format(
+        root=ROOT, scripts=os.path.join(ROOT, "scripts"), helper=helper, result=result)], start_new_session=True)
+    try:
+        _wait_for(helper)
+        os.killpg(task.pid, signal.SIGINT)  # what a terminal sends on Ctrl-C (dyn_run is in that group too)
+        assert task.wait(timeout=60) == 128 + signal.SIGINT
+        assert not os.path.exists(result)
+        assert _gone(int(open(helper).read()), 5)
+    finally:
+        task.kill()
+        if os.path.exists(helper):
+            try:
+                os.kill(int(open(helper).read()), signal.SIGKILL)
             except (OSError, ValueError):
                 pass
 
 
 def test_the_runs_of_a_task_process_get_the_default_signal_handlers(tmp_path, monkeypatch, capsys):
-    """A task process takes no Ctrl-C (its supervisor stops it) and turns SIGTERM into an exit; the
-    tests it runs must not inherit either. An ignored signal stays ignored across exec, and a test
-    of a program's Ctrl-C handling would then fail in the real checkout and the reconstruction
-    alike."""
+    """A task process turns Ctrl-C, SIGTERM and a hangup into an exit; the tests it runs must not
+    inherit that. An ignored signal stays ignored across exec, and a test of a program's Ctrl-C
+    handling would then fail in the real checkout and the reconstruction alike."""
     code = ("import signal; print(signal.getsignal(signal.SIGINT) is signal.default_int_handler, "
-            "signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)")
+            "signal.getsignal(signal.SIGTERM) == signal.SIG_DFL, signal.getsignal(signal.SIGHUP) == signal.SIG_DFL)")
     monkeypatch.setattr(dyn_run, "run_task", lambda job: run_watched([sys.executable, "-c", code], timeout=60)[1])
-    term = signal.getsignal(signal.SIGTERM)
+    was = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
     try:
         dyn_run.supervise([(str(tmp_path / "t0.pkl"), str(tmp_path), 1.0)], 1)
     finally:
-        assert signal.getsignal(signal.SIGTERM) is term
-        signal.signal(signal.SIGTERM, term)
-    assert capsys.readouterr().out.split() == ["True", "True"]
+        for s, h in was.items():
+            assert signal.getsignal(s) is h
+            signal.signal(s, h)
+    assert capsys.readouterr().out.split() == ["True", "True", "True"]
 
 
 # --- S2: processes that leave the run's process group ---------------------------------------------
@@ -503,6 +616,64 @@ def test_a_task_whose_real_base_or_gold_run_was_stopped_does_not_reproduce(scrip
     assert res[f"real_{kind}"]["rc"] == "timeout"
 
 
+FP_REPO = {"pkg/__init__.py": "",
+           "pkg/core.py": "def used():\n    return 1\n\n\ndef never_called():\n    return 'never run'\n"}
+
+
+def _footprint(repo, world, *args):
+    return subprocess.run([sys.executable, "-m", "ghostrepo", "footprint", str(repo), "-o", str(world), *args,
+                           "--", "-q", "tests"], env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True,
+                          text=True, timeout=300)
+
+
+def test_ghostrepo_footprint_writes_no_world_from_a_run_that_did_not_finish(tmp_path):
+    """ghostrepo footprint wrote the world of a run stopped at its timeout: the tracer writes at
+    exit, so the trace was empty and every file the run opened was disclosed whole, code the tests
+    never ran included, while the summary said 0 passed and 0 failed."""
+    repo, world = tmp_path / "repo", tmp_path / "world.json"
+    _write(repo, dict(FP_REPO, **{"tests/test_slow.py": "import time\nfrom pkg.core import used\n\n\n"
+                                                        "def test_used():\n    assert used() == 1\n"
+                                                        "    time.sleep(120)\n"}))
+    p = _footprint(repo, world, "--timeout", "4")
+    assert p.returncode != 0 and not world.exists(), p.stdout
+    assert "did not finish" in json.loads(p.stdout.splitlines()[-1])["error"]
+
+
+def test_ghostrepo_footprint_writes_no_world_when_the_tracer_recorded_nothing(tmp_path, monkeypatch):
+    """Tests that ran while the line tracer saw nothing (pytest-cov's tracer replaces it) would
+    disclose every file they opened whole."""
+    from ghostrepo import cli
+
+    repo, world = tmp_path / "repo", tmp_path / "world.json"
+    _write(repo, dict(FP_REPO, **{"tests/test_ok.py": "from pkg.core import used\n\n\n"
+                                                      "def test_used():\n    assert used() == 1\n"}))
+    with monkeypatch.context() as m:
+        m.setattr(cli.TaskEnv, "trace_lines", staticmethod(lambda trace_out: {}))
+        assert cli.main(["footprint", str(repo), "-o", str(world), "--", "-q", "tests"]) == 1
+    assert not world.exists()
+    p = _footprint(repo, world)  # traced: what ran, and nothing of never_called
+    assert p.returncode == 0, p.stderr
+    lines = json.loads(world.read_text())["lines"]["pkg/core.py"]
+    assert "    return 1" in lines.values() and "    return 'never run'" not in lines.values()
+
+
+def test_the_held_out_report_counts_the_tasks_a_degenerate_footprint_leaves_out(tmp_path, capsys, monkeypatch):
+    """A footprint whose traced run did not finish leaves its task out of the footprint regimes
+    (fp_both_funcs is a primary measure); analyze_dyn counted those tasks, the held-out report did
+    not."""
+    import heldout_report
+
+    (tmp_path / "a.json").write_text(json.dumps({
+        "instance_id": "a", "repo": "o/a", "stage": "done", "candidates": [],
+        "footprint_degenerate": ["gold", "gold_funcs"], "regimes": {"fp_gold": {}, "fp_both_funcs": {}}}))
+    r = heldout_report.report(str(tmp_path))
+    assert r["tasks"]["excluded_degenerate_footprint"] == {"fp_gold": 1, "fp_both_funcs": 1}
+    assert r["fp_both_funcs"]["n_tasks"] == 0 and r["fp_both_funcs"]["n_excluded_degenerate_footprint"] == 1
+    monkeypatch.setattr(sys, "argv", ["heldout_report.py", str(tmp_path)])
+    heldout_report.main()
+    assert "over 0 tasks (1 more left out: a degenerate footprint)" in capsys.readouterr().out
+
+
 # --- S4: a child Python that inherits a changed environment -----------------------------------------
 
 CHILD_CASES = {
@@ -586,7 +757,7 @@ def test_a_dead_task_process_leaves_a_task_another_dyn_run_took_up_alone(tmp_pat
                            env=dict(os.environ, GHOST_HIT_LOG=os.path.join(dyn_run.task_dir("t1"), "a1", "hits.log")))
     try:
         msg = dyn_run._worker_died((str(tmp_path / "t1.pkl"), str(out), 1.0), -signal.SIGKILL)
-        assert "another dyn_run" in msg and run.poll() is None
+        assert "another process is running the task" in msg and run.poll() is None
         assert not os.listdir(out) and os.path.isdir(dyn_run.task_dir("t1"))
         os.close(held)
         msg = dyn_run._worker_died((str(tmp_path / "t1.pkl"), str(out), 1.0), -signal.SIGKILL)
@@ -609,6 +780,49 @@ def test_a_task_whose_worker_died_is_run_again(tmp_path, monkeypatch):
     assert res["stage"] == "start" and "read-tree failed" in res["error"]
     (out / "acme__acme-1.json").write_text(json.dumps(dict(res, stage="done")))
     assert "cached" in dyn_run.run_task((_task_pickle(tmp_path), str(out), 1.0))
+
+
+def test_an_ask_run_task_is_attempted_as_a_dyn_run_task_is(tmp_path, monkeypatch):
+    """ask_run deleted and rebuilt its task's one work directory at every attempt, with no lock and
+    no sweep: a test run that its stopped ask_run left going ran on in the directory the next attempt
+    rebuilt, and a record of a dead task process counted as the task's result. Its tasks now run as
+    dyn_run's do (dyn_run.attempt)."""
+    import ask_run
+
+    work = str(tmp_path / "work")
+    monkeypatch.setattr(ask_run, "WORK", work)
+    monkeypatch.setattr(ask_run, "REPOS", str(tmp_path / "no-repos"))  # an attempt stops at its checkout
+    audit, out = tmp_path / "audit", tmp_path / "out"
+    audit.mkdir()
+    out.mkdir()
+    (audit / "acme__acme-1.json").write_text(json.dumps({"stage": "done"}))
+    job = (_task_pickle(tmp_path), str(audit), str(out), 1.0)
+    tdir = os.path.join(work, "acme__acme-1")  # its task directory (dyn_run.task_dir)
+    os.makedirs(tdir)
+    held = dyn_run.task_lock(tdir + ".lock")  # another ask_run's task process
+    try:
+        assert "skipped" in ask_run.ask_task(job) and not os.listdir(out)
+    finally:
+        os.close(held)
+    (out / "acme__acme-1.json").write_text(json.dumps({"instance_id": "acme__acme-1", "stage": "worker_died"}))
+    old_log = os.path.join(tdir, "a1", "runs", "r1", "hits.log")  # an earlier attempt's run, still going
+    os.makedirs(os.path.dirname(old_log))
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True,
+                            env=dict(os.environ, GHOST_HIT_LOG=old_log))
+    try:
+        assert "cached" not in ask_run.ask_task(job)
+        assert left.wait(timeout=10) is not None
+        res = json.load(open(out / "acme__acme-1.json"))
+        assert "read-tree failed" in res["error"] and res["stopped_leftovers"] == 1
+        assert not os.path.exists(tdir)
+    finally:
+        left.kill()
+    seen = []
+    monkeypatch.setattr(ask_run, "_ask", lambda meta, trajs, audit, here, res, scale: seen.append(here))
+    os.remove(out / "acme__acme-1.json")
+    ask_run.ask_task(job)
+    assert os.path.dirname(seen[0]) == tdir and not os.path.exists(tdir)  # a directory of the attempt's own
+    assert "cached" in ask_run.ask_task(job)
 
 
 # --- S7: temporary directories, and opens relative to a directory descriptor -----------------------
@@ -694,6 +908,93 @@ def test_every_run_has_a_temporary_directory_of_its_own(tmp_path, monkeypatch):
         assert len(t) <= len(tempfile.gettempdir()) + 12  # socket paths below it stay short
 
 
+SLOW = """import os, time
+
+def test_slow():
+    open(os.environ["F2_PIDS"], "w").write(str(os.getpid()))
+    time.sleep(120)
+"""
+
+
+def test_a_task_process_killed_mid_run_leaves_no_tmpdir(tmp_path, monkeypatch):
+    """A run's TMPDIR is beside the harness's temporary files, outside the work directory, and only
+    the process that made it removed it: after the OOM killer took a task process, the sweep
+    removed the task's work directory and left the TMPDIR, with what the run's tests wrote there."""
+    tmp, pids = tmp_path / "tmp", str(tmp_path / "test.pid")
+    tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(tmp))
+    monkeypatch.setattr(tempfile, "tempdir", None)  # read TMPDIR again
+    monkeypatch.setattr(dyn_run, "WORK", str(tmp_path / "work"))
+    tree = tmp_path / "tree"
+    _write(tree, {"tests/test_slow.py": SLOW})
+    work = os.path.join(dyn_run.task_dir("t1"), "a1")
+    worker = subprocess.Popen([sys.executable, "-c", f"""
+import sys; sys.path.insert(0, {ROOT!r})
+from ghostrepo.runner import TaskEnv
+env = TaskEnv({work!r}, "unused.git", "HEAD")
+env.py = sys.executable
+env.run_tests({str(tree)!r}, ["tests/test_slow.py"], set(), timeout=600)
+"""], env=dict(os.environ, F2_PIDS=pids))
+    try:
+        _wait_for(pids)
+        assert len(os.listdir(tmp)) == 1  # the run's TMPDIR
+        worker.kill()  # the OOM killer
+        worker.wait()
+        out = tmp_path / "out"
+        out.mkdir()
+        msg = dyn_run._worker_died((str(tmp_path / "t1.pkl"), str(out), 1.0), -signal.SIGKILL)
+        assert msg == "t1: worker_died (signal SIGKILL)"
+        assert _gone(int(open(pids).read()), 5)
+        assert os.listdir(tmp) == [] and not os.path.exists(dyn_run.task_dir("t1"))
+    finally:
+        worker.kill()
+        if os.path.exists(pids):
+            _kill_session(_session(int(open(pids).read()))) if _alive(int(open(pids).read())) else None
+
+
+def test_a_tmpdir_record_names_only_a_directory_the_run_could_have_made(tmp_path, monkeypatch):
+    """A test can write the record beside its hit log: what it names is removed only if it is a
+    directory mkdtemp names, in the harness's temporary directory, and not a link."""
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    own, link = tmp / "gabc_1234", tmp / "gzzzzzzzz"
+    own.mkdir()
+    os.symlink(tmp_path, link)
+    work = tmp_path / "work"
+    named = {"r1": str(own), "r2": str(tmp_path), "r3": str(link), "r4": str(tmp / "other"),
+             "r5": "gabc_1234", "r6": str(tmp_path / "gabc_1234")}
+    (tmp / "other").mkdir()
+    (tmp_path / "gabc_1234").mkdir()
+    for r, path in named.items():
+        rec = work / "a1" / "runs" / r / runner.TMP_RECORD
+        rec.parent.mkdir(parents=True)
+        rec.write_text(path)
+    assert runner.run_tmpdirs(str(work)) == [str(own)]
+
+
+def test_removing_a_tree_changes_nothing_outside_it_through_a_link(tmp_path, monkeypatch):
+    """remove_tree's second pass, for what the first left (as a user other than root, a directory a
+    test took the write bit from), opened up every directory os.walk listed, links to directories
+    included, and chmod follows a link: a test's link to the repository or the venv made it 0o700."""
+    outside, tree = tmp_path / "outside", tmp_path / "tree"
+    outside.mkdir()
+    os.chmod(outside, 0o755)
+    (tree / "sub").mkdir(parents=True)
+    os.symlink(outside, tree / "sub" / "link")
+    real, calls = shutil.rmtree, []
+
+    def first_leaves_it(path, *a, **k):  # as root, permissions cannot make rmtree fail
+        calls.append(path)
+        if len(calls) > 1:
+            real(path, *a, **k)
+
+    monkeypatch.setattr(runner.shutil, "rmtree", first_leaves_it)
+    runner.remove_tree(str(tree))
+    assert len(calls) == 2 and not os.path.lexists(tree)
+    assert stat.S_IMODE(os.stat(outside).st_mode) == 0o755
+
+
 # --- S8: a record the hooks cannot write -------------------------------------------------------------
 
 EXHAUST = ("import os, resource\n"
@@ -772,3 +1073,20 @@ def test_a_gap_or_stub_whose_record_was_lost_is_read_from_the_output(tmp_path):
     _write(good, {"tests/test_g.py": "from pkg.mod import f\n\n\ndef test_g():\n    assert f() == 42\n"})
     r = env.run_tests(str(good), ["tests/test_g.py"], {"tests/test_g.py::test_g"}, timeout=120)
     assert r["hits"] == {"gap": 1}, r["hits"]
+
+
+def test_a_stub_import_whose_record_was_lost_is_asked_for_and_answered_as_a_logged_one():
+    """A stub module's import read from the output (stub_out) asked for nothing and stayed a signal
+    after the owner answered that the repository has no such module: ghostrepo grade and ask_run
+    withheld the run's verdict for good."""
+    from ghostrepo.ask import blocks_verdict, drop_answered, requests_from_run
+
+    for kind in ("stub", "stub_out"):
+        line = kind + " pkg.extra"
+        assert requests_from_run([line], [], ".") == [("module", "pkg.extra")]
+        assert blocks_verdict({kind: 1}, [line])
+        hits, _ = drop_answered([line], [], {"mod:pkg.extra"})
+        assert hits == [] and not blocks_verdict({kind: 1}, hits)
+    # a gap read from the output gives no line to ask for: its run withholds its verdict
+    assert requests_from_run(["gap_out E   __GhostGap__: 2"], [], ".") == []
+    assert blocks_verdict({"gap_out": 1}, ["gap_out E   __GhostGap__: 2"])
