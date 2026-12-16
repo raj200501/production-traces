@@ -38,6 +38,7 @@ import random
 import re
 import shutil
 import signal
+import stat
 import tempfile
 import sys
 import time
@@ -285,14 +286,35 @@ def regime_ghost(world: dict, whole_files: set, binary: set, outputs: Iterable[s
     return g
 
 
+def take_modes(dst: str, tree: str) -> None:
+    """Give every file in ``dst`` (a regime's tree; not its manifests, nor a link) the execute bits
+    the same path has in the checkout ``tree``, where that is a regular file (not a link) with
+    any: what the reconstruction made of it (a stub, a module it has in part, a stand-in known to
+    exist) is written without them. Copies have them already."""
+    for dp, dns, fns in os.walk(dst):
+        dns[:] = [x for x in dns if x not in (".ghost_site", "__pycache__")]
+        for fn in fns:
+            d = os.path.join(dp, fn)
+            if fn.startswith(".ghost_") or os.path.islink(d):
+                continue
+            try:
+                st = os.lstat(os.path.join(tree, os.path.relpath(d, dst)))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode) and st.st_mode & 0o111:
+                os.chmod(d, os.stat(d).st_mode | (st.st_mode & 0o111))
+
+
 def write_regime(dst: str, tree: str, world: dict, whole_files: set, verifier: Iterable[str],
                  binary: Iterable[str], outputs: Iterable[str] = (), output_dirs: Iterable[str] = (),
-                 complete: bool = False, absent: Iterable[str] = ()) -> GhostRepo:
+                 complete: bool = False, absent: Iterable[str] = (), modes: bool = False) -> GhostRepo:
     """Build a regime in ``dst`` from the real checkout ``tree`` and return its reconstruction:
     first what every regime has whole, the ``verifier`` and ``binary`` files (a link to a directory
     among them only in the ``complete`` control) and what the install wrote (``outputs``, a link as
     a link, and ``output_dirs``: ``install_outputs``), then the
-    reconstruction of ``world`` (``regime_ghost``), then ``whole_files``. Unless the regime is
+    reconstruction of ``world`` (``regime_ghost``), then ``whole_files``. With ``modes``, every file
+    it made then has the execute bits the checkout's has (``take_modes``): a footprint's owner
+    discloses a file's mode with it, a trace shows none. Unless the regime is
     ``complete`` (with every file present, a package directory without an ``__init__.py`` has
     none), the package directories whose ``__init__.py`` is unknown are listed
     (``write_unknown_inits``): not the install's, nor those known to be ``absent``."""
@@ -317,6 +339,8 @@ def write_regime(dst: str, tree: str, world: dict, whole_files: set, verifier: I
     g.write(dst)  # with the install's directories regime_ghost keeps
     for p in whole_files:
         copy(p)
+    if modes:
+        take_modes(dst, tree)
     if not complete:
         write_unknown_inits(dst, set(absent) | set(output_dirs))  # the install's are as it left them
     return g
@@ -794,8 +818,11 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
 
     def build(name: str, world: dict, whole_files: set) -> tuple[str, dict]:
         dst = os.path.join(work, "regime_" + re.sub(r"[^\w]+", "_", name))
+        # the footprint regimes have the checkout's execute bits (a stub of a script the run only
+        # probed, a module it ran in part): what an owner discloses of a file includes its mode. A
+        # trace regime knows only what its trace showed; the control copies every file as it is
         g = write_regime(dst, tree, world, whole_files, V, W_bin, artifacts, artifact_dirs,
-                         complete=name == "control_full")
+                         complete=name == "control_full", modes=name.startswith("fp_"))
         kinds = g.summary()
         wit = sum(gf.witnessed for gf in g.files.values() if gf.path.endswith(".py"))
         kept = sum(gf.kept for gf in g.files.values() if gf.path.endswith(".py"))
