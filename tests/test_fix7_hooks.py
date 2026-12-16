@@ -82,8 +82,14 @@ def test_a_directory_copied_or_moved_below_a_missing_path_is_listed_as_a_gap(tmp
     r, hits = _go(py, tmp_path, b, script)
     assert r.stdout.split() == ["['a.html',", "'b.html',", "'c.html']"], (r.stdout, r.stderr)
     r, hits = _go(py, tmp_path, dst, script)
-    # on b3a7b85: ['a.html'] (what the reconstruction has of the directory), nothing logged
-    assert r.stdout.split() == ["['a.html']"] and "dirgap build/templates" in _main(hits), (r.stdout, r.stderr, hits)
+    # on b3a7b85: ['a.html'] (what the reconstruction has of the directory), nothing logged. Since
+    # fix8 a copy's source is checked as it is listed (cp -r: a directory not known complete), and a
+    # shell's glob is listed in the footprint's run too: the regime has the names it matched, as
+    # files whose text is unknown, which the copy reads (logged)
+    assert r.stdout.split() in (["['a.html']"], ["['a.html',", "'b.html',", "'c.html']"]), (r.stdout, r.stderr)
+    main = set(_main(hits))
+    assert ({"dirgap build/templates", "dirgap pkg/templates"} & main
+            or {"datagap pkg/templates/b.html", "datagap pkg/templates/c.html"} <= main), (r.stdout, r.stderr, hits)
 
 
 MAKES = {
