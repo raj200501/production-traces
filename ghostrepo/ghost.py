@@ -26,6 +26,7 @@ import io
 import keyword
 import os
 import re
+import shutil
 import time
 import tokenize
 import warnings
@@ -2081,14 +2082,18 @@ def _ghost_removed(rel):
     # a path the patch deleted or renamed away, or one below it (.ghost_removed): the patched real
     # repository lacks it too
     return any(rel == r or rel.startswith(r + _gos.sep) for r in _ghost_removed_rel)
-def _ghost_unmade_at(rel):
+def _ghost_unmade_at(rel, use=False):
     # rel, or the directory above it, that is known to exist and missing from the reconstruction;
     # or a name known only to exist above rel (whatever the run made of it, the real one's contents
-    # are unknown). None at or below a path the repository is known to lack.
+    # are unknown). None at or below a path the repository is known to lack: what a run finds there
+    # is what it or a patch made. Making, writing or entering a path there (``use``) needs the
+    # directory above the path it lacks as well, which the real repository may have where the
+    # reconstruction does not (one a patch emptied, or one known only to exist): that one is asked
+    # as any other path is. A known-absent path vouches for itself, not for what is above it.
     r = rel
     while r and _ghost_absent_rel:
         if r in _ghost_absent_rel:
-            return None
+            return _ghost_lacks_above(r) if use else None
         r = _gp.dirname(r)
     below = False
     r = rel
@@ -2105,6 +2110,25 @@ def _ghost_unmade_at(rel):
         if below and r in _ghost_named_rel:
             return r
         below = True
+        r = _gp.dirname(r)
+    return None
+def _ghost_lacks_above(k):
+    # the directory above k (a path the repository lacks), if the reconstruction does not have it
+    # as a directory and the real one may: a directory known to exist that is missing here or holds
+    # it with its entries unknown, or a name known only to exist, at or above it. A use of a path at
+    # or below k (making, writing, entering it) fails here where the real one may succeed
+    up = _gp.dirname(k)
+    if not up:
+        return None
+    try:
+        if _g_lstat(_gp.join(_ghost_root, up)).st_mode & 0o170000 == 0o040000:
+            return None
+    except OSError:
+        pass
+    r = up
+    while r:
+        if r in _ghost_unmade or r in _ghost_named_rel:
+            return r
         r = _gp.dirname(r)
     return None
 _ghost_imports_noted = set()
@@ -2188,7 +2212,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             return
         a = _ghost_opened(p)
         rel = None if a is None else _ghost_rel(a)
-        u = rel is not None and not _ghost_whole(rel.split(_gos.sep)) and _ghost_unmade_at(rel)
+        u = rel is not None and not _ghost_whole(rel.split(_gos.sep)) and _ghost_unmade_at(rel, True)
         if not u and itself and rel in _ghost_unmade and _gp.isdir(a) and not _ghost_in_rmtree():
             u = rel  # (shutil.rmtree removes what it holds first, in the real repository too)
         if u and ("pathgap", u) not in _ghost_probes_noted:
@@ -4889,7 +4913,9 @@ def apply_patch_to_dir(root: str, patch: str) -> list[str]:
 
 
 def split_patch_ops(patch: str) -> dict[str, dict]:
-    """{old_path: {'path', 'new', 'deleted', 'hunks': [(old_start, old_len, [(op, text)])]}}
+    """{old_path: {'path', 'new', 'deleted', 'hunks': [(old_start, old_len, [(op, text)])]}}, and
+    'binary' ("git" for a GIT binary patch part, "plain" for a 'Binary files ... differ' line) and
+    'copy' (a copy part: copy from / copy to) where a part has them.
 
     Unlike :func:`split_patch`, each hunk keeps its operations, so a patch can be applied as
     *edits only*: context lines are taken from the target file, not from the patch. Applying a
@@ -4918,8 +4944,12 @@ def split_patch_ops(patch: str) -> dict[str, dict]:
                 cur["new"] = True
             elif ln.startswith("deleted file mode"):
                 cur["deleted"] = True
-            elif ln.startswith(("GIT binary patch", "Binary files ")):
-                cur["binary"] = True
+            elif ln.startswith("GIT binary patch"):
+                cur["binary"] = "git"  # the patch's bytes, which git apply writes
+            elif ln.startswith("Binary files "):
+                cur["binary"] = "plain"  # no bytes: git apply refuses it, GNU patch takes it
+            elif ln.startswith("copy from "):
+                cur["copy"] = True  # the source stays (git diff -C)
             continue
         if ln.startswith("\\"):
             continue
@@ -5031,15 +5061,22 @@ def apply_patch_edits(root: str, patch: str, skip: frozenset = frozenset()) -> l
     the patched repository too (REMOVED_MANIFEST), so a probe or a read that finds it missing is no
     gap. Such a directory, and the package of a module the patch puts below one, is a package whose
     __init__.py is unknown (UNKNOWN_INIT_MANIFEST: a name it lacks logs undef, its file nsinit),
-    unless known to have none (NOINIT_MANIFEST). A directory known whole stays whole. A directory
-    the patch empties is removed, as git apply removes it: gone (REMOVED_MANIFEST) if known whole,
-    otherwise unmade. A binary part's bytes are unknown (a data gap), but a file it deletes or renames
-    away is gone and one it creates is there.
+    unless known to have none (NOINIT_MANIFEST). A directory known whole stays whole. Each
+    directory above a path the patch deletes or renames away that holds nothing here (bytecode
+    caches aside), and a name known only to exist that the patch shows to be a directory, is
+    removed and unmade, known whole or not: git apply removes a directory it empties, but the real
+    one may hold what the reconstruction never saw, or bytecode the install compiled there. The
+    directory above it is no longer whole.
+    A binary part with no data ('Binary files ... differ'), which git apply refuses, is taken as GNU
+    patch takes it: a file it creates is made empty where nothing is there, one it renames is moved
+    with its bytes, one it changes is left as it is. A rename that changes nothing moves the file,
+    with what is known of it; an edit keeps the bytes of the lines it does not touch.
     A file the patch creates must be missing there, or empty: one the reconstruction holds empty
     or as a stub (known only to exist) is replaced. Any part of the patch that cannot be made
     raises PatchFailed: a file the reconstruction knows where the patch needs a directory, one
     whose text it knows (or a link) where the patch creates a file, a directory where it creates
-    or edits one."""
+    or edits one, binary data (GIT binary patch: git apply writes bytes not decoded here) and a
+    copy part (git apply keeps its source)."""
     at: list[str] = []  # the patch's paths, as each is applied
     try:
         return _apply_patch_edits(root, patch, skip, at)
@@ -5142,32 +5179,52 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         if info["path"] in skip or old_path in skip:
             continue
         at.append(info["path"])
+        if info.get("copy"):
+            # git apply and GNU patch keep a copy's source; taken for a rename, it would be gone
+            raise PatchFailed(info["path"], "a copy part (copy from, copy to) is not applied here")
+        if info.get("binary") == "git":
+            # git apply writes the part's bytes (GNU patch refuses the part, so a patch the real
+            # checkout took with one went through git apply): they are not decoded here
+            raise PatchFailed(info["path"], "binary data (GIT binary patch) is not applied here")
         if info["new"] and not info.get("binary"):  # patch takes a binary part over any file
             creatable(info["path"])
         if info["deleted"] or info["path"] != old_path:
             unmade.discard(old_path)  # the patched repository lacks it too
             removed.add(old_path)
-        if info.get("binary"):
-            # a binary change cannot be applied as text edits: the ghost's bytes are not the
-            # patched file's, so reading it is a data gap. Where it is, is known: a file the patch
-            # deletes or renames away is gone, as in the real checkout, and one it creates, renames
-            # or changes is there
-            pdata.discard(old_path)
-            name_only.discard(old_path)
-            src = os.path.join(root, old_path)
-            if ((info["deleted"] or info["path"] != old_path) and os.path.lexists(src)
-                    and not os.path.isdir(src)):
-                os.remove(src)
-            if not info["deleted"]:
-                make_dirs(info["path"])
-                dst = os.path.join(root, info["path"])
-                if not os.path.lexists(dst):
-                    open(dst, "wb").close()
-                unmade.discard(info["path"])
-                name_only.discard(info["path"])
-                pdata.add(info["path"])
-            continue
+        src = os.path.join(root, old_path)
         dst = os.path.join(root, info["path"])
+        if info.get("binary"):
+            # A 'Binary files ... differ' part has no bytes: git apply refuses the whole patch, and
+            # GNU patch, with which the real checkout then takes it, leaves a file it changes as it
+            # is, moves one it renames (its bytes unchanged), creates one it adds where nothing is
+            # there, empty (and leaves one that is there), and refuses a deletion (the checkout
+            # cannot take the patch, which is not graded then). The same is done here.
+            if info["deleted"]:
+                if os.path.lexists(src) and not os.path.isdir(src):
+                    os.remove(src)
+                pdata.discard(old_path)
+                name_only.discard(old_path)
+            elif info["path"] != old_path:
+                if os.path.islink(src) or not os.path.isfile(src):
+                    raise PatchFailed(info["path"], "a binary rename of a file the reconstruction lacks")
+                if os.path.lexists(dst):
+                    raise PatchFailed(info["path"], "a binary rename onto a path that is there")
+                unknown = old_path in pdata or old_path in name_only
+                make_dirs(info["path"])
+                os.replace(src, dst)
+                for x in (pdata, name_only):
+                    x.discard(old_path)
+                if unknown:
+                    pdata.add(info["path"])  # bytes unknown here, as before the move
+                unmade.discard(info["path"])
+                wrote.append(info["path"])
+            elif info["new"] and not os.path.lexists(dst):
+                make_dirs(info["path"])
+                open(dst, "wb").close()  # what GNU patch writes: exact
+                for x in (unmade, name_only, pdata):
+                    x.discard(info["path"])
+                wrote.append(info["path"])
+            continue
         entry = side.pop(old_path, None)
         f_old = facts_all.pop(old_path, None)
         if info["deleted"]:
@@ -5176,7 +5233,32 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             pdata.discard(old_path)
             name_only.discard(old_path)
             continue
-        src = os.path.join(root, old_path)
+        if (info["path"] != old_path and not info["hunks"] and not info["new"]
+                and os.path.lexists(src) and not os.path.isdir(src)):
+            # a rename that changes nothing: git apply moves the file, bytes and all, and so does
+            # this, with what the reconstruction knows of it (the lines it kept, its static facts,
+            # whether it is partial)
+            creatable(info["path"])
+            make_dirs(info["path"])
+            if os.path.lexists(dst):
+                os.remove(dst)
+            os.replace(src, dst)
+            if entry is not None:
+                side[info["path"]] = entry
+            if f_old is not None:
+                facts_all[info["path"]] = f_old
+            if partial is None:
+                partial = _manifest_set(root, PARTIAL_MANIFEST)
+            if old_path in partial:
+                partial.discard(old_path)
+                partial.add(info["path"])
+            if old_path in pdata or old_path in name_only:
+                pdata.add(info["path"])  # a name known only to exist is in pdata already
+            for x in (pdata, name_only):
+                x.discard(old_path)
+            unmade.discard(info["path"])
+            wrote.append(info["path"])
+            continue
         if entry is not None and "kept" not in entry:
             # all of its code known, comments withheld: edited as text below, the lines carried
             origin = line_origins(entry.get("total") or 0, info["hunks"])
@@ -5243,7 +5325,8 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             # edits to a data file the reconstruction never had only produce a fragment of it
             fragment = not info["new"]
         else:
-            with open(src, encoding="utf-8", errors="surrogateescape") as fh:
+            # as git apply does, the bytes of what the patch does not touch are kept (a CR too)
+            with open(src, encoding="utf-8", errors="surrogateescape", newline="") as fh:
                 text = fh.read()
         if text is None or (text == STUB_SRC and dst.endswith(".py")):
             # a patch to a module the reconstruction never saw: it stays unknown (and loud), since
@@ -5255,7 +5338,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         if old_path != info["path"] and os.path.exists(src):
             os.remove(src)
         make_dirs(info["path"])
-        with open(dst, "w", encoding="utf-8", errors="surrogateescape") as fh:
+        with open(dst, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
             fh.write(new)
         unmade.discard(info["path"])
         name_only.difference_update((old_path, info["path"]))  # gone, or a file whatever it holds
@@ -5270,32 +5353,42 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     # no gap (_ghost_absent), as the real run finds it missing too
     removed.difference_update(info["path"] for info in split_patch_ops(patch).values()
                               if not info["deleted"])
-    # A directory the patch leaves empty is gone from the real checkout: git apply (and patch)
-    # remove it. Here a directory the patch emptied of every entry the reconstruction has, with
-    # nothing known to exist below it left unmade, is removed. Known whole (or a test directory,
-    # copied whole), the real one is empty too, so it is gone there as well (removed). Otherwise
-    # what else the real one holds is unknown, so it is unmade: whether it is there is a gap. Left
-    # in place, it would exist where the real one may not, and import as an empty namespace package,
-    # with no record.
+    # A directory the patch leaves empty is gone from the real checkout: git apply (and GNU patch)
+    # remove it, and each directory above it that it leaves empty. But the real one may hold what
+    # the reconstruction does not: entries it never saw, or bytecode the install compiled there (a
+    # setup.py that imports its own package; the regimes do not copy it). So each directory above a
+    # path the patch deleted or renamed away that holds nothing here (bytecode caches aside) is
+    # removed and unmade, known whole or not: whether the real one is there is a gap (pathgap). So
+    # is such a directory that the reconstruction never made, and a name known only to exist (written
+    # empty) that the patch shows to be a directory. The directory above each of them may or may not
+    # list it, so it is not whole: listing it is a gap (dirgap). Left in place, the directory would
+    # exist where the real one may not, and import as an empty namespace package, with nothing
+    # logged; or, known whole, it would be gone where install bytecode keeps the real one.
+    above = set()
     for old_path, info in split_patch_ops(patch).items():
         if (old_path in skip or info["path"] in skip
                 or not (info["deleted"] or info["path"] != old_path)):
             continue
         d = os.path.dirname(old_path)
         while d:
-            full = os.path.join(root, d)
-            if (os.path.islink(full) or not os.path.isdir(full) or os.listdir(full)
-                    or any(u.startswith(d + "/") for u in unmade)):
-                break
-            os.rmdir(full)
-            if d in complete or any(x in ("tests", "test", "testing") for x in d.split("/")):
-                removed.add(d)
-                unmade.discard(d)
-            else:
-                unmade.add(d)
-            complete.discard(d)
-            nsdirs.discard(d)
+            above.add(d)
             d = os.path.dirname(d)
+    for d in sorted(above, key=lambda x: (-x.count("/"), x)):
+        full = os.path.join(root, d)
+        if os.path.islink(full):
+            continue
+        if os.path.isdir(full):
+            if any(e != "__pycache__" for e in os.listdir(full)):
+                continue
+            shutil.rmtree(full)
+        elif os.path.lexists(full):
+            if d not in name_only:
+                raise PatchFailed(d, "the patch removes a path below it, and it is a file here")
+            os.remove(full)
+        unmade.add(d)
+        for x in (complete, nsdirs, name_only, pdata, removed):
+            x.discard(d)
+        complete.discard(os.path.dirname(d) or ".")
     # A directory the patch writes in whose entries are unknown (``opened``), and each package above
     # it, may have an __init__.py the reconstruction never saw: it is listed as write_unknown_inits
     # lists an unmade directory, whatever the patch put there (a data file alone makes it an empty

@@ -246,11 +246,15 @@ def test_a_file_the_patch_creates_over_a_module_a_trace_showed_or_a_link_fails_t
     with pytest.raises(PatchFailed) as ex:
         apply_patch_edits(str(root), _new("NEWS.txt", "x"))
     assert ex.value.path == "NEWS.txt" and "link" in str(ex.value)
-    # patch takes a binary part over any file; its bytes are unknown here, so reading it is a gap
+    # a binary part with data is not applied here (git apply writes its bytes: test_fix4_prefreeze.py);
+    # GNU patch takes one with none over any file, leaving a file that is there as it is
     (root / "logo.png").write_bytes(b"\x89PNG")
+    with pytest.raises(PatchFailed):
+        apply_patch_edits(str(root), "diff --git a/logo.png b/logo.png\nnew file mode 100644\n"
+                                     "index 0000000..1111111\nGIT binary patch\nliteral 0\nHcmV?d00001\n\n")
     apply_patch_edits(str(root), "diff --git a/logo.png b/logo.png\nnew file mode 100644\n"
-                                 "index 0000000..1111111\nGIT binary patch\nliteral 0\nHcmV?d00001\n\n")
-    assert "logo.png" in _manifest(root, PARTIAL_DATA_MANIFEST)
+                                 "index 0000000..1111111\nBinary files /dev/null and b/logo.png differ\n")
+    assert (root / "logo.png").read_bytes() == b"\x89PNG" and "logo.png" not in _manifest(root, PARTIAL_DATA_MANIFEST)
 
 
 def test_a_module_the_patch_puts_where_entries_are_unknown_lists_its_package(tmp_path, py):

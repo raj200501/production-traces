@@ -204,7 +204,10 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
     ``U path`` used otherwise):
 
     * ``opened``: files it opened;
-    * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed;
+    * ``files_exist`` / ``dirs_exist``: files (from ``files``) and directories it probed, and every
+      tracked directory above a path it opened, probed, listed or used otherwise (the real run found
+      it there: a reconstruction that lacked it would fail to write or list below it where the real
+      run did not);
     * ``complete_dirs``: directories it listed. Every entry of such a directory is then disclosed
       as existing (``files_exist``), so a reconstruction lists it as the real run did, and listing
       any other directory of the reconstruction is logged;
@@ -237,6 +240,14 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
             opened.add(os.path.normpath(r))
     files_exist = {p for p in probed if p in files}
     dirs_exist = {p for p in probed if p in dirs_all}
+    for p in opened | probed | listed | used:
+        if os.path.isabs(p) or p == ".." or p.startswith("../"):
+            continue  # outside the repository (and dirname('/') is '/')
+        d = os.path.dirname(p)
+        while d:
+            if d in dirs_all:
+                dirs_exist.add(d)
+            d = os.path.dirname(d)
     complete: set[str] = set()
     for d in listed:
         key = "" if d == "." else d

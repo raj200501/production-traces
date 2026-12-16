@@ -112,12 +112,11 @@ def test_a_patch_to_a_data_file_the_ghost_never_had_is_partial_data(tmp_path, py
     lines = {"pkg/__init__.py": {1: ""}}
     root, site, log, env = _setup(tmp_path, lines, {"pkg/__init__.py": 1})
     patch = ("diff --git a/pkg/defaults.ini b/pkg/defaults.ini\n--- a/pkg/defaults.ini\n"
-             "+++ b/pkg/defaults.ini\n@@ -3,1 +3,1 @@\n-timeout = 5\n+timeout = 10\n"
-             "diff --git a/pkg/logo.png b/pkg/logo.png\nindex 1..2 100644\nGIT binary patch\nliteral 5\n"
-             "zcmZ?wbhEHbWMp7uC}aSE\n\n")
+             "+++ b/pkg/defaults.ini\n@@ -3,1 +3,1 @@\n-timeout = 5\n+timeout = 10\n")
+    # (a binary part with data, which this patch also had, is not applied now: test_fix4_prefreeze.py)
     apply_patch_edits(str(root), patch)
     manifest = (root / PARTIAL_DATA_MANIFEST).read_text().split()
-    assert "pkg/defaults.ini" in manifest and "pkg/logo.png" in manifest
+    assert "pkg/defaults.ini" in manifest
     (root / "t.py").write_text("open('pkg/defaults.ini').read()\n")
     subprocess.run([py, "t.py"], cwd=root, env=env, check=True)
     assert _hits(log) == ["datagap pkg/defaults.ini"]

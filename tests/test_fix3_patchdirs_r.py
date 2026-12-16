@@ -16,11 +16,14 @@ a directory whose entries are unknown; the ask flow and a namespace stand-in), b
   too. It stays whole.
 * A patch that deletes the last file of a directory leaves it empty, and git apply removes it; the
   reconstruction kept it, which then existed where the real one did not and imported as an empty
-  namespace package, with no record. It is removed now: gone if the directory was known whole,
-  otherwise unmade (whether it is there is a gap).
+  namespace package, with no record. It is removed now, and unmade: whether the real one is there
+  is a gap. (This fix first took a directory known whole for gone; bytecode the install compiled
+  there can keep the real one, see ``test_fix4_prefreeze.py``.)
 * A binary part of a patch (``GIT binary patch``) that deletes a file left it in the reconstruction,
   and one that creates a file did not make it: an existence check disagreed with the real checkout,
-  with no record."""
+  with no record. (This fix first made such a file with unknown bytes; git apply writes the part's
+  bytes, which are not decoded here, so the patch is not applied now: ``patchfail``. The parts with
+  no data that GNU patch takes are in ``test_fix4_prefreeze.py``.)"""
 
 import os
 import sys
@@ -33,8 +36,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import dyn_run  # noqa: E402
 from ghostrepo.ask import Oracle, disclose, requests_from_run  # noqa: E402
-from ghostrepo.ghost import (COMPLETE_DIRS_MANIFEST, NOINIT_MANIFEST, PARTIAL_DATA_MANIFEST,  # noqa: E402
-                             REMOVED_MANIFEST, UNKNOWN_INIT_MANIFEST, UNMADE_MANIFEST, apply_patch_edits,
+from ghostrepo.ghost import (COMPLETE_DIRS_MANIFEST, NOINIT_MANIFEST, REMOVED_MANIFEST,  # noqa: E402
+                             UNKNOWN_INIT_MANIFEST, UNMADE_MANIFEST, PatchFailed, apply_patch_edits,
                              write_unknown_inits)
 from test_fix3_integration import PLUGINS, PNG, REAL, _main, _run, _world, _write  # noqa: E402
 from test_fix3_patchdirs import HASATTR, NEW, _manifest, _new  # noqa: E402
@@ -136,7 +139,7 @@ GONE = ("import os, sys\nsys.path.insert(0, os.getcwd())\nprint(os.path.isdir('p
 
 
 @pytest.mark.parametrize("whole", [False, True], ids=["entries unknown", "known whole"])
-def test_a_directory_the_patch_empties_is_gone_as_git_apply_leaves_it(tmp_path, py, whole):
+def test_a_directory_the_patch_empties_is_removed_and_unmade(tmp_path, py, whole):
     real, dst = tmp_path / "real", tmp_path / "regime"
     # the real checkout after git apply, which removes the directory the deletion left empty
     _write(real, {"pkg/__init__.py": "", "pkg/core.py": "def f():\n    return 1\n"})
@@ -152,24 +155,27 @@ def test_a_directory_the_patch_empties_is_gone_as_git_apply_leaves_it(tmp_path, 
     r, hits = _run(py, tmp_path, dst, GONE)
     # left in place it said `True imported`, with no record
     assert r.stdout.split() == ["False", "ImportError"], r.stderr
-    if whole:  # the real one is empty too: gone there as well
-        assert _main(hits) == [], hits
-        assert _lines(dst, REMOVED_MANIFEST) == ["pkg/old", "pkg/old/__init__.py"]
-    else:  # the real one may hold files the reconstruction never saw
-        assert _main(hits) == ["pathgap pkg/old"], hits
-        assert "pkg/old" in _lines(dst, UNMADE_MANIFEST)
+    # the real one may hold files the reconstruction never saw, or, known whole, bytecode the
+    # install compiled there (no regime copies it), which keeps it: whether it is there is a gap
+    assert _main(hits) == ["pathgap pkg/old"], hits
+    assert "pkg/old" in _lines(dst, UNMADE_MANIFEST) and _lines(dst, REMOVED_MANIFEST) == ["pkg/old/__init__.py"]
 
 
-def test_a_directory_the_patch_empties_of_what_the_reconstruction_has_stays_if_more_is_known_there(tmp_path):
+def test_a_directory_the_patch_empties_of_what_the_reconstruction_has_is_unmade_if_more_is_known_there(tmp_path, py):
     # a name known to exist below it that the build does not make (a name without an extension):
-    # the real directory is not empty, so git apply keeps it
+    # the real directory is not empty, so git apply keeps it. This fix first kept it here; but a
+    # patch that also deletes below that name may empty it (test_fix4_prefreeze.py), so a directory
+    # emptied of all the reconstruction made is unmade, whatever is known below it: a gap where
+    # the real one is there, as here, never a wrong answer
     real, dst = tmp_path / "real", tmp_path / "regime"
     _write(real, {"pkg/__init__.py": "", "pkg/old/data/x.txt": "1\n"})
     seen = {"pkg/__init__.py": {}, "pkg/old/__init__.py": {1: "OLD = 1"}}
     world = {"lines": seen, "lengths": {p: len(d) for p, d in seen.items()}, "exists": set(seen) | {"pkg/old/data"}}
     dyn_run.write_regime(str(dst), str(real), world, set(), [], [])
     apply_patch_edits(str(dst), EMPTY)
-    assert (dst / "pkg/old").is_dir() and "pkg/old" not in _lines(dst, UNMADE_MANIFEST)
+    assert not (dst / "pkg/old").exists() and "pkg/old" in _lines(dst, UNMADE_MANIFEST)
+    r, hits = _run(py, tmp_path, dst, "import os\nprint(os.path.isdir('pkg/old'))\n")
+    assert r.stdout.split() == ["False"] and _main(hits) == ["pathgap pkg/old"], (r.stderr, hits)
 
 
 # --- a binary part of a patch -----------------------------------------------------------------------
@@ -180,25 +186,17 @@ BIN_DELETE = ("diff --git a/plugins/logo.png b/plugins/logo.png\ndeleted file mo
 BIN_NEW = ("diff --git a/pkg/icon.png b/pkg/icon.png\nnew file mode 100644\n"
            "index 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111\n"
            "GIT binary patch\nliteral 4\nLcmZ?wbhEPc00001\n\nliteral 0\nHcmV?d00001\n\n")
-BIN_PROBE = ("import os\nprint(os.path.exists('plugins/logo.png'), os.path.exists('pkg/icon.png'))\n"
-             "open('pkg/icon.png', 'rb').read()\n")
 
 
-def test_a_binary_part_deletes_and_creates_files_as_the_real_checkout_does(tmp_path, py):
-    base, real, dst = tmp_path / "base", tmp_path / "real", tmp_path / "regime"
+def test_a_binary_part_with_data_is_not_applied(tmp_path):
+    """Before, the deletion left the file and the new file was not made, with no record; this fix
+    then made the new one with unknown bytes. git apply writes the part's bytes (a delta needs the
+    old file's), which are not decoded here: the patch is not applied (``patchfail``), and the run
+    abstains. Nothing is changed before the part is reached."""
+    base, dst = tmp_path / "base", tmp_path / "regime"
     _write(base, REAL)  # the regime copies the binary file from the base checkout
-    _write(real, dict({p: t for p, t in REAL.items() if p != "plugins/logo.png"}, **{"pkg/icon.png": PNG}))
     dyn_run.write_regime(str(dst), str(base), _world(), set(), [], ["plugins/logo.png"])
-    assert (dst / "plugins/logo.png").is_file()
-    apply_patch_edits(str(dst), BIN_DELETE + BIN_NEW)
-    r, hits = _run(py, tmp_path, real, BIN_PROBE)
-    assert r.stdout.split() == ["False", "True"] and _main(hits) == [], (r.stderr, hits)
-    r, hits = _run(py, tmp_path, dst, BIN_PROBE)
-    # before, `True False`, with no record. The new file's bytes are unknown: reading it is a gap
-    assert r.stdout.split() == ["False", "True"], r.stderr
-    assert _main(hits) == ["datagap pkg/icon.png"], hits
-    assert "pkg/icon.png" in _lines(dst, PARTIAL_DATA_MANIFEST)
-    assert "plugins/logo.png" in _lines(dst, REMOVED_MANIFEST)
-    # the deletion emptied the reconstruction's plugins, whose other entries are unknown (the real
-    # one keeps its modules): removed, and unmade
-    assert not (dst / "plugins").exists() and "plugins" in _lines(dst, UNMADE_MANIFEST)
+    for patch in (BIN_DELETE, BIN_NEW, BIN_DELETE + BIN_NEW):
+        with pytest.raises(PatchFailed):
+            apply_patch_edits(str(dst), patch)
+        assert (dst / "plugins/logo.png").read_bytes() == PNG and not (dst / "pkg/icon.png").exists()
