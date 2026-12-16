@@ -166,18 +166,18 @@ been run since. Reviews of the grading code changed what is reported as follows.
   checkout and the install's outputs) lacked when the run began: opened, probed, listed, made,
   removed, moved or entered, or not found by `os.lstat` or `os.access` (`known_absent`, kept with
   the footprint's tree facts). Nothing at or below one logs `pathgap`, and a package whose
-  `__init__.py` is among them is not one whose `__init__.py` is unknown. A directory with an
-  unknown `__init__.py` on `sys.path` logs `nsinit` once an import searches it, not at the next
-  import of anything. In `fp_base_files` and `fp_gold_files` a directory with a file given whole
-  below it is not unmade (3 directories of 2 development tasks). Before (at `d7bfb2e`), each of
-  these could withhold a verdict where the real run cannot differ. A directory unmade because a
-  footprint knows it only to exist stays so when a patch writes in it, so a path missing or an
-  import failing below it still logs `pathgap`. Removing a directory whose entries are unknown,
-  renaming another onto it or moving it logs `pathgap` (`shutil.rmtree`'s own removal does not),
-  and so does an import caught below one though a part of its name looks like a test's (`test_*`,
-  `conftest`, `tests`: a package so named, `test_support`, is no test file), unless the module is
-  below a test directory, whose files every reconstruction has whole. Before, each of these could
-  change a verdict with nothing logged.
+  `__init__.py` is among them is not one whose `__init__.py` is unknown. A directory with an unknown
+  `__init__.py` on `sys.path` logs `nsinit` once an import searches it, not at the next import of
+  anything. In `fp_base_files` and `fp_gold_files` a directory with a file given whole below it is
+  not unmade (3 directories of 2 development tasks). Before (at `d7bfb2e`), each of these could
+  withhold a verdict where the real run cannot differ. A directory unmade because a footprint knows
+  it only to exist stays so when a patch writes in it, so a path missing or an import failing below
+  it still logs `pathgap`. Removing a directory whose entries are unknown, renaming another onto it
+  or moving it logs `pathgap` (`shutil.rmtree`'s own removal does not), and so does an import caught
+  below one though a part of its name looks like a test's (`test_*`, `conftest`, a module
+  `tests.py`: none of these is a test file, `test_support` for one; only a directory named `tests`,
+  `test` or `testing` is one), unless the module is below a test directory, whose files every
+  reconstruction has whole. Before, each of these could change a verdict with nothing logged.
 - More runs withhold a verdict under 1 and 2, with a record of a kind the main tier already had
   (`3c07292`): a directory that a candidate or the gold patch writes in, and that the
   reconstruction does not make, makes with its entries unknown, or holds as a name known only to
