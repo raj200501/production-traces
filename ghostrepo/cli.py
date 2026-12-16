@@ -220,11 +220,25 @@ def cmd_footprint(a: argparse.Namespace) -> int:
     repo = os.path.abspath(a.repo)
     # What the tree held before the run (which may remove files): no path in it, nor below one the
     # walk does not enter (what it skips, a link to a directory), is known to be missing from it.
+    # Its files are the repository's, as they were then: what the run makes (an output it moves
+    # into place, a database) is not, nor is what it writes into one of them.
     before: set[str] = set()
+    pre_files: set[str] = set()
+    pre_text: dict[str, str] = {}
     for dp, dns, fns in os.walk(repo):
         rel = os.path.relpath(dp, repo)
         before |= {os.path.normpath(os.path.join(rel, x)).replace(os.sep, "/") for x in dns + fns}
         dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
+        for fn in fns:
+            rp = os.path.normpath(os.path.join(rel, fn)).replace(os.sep, "/")
+            pre_files.add(rp)
+            if is_verifier(rp):
+                continue
+            try:
+                with open(os.path.join(dp, fn), encoding="utf-8") as fh:
+                    pre_text[rp] = fh.read()
+            except (UnicodeDecodeError, OSError):
+                continue
     tmp = tempfile.mkdtemp(prefix="ghost_fp_")
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
     rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
@@ -249,48 +263,40 @@ def cmd_footprint(a: argparse.Namespace) -> int:
         print(json.dumps({"error": why, "tests_passed": len(res["passed"]),
                           "tests_failed": len(res["failed"]) + len(res["errors"])}))
         return rc if isinstance(rc, int) and rc > 1 else 1
-    all_paths: set[str] = set()
-    for dp, dns, fns in os.walk(repo):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
-        all_paths |= {os.path.relpath(os.path.join(dp, fn), repo).replace(os.sep, "/") for fn in fns}
-    facts = access_facts(records, {p for p in all_paths if not is_verifier(p)}, all_paths, before)
+    facts = access_facts(records, {p for p in pre_files if not is_verifier(p)}, pre_files, before)
     opened = facts["opened"]
     select = {"line": disclosed_lines, "function": function_lines}.get(a.grain)
     lines: dict[str, dict[int, str]] = {}
     held: dict[str, set] = {}
     lengths: dict[str, int] = {}
     total_bytes = disclosed = 0
-    for dp, dns, fns in os.walk(repo):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
-        for fn in fns:
-            rel = os.path.relpath(os.path.join(dp, fn), repo).replace(os.sep, "/")
-            if is_verifier(rel):
-                continue
-            try:
-                with open(os.path.join(dp, fn), encoding="utf-8") as fh:
-                    src = fh.read()
-            except (UnicodeDecodeError, OSError):
-                continue
-            rl = src.split("\n")
-            if rl and rl[-1] == "":
-                rl = rl[:-1]
-            total_bytes += len(src.encode())
-            ex = executed.get(rel)
-            if rel.endswith(".py") and ex and select is not None:
-                keep = {k: rl[k - 1] for k in select(src, ex) if 1 <= k <= len(rl)}
-                for k in layout_lines(src):
-                    if 1 <= k <= len(rl) and k not in keep:
-                        keep[k] = ""
-                        if rl[k - 1]:  # a comment, its text withheld
-                            held.setdefault(rel, set()).add(k)
-            elif ex or rel in opened or (rel in executed):
-                keep = {k + 1: v for k, v in enumerate(rl)}
-            else:
-                continue
-            lines[rel], lengths[rel] = keep, len(rl)
-            disclosed += sum(len(v.encode()) + 1 for v in keep.values())
+    for rel in sorted(pre_text):
+        src = pre_text[rel]
+        rl = src.split("\n")
+        if rl and rl[-1] == "":
+            rl = rl[:-1]
+        total_bytes += len(src.encode())
+        ex = executed.get(rel)
+        if rel.endswith(".py") and ex and select is not None:
+            keep = {k: rl[k - 1] for k in select(src, ex) if 1 <= k <= len(rl)}
+            for k in layout_lines(src):
+                if 1 <= k <= len(rl) and k not in keep:
+                    keep[k] = ""
+                    if rl[k - 1]:  # a comment, its text withheld
+                        held.setdefault(rel, set()).add(k)
+        elif (ex or rel in executed or rel in opened or rel in facts["used_files"]
+              or (rel in facts["probed_files"] and not rel.endswith(".py"))):
+            # a file it opened, or probed (its size, mode or times) or used otherwise (moved, linked,
+            # changed one), whole: a stand-in that only exists would answer otherwise (a module it
+            # probed only is a stub, which logs if it runs)
+            keep = {k + 1: v for k, v in enumerate(rl)}
+        else:
+            continue
+        lines[rel], lengths[rel] = keep, len(rl)
+        disclosed += sum(len(v.encode()) + 1 for v in keep.values())
     world = _world_json(lines, lengths, set(lines), {"withheld": held})
     world.update({k: sorted(facts[k]) for k in ("files_exist", "dirs_exist", "complete_dirs", "known_absent")})
+    world["files_exist"] = [p for p in world["files_exist"] if p not in lines]
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)

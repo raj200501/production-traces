@@ -218,7 +218,11 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
       (data/out for data/out/x.json, where data holds other files): not below a file of those (a
       path through a file fails otherwise than a missing one), nor in a bytecode cache
       (``__pycache__``: the hooks take what is there for whole). What the run found at or below
-      one, it, the patch or the test patch made there.
+      one, it, the patch or the test patch made there;
+    * ``probed_files`` / ``used_files``: the files (from ``files``) it probed, and those it used
+      otherwise (moved, linked, changed the mode or times of one, removed one): a footprint that
+      disclosed only their existence would leave a stand-in whose size, mode and bytes are not the
+      real ones (a regime builds those whole).
 
     ``files``: the repository files whose existence can be disclosed (relative paths);
     ``all_paths``: every tracked path, to tell directories apart; ``present``: what else the
@@ -290,4 +294,5 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
         if not d:
             known_absent.add(p)
     return {"opened": opened, "files_exist": files_exist, "dirs_exist": dirs_exist,
-            "complete_dirs": complete, "known_absent": known_absent}
+            "complete_dirs": complete, "known_absent": known_absent,
+            "probed_files": {p for p in probed if p in files}, "used_files": {p for p in used if p in files}}

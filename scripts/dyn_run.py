@@ -192,6 +192,25 @@ def world_part(w: dict, keep) -> dict:
     }
 
 
+def footprint_whole(text_files: Iterable[str], executed: dict, facts: dict) -> set[str]:
+    """The files a verifier footprint discloses whole (``facts``: ``access_facts`` of its run;
+    ``executed``: the lines it ran, by file): every text file it opened, probed (its size, mode or
+    times) or used otherwise (moved, linked, changed or removed one), but of the modules only those
+    it ran no line of (an empty ``__init__.py``) and those it opened as files or used otherwise.
+    A stand-in that only exists would answer such a probe or use otherwise, silently (an empty,
+    non-executable file, moved and then read or run); a module it only probed is a stub, which
+    logs if it runs. The regimes copy these from the checkout: bytes and mode as they are."""
+    touched = facts["opened"] | facts["probed_files"] | facts["used_files"]
+    out = set()
+    for p in text_files:
+        if not p.endswith(".py"):
+            if p in touched:
+                out.add(p)
+        elif not executed.get(p) and (p in executed or p in facts["opened"] or p in facts["used_files"]):
+            out.add(p)
+    return out
+
+
 def ghost_from_world(world: dict, whole: Iterable[str] = ()) -> GhostRepo:
     """``whole``: the files the build copies in whole after the reconstruction (``from_world``)."""
     return GhostRepo.from_world(world["lines"], world["lengths"], set(world["exists"]),
@@ -270,8 +289,9 @@ def write_regime(dst: str, tree: str, world: dict, whole_files: set, verifier: I
                  binary: Iterable[str], outputs: Iterable[str] = (), output_dirs: Iterable[str] = (),
                  complete: bool = False, absent: Iterable[str] = ()) -> GhostRepo:
     """Build a regime in ``dst`` from the real checkout ``tree`` and return its reconstruction:
-    first what every regime has whole, the ``verifier`` and ``binary`` files and what the install
-    wrote (``outputs``, a link as a link, and ``output_dirs``: ``install_outputs``), then the
+    first what every regime has whole, the ``verifier`` and ``binary`` files (a link to a directory
+    among them only in the ``complete`` control) and what the install wrote (``outputs``, a link as
+    a link, and ``output_dirs``: ``install_outputs``), then the
     reconstruction of ``world`` (``regime_ghost``), then ``whole_files``. Unless the regime is
     ``complete`` (with every file present, a package directory without an ``__init__.py`` has
     none), the package directories whose ``__init__.py`` is unknown are listed
@@ -286,7 +306,10 @@ def write_regime(dst: str, tree: str, world: dict, whole_files: set, verifier: I
     os.makedirs(dst, exist_ok=True)
     for p in sorted(verifier) + binary:
         s = os.path.join(tree, p)
-        if os.path.lexists(s) and not os.path.isdir(s):
+        # A link to a directory (tests/fixtures -> ../examples) only in the control, which writes no
+        # reconstruction through it: elsewhere what a world knows below the link's path would be
+        # written into what it points to, and a footprint discloses nothing through it
+        if (os.path.lexists(s) and not os.path.isdir(s)) or (complete and os.path.islink(s)):
             copy(p)
     for p in outputs:
         copy(p)
@@ -641,15 +664,13 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         # every process's opens, directory listings and stat probes under the root, and the paths
         # it touched that the tree (the checkout and the install's outputs) lacked
         facts = access_facts(env.open_records(opened), W_text, manifest, artifacts + artifact_dirs)
-        opened_files = facts["opened"]
+        fp_whole = footprint_whole(W_text, executed, facts)
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):
             lines: dict[str, dict[int, str]] = {}
             held: dict[str, list[int]] = {}
-            whole: set[str] = set()
+            whole: set[str] = set(fp_whole)
             for p in W_text:
                 if not p.endswith(".py"):
-                    if p in opened_files:
-                        whole.add(p)
                     continue
                 ex = executed.get(p)
                 if ex:
@@ -676,12 +697,13 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                             lines[p][k] = ""
                             if rl[k - 1]:
                                 held.setdefault(p, []).append(k)
-                elif p in executed or p in opened_files:
-                    whole.add(p)  # imported but nothing executable ran (e.g. an empty __init__.py)
             for p in whole:
                 lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
             footprints[label + grain] = {
                 "lines": lines,
+                # copied from the checkout in the regimes: its bytes and mode as they are (lines lose
+                # carriage returns and whether the last one ends)
+                "whole": whole,
                 "withheld": held,
                 "lengths": {p: len(real_lines[p]) for p in lines},
                 "exists": set(lines),
@@ -704,7 +726,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                                          if v["failed"] or (v["ran_tests"] and not v["traced_files"]))
     # keep the footprints next to the result (small): what an owner would have to disclose
     with gzip.open(os.path.join(out_dir, f"{iid}.fp.pkl.gz"), "wb") as fh:
-        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "withheld", "lengths", "files") + TREE_FACTS}
+        pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "withheld", "lengths", "files", "whole") + TREE_FACTS}
                      for k, v in footprints.items()}, fh)
 
     # -- disclosure regimes -------------------------------------------------------------------
@@ -731,15 +753,18 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     regimes["stitch_all"] = (stitched, set())
     regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])),
                                {p for p in stitched["lines"] if p in W_set})
-    regimes["fp_base"] = (footprints["base"], set())
-    regimes["fp_gold"] = (footprints["gold"], set())
+    # what a footprint has whole is copied whole (see above), in every regime made from it
+    fpw = {k: set(v["whole"]) for k, v in footprints.items()}
+    regimes["fp_base"] = (footprints["base"], fpw["base"])
+    regimes["fp_gold"] = (footprints["gold"], fpw["gold"])
     if "trace_f0" in regimes:
-        regimes["fp_base+trace_f0"] = (union_worlds([footprints["base"], regimes["trace_f0"][0]]), set())
-    regimes["fp_both"] = (union_worlds([footprints["base"], footprints["gold"]]), set())
-    regimes["fp_base_funcs"] = (footprints["base_funcs"], set())
-    regimes["fp_both_funcs"] = (union_worlds([footprints["base_funcs"], footprints["gold_funcs"]]), set())
+        regimes["fp_base+trace_f0"] = (union_worlds([footprints["base"], regimes["trace_f0"][0]]), fpw["base"])
+    regimes["fp_both"] = (union_worlds([footprints["base"], footprints["gold"]]), fpw["base"] | fpw["gold"])
+    regimes["fp_base_funcs"] = (footprints["base_funcs"], fpw["base_funcs"])
+    regimes["fp_both_funcs"] = (union_worlds([footprints["base_funcs"], footprints["gold_funcs"]]),
+                                fpw["base_funcs"] | fpw["gold_funcs"])
     # the same lines without the static facts: what the facts (names, lines, indentation) buy
-    regimes["fp_both_funcs_nofacts"] = (dict(regimes["fp_both_funcs"][0], facts=None), set())
+    regimes["fp_both_funcs_nofacts"] = (dict(regimes["fp_both_funcs"][0], facts=None), regimes["fp_both_funcs"][1])
     # whole files instead of lines, with the same knowledge of the tree (what the run probed and listed)
     for lab in ("base", "gold"):
         regimes[f"fp_{lab}_files"] = (dict(empty, **{k: set(footprints[lab][k]) for k in TREE_FACTS}),
