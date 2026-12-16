@@ -40,7 +40,9 @@ def main() -> None:
     print("|---|---:|---:|---:|---:|---:|---:|---:|")
     for n in names:
         r = regs[n]
-        given = r["n_graded"] - r["n_abstained"]
+        # results written before analyze_dyn counted runs stopped by the timeout or the storm guard
+        # apart have no n_answered: every candidate run they left unanswered was an abstention
+        given = r.get("n_answered", r["n_graded"] - r["n_abstained"])
         silent = r["n_silent_FR"] + r["n_silent_FA"]
         kept = f"{r['validated_envs']}/{r['n_tasks']}, {ci(r['validated_FA'])}"
         print(f"| `{n}` | {r['n_tasks']} | {pct(r['disclosure_py_median'], 1)} | {ci(r['strict_FR'])} | "

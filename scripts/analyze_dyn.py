@@ -13,6 +13,16 @@ candidate patches compare with the real repository's, under three grading polici
   reconstruction does not know) returns no verdict. A *silent error* is a verdict that differs
   from the real repository's in a run that logged no such signal.
 
+A patch the reconstruction cannot take (``patchfail``) fails under the strict and validated
+graders, as a pipeline rejects a patch it cannot apply; the abstaining grader gives it no verdict.
+So does a run stopped by the timeout or the storm guard (rc ``timeout`` or ``storm``), which gave no
+test outcome; the abstaining grader counts such runs apart from its abstentions (``n_stopped``). A
+candidate whose real run was stopped has no real verdict: like one the real checkout could not take
+(``n_candidates_not_applied``), it is left out of every measure and counted
+(``n_candidates_real_stopped``).
+Rates carry task-clustered intervals (``boot_ci``, ``boot_stat``); the share of tasks with a silent
+error carries the exact one, each task one trial.
+
 It also counts the interpreters the graded tasks ran on (``task_interpreters``) and warns when there
 is more than one.
 
@@ -59,8 +69,10 @@ def warn_mixed_interpreters(counts: dict[str, int], what: str) -> None:
               + "; ".join(f"{counts[v]} on {v}" for v in seen), file=sys.stderr)
 
 
-def exact_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float, float]:
-    """Clopper-Pearson interval for k events in n independent trials."""
+def exact_ci(k: float, n: int, alpha: float = 0.05) -> tuple[float, float, float]:
+    """Clopper-Pearson interval for k events in n independent trials. ``k`` may be fractional, a
+    rate times the number of trials (``boot_ci`` with each task one trial): the interval then lies
+    between those of the whole numbers around it."""
     if n <= 0:
         return float("nan"), float("nan"), float("nan")
     from scipy.stats import beta
@@ -71,17 +83,20 @@ def exact_ci(k: int, n: int, alpha: float = 0.05) -> tuple[float, float, float]:
 
 
 def boot_ci(per_task: list[tuple[float, float]], n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
-    """Ratio estimate sum(num)/sum(den) with a task-clustered bootstrap CI.
+    """Ratio estimate sum(num)/sum(den) with a task-clustered bootstrap CI: a task's units (its
+    verdicts, its tests) are not independent trials, so tasks are resampled whole.
 
-    When no task has an event (or every unit is one), every resample gives the same ratio and the
-    bootstrap interval has zero width. The interval is then the exact one for the number of tasks
-    (each task one trial, so units within a task count once): conservative, never zero width."""
+    A resample can only vary as much as the tasks' own rates do. When they cannot vary (no task has
+    an event, every unit is one, a single task contributes, or every task has the same rate), every
+    resample gives the estimate and the bootstrap interval has zero width. The interval is then the
+    exact one with each task as one trial, and the estimate times the number of tasks as the events
+    (a whole number in the first two cases): conservative, never zero width."""
     arr = np.array([x for x in per_task if x[1] > 0], dtype=float)
     if len(arr) == 0:
         return float("nan"), float("nan"), float("nan")
     est = arr[:, 0].sum() / arr[:, 1].sum()
-    if arr[:, 0].sum() == 0 or np.all(arr[:, 0] == arr[:, 1]):
-        _, lo, hi = exact_ci(0 if arr[:, 0].sum() == 0 else len(arr), len(arr))
+    if np.ptp(arr[:, 0] / arr[:, 1]) == 0:
+        _, lo, hi = exact_ci(est * len(arr), len(arr))
         return float(est), lo, hi
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, len(arr), size=(n, len(arr)))
@@ -100,13 +115,74 @@ def fp_footprints(name: str) -> set[str]:
     return {lab + grain for lab in {"base": ["base"], "gold": ["gold"], "both": ["base", "gold"]}[body]}
 
 
+def left_out(name: str, task: dict) -> bool:
+    """Whether the analysis leaves this task out of a regime: a footprint whose tests ran while the
+    tracer saw nothing (dyn_run's ``footprint_degenerate``) says nothing about what the tests need,
+    so the regimes built from it are not graded for the task."""
+    return bool(fp_footprints(name) & set(task.get("footprint_degenerate") or []))
+
+
+def refused(run: dict) -> bool:
+    """The reconstruction could not take the run's patch (``patchfail``): what ran is what was
+    applied before the refused part, not the patched program."""
+    return bool((run.get("hits") or {}).get("patchfail"))
+
+
+# The rc runner.run_watched gives a test command it stopped: at the timeout, or once the run's hit
+# log held runner.STORM_LIMIT core-tier records (the storm guard). pytest reports the outcomes
+# (-rA) when its session ends, so the record of a stopped run shows its required tests MISSING; the
+# analysis takes no outcome from such a run, whatever its record shows.
+STOPPED = ("timeout", "storm")
+
+
+def stopped(run: dict) -> bool:
+    """The run was stopped by the timeout or the storm guard: it gave no test outcome. The
+    abstaining grader gives it no verdict, whatever it logged, and counts it apart from the runs
+    that finished and logged a main-tier record; under the strict and validated graders its patch
+    fails, as a pipeline would reject it."""
+    return run.get("rc") in STOPPED
+
+
+def real_stopped(cand: dict) -> bool:
+    """The candidate's run in the real checkout was stopped (dyn_run records that run's rc in the
+    candidate's record): the candidate has no real verdict, so it is left out of every measure and
+    counted, as one the real checkout could not take (``not_applied``) is. A record without the rc
+    (results written before dyn_run kept it) is graded."""
+    return cand.get("rc") in STOPPED
+
+
+def with_truth(task: dict) -> list[dict]:
+    """The task's candidates that have a real verdict to compare with."""
+    return [c for c in task["candidates"] if not real_stopped(c)]
+
+
+def passed(run: dict, tests) -> bool:
+    """Every one of ``tests`` passed in a run of the patched program. A patch the reconstruction
+    refused fails, as a pipeline rejects a patch it cannot apply, and so does a run stopped by the
+    timeout or the storm guard, as a pipeline rejects a patch whose tests did not finish (the
+    abstaining grader gives no verdict on either: ``patchfail`` is a core-tier record, and a stopped
+    run is counted apart)."""
+    return not refused(run) and not stopped(run) and all(run["status"].get(t) == "PASSED" for t in tests)
+
+
+def has_signal(hits: dict, tier, complete: bool = False) -> bool:
+    """Whether a run logged a record of ``tier``. In a reconstruction holding every file (the
+    control) every directory is complete, so a listing (``dirgap``) is no gap there."""
+    return any((hits or {}).get(k) for k in tier if not (complete and k == "dirgap"))
+
+
 def boot_stat(rows, f, n: int = 2000, seed: int = 0) -> tuple[float, float, float]:
     """``f`` of the per-task count vectors summed over tasks, with a task-clustered bootstrap CI.
-    Resamples on which ``f`` is undefined (nan) are left out of the interval."""
+    Resamples on which ``f`` is undefined (nan) are left out of the interval. With a single task
+    there is no spread between tasks to resample, and no interval (nan bounds). Tasks alike in what
+    ``f`` reads give every resample the estimate, and the interval has zero width: a general ``f``
+    has no exact interval to fall back on."""
     rows = np.asarray(rows, dtype=float)
     if rows.size == 0:
         return float("nan"), float("nan"), float("nan")
     est = float(f(rows.sum(0)))
+    if len(rows) < 2:
+        return est, float("nan"), float("nan")
     rng = np.random.default_rng(seed)
     sums = rows[rng.integers(0, len(rows), size=(n, len(rows)))].sum(1)
     vals = np.array([f(x) for x in sums], dtype=float)
@@ -126,8 +202,9 @@ def selection_effect(cs: list) -> dict:
     showed more often than right ones, they abstain more, and correct patches make up more of the
     graded runs than of the runs. Per regime: the share of correct candidates among all and among
     those given a verdict, their difference, and the coverage of wrong candidates relative to that
-    of correct ones (1 when abstaining does not depend on correctness)."""
-    rows = [[c["abst_P"], c["abst_skip_P"], c["abst_N"], c["abst_skip_N"]] for c in cs]
+    of correct ones (1 when abstaining does not depend on correctness). A run stopped by the timeout
+    or the storm guard is one without a verdict."""
+    rows = [[c["abst_P"], c["abst_skip_P"] + c["stop_P"], c["abst_N"], c["abst_skip_N"] + c["stop_N"]] for c in cs]
     real = lambda x: _ratio(x[0] + x[1], x.sum())  # noqa: E731
     answered = lambda x: _ratio(x[0], x[0] + x[2])  # noqa: E731
     return {"real_pass_rate": boot_stat(rows, real),
@@ -144,25 +221,31 @@ def grade(task: dict, reg: dict) -> dict:
     # in the control every file is present, so every directory is complete: a listing there is no
     # gap. The audit did not mark them complete; the log only notes listings and changes no run,
     # so leaving its "dirgap" notes out is what marking them would have given
-    not_gaps = {"dirgap"} if reg.get("_complete") else set()
+    complete = bool(reg.get("_complete"))
 
     def signal(hits: dict, tier) -> bool:
-        return any((hits or {}).get(k) for k in tier if k not in not_gaps)
+        return has_signal(hits, tier, complete)
 
     disc = set(task["discriminative"])
     runs = reg["runs"]
-    gold = runs["gold"]["status"]
-    base = runs["base"]["status"]
+    # a run of a patch the reconstruction refused is not a run of the patched program, and a run
+    # stopped by the timeout or the storm guard gave no test outcome: under the strict and validated
+    # graders either passes no test, as a pipeline rejects a patch it cannot apply or whose tests do
+    # not finish
+    status = {h: {} if refused(x) or stopped(x) else x["status"] for h, x in runs.items()}
+    gold = status["gold"]
+    base = status["base"]
     # the validated grader keeps the tests the reconstruction's gold run passes: none if the
     # reconstruction could not take the gold patch, since what ran was not the gold program
-    gold_taken = not (runs["gold"].get("hits") or {}).get("patchfail")
-    ok_tests = [t for t in req if gold.get(t) == "PASSED"] if gold_taken else []
+    ok_tests = [t for t in req if gold.get(t) == "PASSED"]
     discr_ghost = [t for t in ok_tests if t in f2p and base.get(t) != "PASSED"]
     valid_v = bool(discr_ghost)
+    verdict = {lab: bool(runs[lab]["verdict"]) and not refused(runs[lab]) and not stopped(runs[lab])
+               for lab in ("gold", "base")}
     c = Counter()
-    c["gold_pass_strict"] = int(runs["gold"]["verdict"])
-    c["base_fail_strict"] = int(not runs["base"]["verdict"])
-    c["valid_strict"] = int(runs["gold"]["verdict"] and not runs["base"]["verdict"])
+    c["gold_pass_strict"] = int(verdict["gold"])
+    c["base_fail_strict"] = int(not verdict["base"])
+    c["valid_strict"] = int(verdict["gold"] and not verdict["base"])
     c["valid_validated"] = int(valid_v)
     c["kept_tests"] = len(ok_tests)
     c["req_tests"] = len(req)
@@ -170,29 +253,35 @@ def grade(task: dict, reg: dict) -> dict:
     c["n_disc"] = len(disc)
     # runs that touched the real checkout (must be zero: the harness forbids it and logs it)
     c["leak_runs"] = sum(1 for x in runs.values() if (x.get("hits") or {}).get("leak"))
+    # runs stopped by the timeout or the storm guard (gold, base and candidates)
+    c["stopped_runs"] = sum(1 for x in runs.values() if stopped(x))
     c["n_runs"] = len(runs)
     # every graded run, not only candidates: the reconstruction's gold and base runs too (the real
     # gold passes every required test by construction; the real base fails one)
     real_status = {"gold": task["real_gold"]["status"], "base": task["real_base"]["status"]}
     real_status.update({h: x["status"] for h, x in task.get("real_runs", {}).items()})
+    # a candidate whose real run was stopped has no real verdict: no measure grades it
+    no_truth = {cand["hash"] for cand in task["candidates"] if real_stopped(cand)}
     for lab in ("gold", "base"):
-        sig = signal(runs[lab].get("hits"), SIGNAL_MAIN)
-        if bool(runs[lab]["verdict"]) != all(real_status[lab].get(t) == "PASSED" for t in req):
+        # a stopped run gives the abstaining grader no verdict, so none that could be silently wrong
+        quiet = not signal(runs[lab].get("hits"), SIGNAL_MAIN) and not stopped(runs[lab])
+        if verdict[lab] != all(real_status[lab].get(t) == "PASSED" for t in req):
             c[f"{lab}_wrong"] += 1
-            c[f"{lab}_wrong_silent"] += int(not sig)
+            c[f"{lab}_wrong_silent"] += int(quiet)
     # per test: an outcome that differs from the real run's, in a run that logged no signal. A
     # verdict can agree while tests disagree (a candidate failing for another reason), and a test
     # flip is what a per-test reward (or a training signal built from test names) would inherit.
+    # A stopped run's tests have no outcome: each counts as not passed, never as a silent flip.
     for h, x in runs.items():
         rs = real_status.get(h)
-        if rs is None:
+        if rs is None or h in no_truth:
             continue
-        sig = signal(x.get("hits"), SIGNAL_MAIN)
+        quiet = not signal(x.get("hits"), SIGNAL_MAIN) and not stopped(x)
         for t in req:
-            flip = (x["status"].get(t) == "PASSED") != (rs.get(t) == "PASSED")
+            flip = (status[h].get(t) == "PASSED") != (rs.get(t) == "PASSED")
             c["tests_compared"] += 1
             c["test_flips"] += int(flip)
-            if not sig:
+            if quiet:
                 c["tests_unsignalled"] += 1
                 c["test_flips_silent"] += int(flip)
     # a patch two source traces both wrote is "own" for each of them
@@ -201,12 +290,13 @@ def grade(task: dict, reg: dict) -> dict:
         own[src["hash"]].add(k)
     for cand in task["candidates"]:
         h = cand["hash"]
-        if h not in runs:
+        if h not in runs or h in no_truth:
             continue
         real = cand["real"]
-        st = runs[h]["status"]
+        st = status[h]
         v_strict = all(st.get(t) == "PASSED" for t in req)
         pos = "P" if real else "N"
+        c[f"refused_{pos}"] += int(refused(runs[h]))
         c[f"strict_{pos}"] += 1
         c[f"strict_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
         if valid_v:
@@ -218,7 +308,8 @@ def grade(task: dict, reg: dict) -> dict:
         c[f"{tag}_{pos}"] += 1
         c[f"{tag}_{'FN' if real and not v_strict else 'FP' if (not real and v_strict) else 'ok'}"] += 1
         if real and not v_strict:
-            for tg in runs[h].get("tags", []) or ["none"]:
+            cause = ["patchfail"] if refused(runs[h]) else [runs[h]["rc"]] if stopped(runs[h]) else []
+            for tg in cause or runs[h].get("tags", []) or ["none"]:
                 c[f"fn_tag_{tg}"] += 1
         # abstaining grader: when the run touched anything the reconstruction does not know
         # (a gap, a stub module, a missing module of a package it has), return no reward
@@ -237,16 +328,21 @@ def grade(task: dict, reg: dict) -> dict:
             kind = "FR" if real else "TR"
             c[f"rej_sigany_{kind}"] += int(sig_any)
             c[f"rej_sigcore_{kind}"] += int(sig_core)
-        if sig:
+        # a run stopped by the timeout or the storm guard has no outcome to give, whatever it
+        # logged: no verdict under either tier, counted apart from the abstentions
+        cut = stopped(runs[h])
+        if cut:
+            c[f"stop_{pos}"] += 1
+        elif sig:
             c[f"abst_skip_{pos}"] += 1
         else:
             c[f"abst_{pos}"] += 1
             c[f"abst_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
         # the same grader abstaining on every logged signal (any tier): it also abstains where a
         # module or file nobody disclosed was missing, which A2 assumes does not exist
-        if sig_any:
+        if not cut and sig_any:
             c[f"absany_skip_{pos}"] += 1
-        else:
+        elif not cut:
             c[f"absany_{pos}"] += 1
             c[f"absany_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
         if not v_strict:  # triage: does the signal separate environment faults from wrong patches?
@@ -297,13 +393,17 @@ def main() -> None:
         "task_interpreters": interpreters(done),
     }
     warn_mixed_interpreters(summary["task_interpreters"], "the graded tasks")
-    cands = [c for t in done for c in t["candidates"]]
+    cands = [c for t in done for c in with_truth(t)]
     summary["n_candidates"] = len(cands)
     # drawn, but the real checkout could not take the patch: no ground truth, graded nowhere
     summary["n_candidates_not_applied"] = sum(len(t.get("not_applied", ())) for t in done)
+    # drawn, but the real run was stopped by the timeout or the storm guard: no ground truth either
+    summary["n_candidates_real_stopped"] = sum(1 for t in done for c in t["candidates"] if real_stopped(c))
     summary["n_candidates_real_pass"] = sum(c["real"] for c in cands)
     summary["real_vs_nebius_agreement"] = sum(c["real"] == c["nebius"] for c in cands) / max(1, len(cands))
-    summary["tasks_full_agreement"] = sum(1 for t in done if t.get("nebius_agreement") == 1.0)
+    # dyn_run's nebius_agreement, over the candidates with a real verdict
+    summary["tasks_full_agreement"] = sum(
+        1 for t in done if sum(c["real"] == c["nebius"] for c in with_truth(t)) / max(1, len(with_truth(t))) == 1.0)
 
     regs: dict[str, dict] = {}
     for name in REGIME_ORDER:
@@ -315,7 +415,7 @@ def main() -> None:
                 continue
             # a footprint whose tests ran while the tracer saw nothing says nothing about what the
             # tests need: leave those tasks out of the regimes built from it (and count them)
-            if fp_footprints(name) & set(t.get("footprint_degenerate") or []):
+            if left_out(name, t):
                 n_degenerate += 1
                 continue
             if name.startswith("trace_") and not name.endswith("_files"):
@@ -344,7 +444,13 @@ def main() -> None:
             r[key] = sum(c[key] for _, _, c in per) / len(per)
         r["kept_test_frac"] = sum(c["kept_tests"] for _, _, c in per) / max(1, sum(c["req_tests"] for _, _, c in per))
         r["leak_runs"] = sum(c["leak_runs"] for _, _, c in per)
+        r["stopped_runs"] = sum(c["stopped_runs"] for _, _, c in per)
         r["n_runs"] = sum(c["n_runs"] for _, _, c in per)
+        # candidate patches the reconstruction refused (patchfail): rejected by the strict and the
+        # validated graders, no verdict from the abstaining one
+        r["n_refused"] = sum(c["refused_P"] + c["refused_N"] for _, _, c in per)
+        # candidate runs stopped by the timeout or the storm guard: the same
+        r["n_stopped"] = sum(c["stop_P"] + c["stop_N"] for _, _, c in per)
         # strict policy, all tasks
         r["strict_FR"] = boot_ci([(c["strict_FN"], c["strict_P"]) for _, _, c in per])
         r["strict_FA"] = boot_ci([(c["strict_FP"], c["strict_N"]) for _, _, c in per])
@@ -361,27 +467,29 @@ def main() -> None:
         r["validated_FA"] = boot_ci([(c["val_FP"], c["val_N"]) for c in vv])
         r["validated_tasks_with_FA"] = sum(1 for c in vv if c["val_FP"] > 0)
         # abstaining grader
-        r["abstain_coverage_pos"] = boot_ci([(c["abst_P"], c["abst_P"] + c["abst_skip_P"]) for _, _, c in per])
-        r["abstain_coverage_neg"] = boot_ci([(c["abst_N"], c["abst_N"] + c["abst_skip_N"]) for _, _, c in per])
+        r["abstain_coverage_pos"] = boot_ci([(c["abst_P"], c["abst_P"] + c["abst_skip_P"] + c["stop_P"]) for _, _, c in per])
+        r["abstain_coverage_neg"] = boot_ci([(c["abst_N"], c["abst_N"] + c["abst_skip_N"] + c["stop_N"]) for _, _, c in per])
         r["abstain_FR"] = boot_ci([(c["abst_FN"], c["abst_P"]) for _, _, c in per])
         r["abstain_FA"] = boot_ci([(c["abst_FP"], c["abst_N"]) for _, _, c in per])
-        r["abstain_coverage"] = boot_ci([(c["abst_P"] + c["abst_N"], c["abst_P"] + c["abst_N"] + c["abst_skip_P"] + c["abst_skip_N"])
-                                         for _, _, c in per])
+        r["abstain_coverage"] = boot_ci([(c["abst_P"] + c["abst_N"], c["strict_P"] + c["strict_N"]) for _, _, c in per])
         r.update(selection_effect([c for _, _, c in per]))
         r["n_graded"] = sum(c["strict_P"] + c["strict_N"] for _, _, c in per)
+        # of the graded candidate runs: those the abstaining grader answers, those that finished and
+        # logged a main-tier signal, and those stopped (n_stopped)
+        r["n_answered"] = sum(c["abst_P"] + c["abst_N"] for _, _, c in per)
         r["n_abstained"] = sum(c["abst_skip_P"] + c["abst_skip_N"] for _, _, c in per)
         r["n_silent_FR"] = sum(c["abst_FN"] for _, _, c in per)  # wrong verdicts with no signal
         r["n_silent_FA"] = sum(c["abst_FP"] for _, _, c in per)
-        # silent errors: exact intervals, per verdict (runs as independent trials) and per task
-        # (a task with any silent error counts once: robust to errors clustering within a task)
-        n_verdicts = sum(c["abst_P"] + c["abst_N"] for _, _, c in per)
-        r["silent_rate"] = exact_ci(r["n_silent_FR"] + r["n_silent_FA"], n_verdicts)
+        # silent errors per verdict, with the task-clustered interval of every rate here (the
+        # verdicts of a task are not independent trials: they share its code and reconstruction),
+        # and the share of tasks with any (exact, each task one trial)
+        r["silent_rate"] = boot_ci([(c["abst_FN"] + c["abst_FP"], c["abst_P"] + c["abst_N"]) for _, _, c in per])
         r["silent_task_rate"] = exact_ci(sum(1 for _, _, c in per if c["abst_FN"] + c["abst_FP"]),
                                          sum(1 for _, _, c in per if c["abst_P"] + c["abst_N"]))
-        n_any = sum(c["absany_P"] + c["absany_N"] for _, _, c in per)
         r["abstain_any_coverage"] = boot_ci([(c["absany_P"] + c["absany_N"], c["strict_P"] + c["strict_N"]) for _, _, c in per])
+        r["n_answered_any"] = sum(c["absany_P"] + c["absany_N"] for _, _, c in per)
         r["n_silent_any"] = sum(c["absany_FN"] + c["absany_FP"] for _, _, c in per)
-        r["silent_rate_any"] = exact_ci(r["n_silent_any"], n_any)
+        r["silent_rate_any"] = boot_ci([(c["absany_FN"] + c["absany_FP"], c["absany_P"] + c["absany_N"]) for _, _, c in per])
         for lab in ("gold", "base"):
             r[f"n_{lab}_wrong"] = sum(c[f"{lab}_wrong"] for _, _, c in per)
             r[f"n_{lab}_wrong_silent"] = sum(c[f"{lab}_wrong_silent"] for _, _, c in per)
@@ -389,7 +497,7 @@ def main() -> None:
         r["test_flip_rate"] = boot_ci([(c["test_flips"], c["tests_compared"]) for _, _, c in per])
         r["n_tests_unsignalled"] = sum(c["tests_unsignalled"] for _, _, c in per)
         r["n_test_flips_silent"] = sum(c["test_flips_silent"] for _, _, c in per)
-        r["test_flip_silent_rate"] = exact_ci(r["n_test_flips_silent"], r["n_tests_unsignalled"])
+        r["test_flip_silent_rate"] = boot_ci([(c["test_flips_silent"], c["tests_unsignalled"]) for _, _, c in per])
         r["n_strict_FR"] = sum(c["strict_FN"] for _, _, c in per)
         r["n_strict_FA"] = sum(c["strict_FP"] for _, _, c in per)
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
@@ -440,23 +548,21 @@ def main() -> None:
     for name, r in regs.items():
         print(f"{name:18s} {fmt(r['real_pass_rate']):>22s} {fmt(r['answered_pass_rate']):>22s} "
               f"{fmt(r['answered_pass_shift']):>24s} {fmt(r['coverage_ratio_neg_to_pos']):>22s}")
-    print(f"{'regime':18s} {'coverage (main)':>22s} {'silent (main)':>14s} {'coverage (any)':>22s} {'silent (any)':>14s}")
+    print(f"{'regime':18s} {'coverage (main)':>22s} {'silent (main)':>14s} {'coverage (any)':>22s} {'silent (any)':>14s} "
+          f"{'stopped':>7s}")
     for name, r in regs.items():
-        given = r["n_graded"] - r["n_abstained"]
-        n_any = round(r["abstain_any_coverage"][0] * r["n_graded"]) if r["n_graded"] else 0
-        print(f"{name:18s} {fmt(r['abstain_coverage']):>22s} {r['n_silent_FR'] + r['n_silent_FA']:>6d}/{given:<7d} "
-              f"{fmt(r['abstain_any_coverage']):>22s} {r['n_silent_any']:>6d}/{n_any:<7d}")
+        print(f"{name:18s} {fmt(r['abstain_coverage']):>22s} {r['n_silent_FR'] + r['n_silent_FA']:>6d}/{r['n_answered']:<7d} "
+              f"{fmt(r['abstain_any_coverage']):>22s} {r['n_silent_any']:>6d}/{r['n_answered_any']:<7d} {r['n_stopped']:>7d}")
     for name, r in regs.items():
         if "own_patch_FR" in r:
             print(f"{name}: own-patch FR {fmt(r['own_patch_FR'])} FA {fmt(r['own_patch_FA'])} | other FR {fmt(r['other_patch_FR'])} FA {fmt(r['other_patch_FA'])}")
     for name, r in regs.items():
         print(name, "FR causes:", r["false_reject_causes"])
-    print(f"{'regime':18s} {'n':>4s} {'excl':>4s} {'disc.py':>8s} {'facts B':>8s} {'silent/verdicts':>16s} {'silent rate (exact)':>24s} "
-          f"{'tasks w/ silent':>24s} {'gold!':>6s} {'base!':>6s} {'silent test flips':>18s} {'per test (exact)':>24s}")
+    print(f"{'regime':18s} {'n':>4s} {'excl':>4s} {'disc.py':>8s} {'facts B':>8s} {'silent/verdicts':>16s} {'silent rate':>24s} "
+          f"{'tasks w/ silent':>24s} {'gold!':>6s} {'base!':>6s} {'silent test flips':>18s} {'per test':>24s}")
     for name, r in regs.items():
-        given = r["n_graded"] - r["n_abstained"]
         print(f"{name:18s} {r['n_tasks']:4d} {r['n_excluded_degenerate_footprint']:4d} {r['disclosure_py_median']:8.4f} "
-              f"{r.get('facts_bytes_median', 0):8.0f} {r['n_silent_FR'] + r['n_silent_FA']:>7d}/{given:<8d} {fmt(r['silent_rate']):>24s} "
+              f"{r.get('facts_bytes_median', 0):8.0f} {r['n_silent_FR'] + r['n_silent_FA']:>7d}/{r['n_answered']:<8d} {fmt(r['silent_rate']):>24s} "
               f"{fmt(r['silent_task_rate']):>24s} {r['n_gold_wrong_silent']:>3d}/{r['n_gold_wrong']:<2d} {r['n_base_wrong_silent']:>3d}/{r['n_base_wrong']:<2d} "
               f"{r['n_test_flips_silent']:>8d}/{r['n_tests_unsignalled']:<9d} {fmt(r['test_flip_silent_rate']):>24s}")
 
@@ -541,7 +647,7 @@ def figure(regs: dict, path: str) -> None:
     for yi, n in zip(y, names):
         r = regs[n]
         silent = r["n_silent_FR"] + r["n_silent_FA"]
-        given = r["n_graded"] - r["n_abstained"]
+        given = r["n_answered"]
         ax.text(0.02, yi, f"{silent:,}", va="center", ha="left", fontsize=8.5, color=ink,
                 fontweight="bold" if silent else "normal")
         ax.text(0.30, yi, f"of {given:,} verdicts", va="center", ha="left", fontsize=7.5, color=ink2)

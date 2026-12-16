@@ -57,10 +57,12 @@ STATUS_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS|SKIPPED) (.+)$")
 # reconstruction has and probes or reads of paths it does not have, which real repositories
 # produce too (optional dependencies, probing for files), and other programs a test started (which
 # may read the reconstruction's files unmonitored). A child Python that runs without the hooks
-# ("child") is main: a gap there is an unlogged NameError.
+# ("child") is main: a gap there is an unlogged NameError. So is a run that touched the real
+# checkout ("leak", logged only where GHOST_FORBID names one, as in the audit): what it read is
+# not the reconstruction's, so its verdict may be the real repository's.
 SIGNAL_CORE = ("gap", "stub", "hookfail", "patchfail")
 SIGNAL_MAIN = SIGNAL_CORE + ("undef", "undef_out", "datagap", "nsinit", "tryexit", "child", "dirgap",
-                             "pathgap")
+                             "pathgap", "leak")
 SIGNAL_ANY = SIGNAL_MAIN + ("nomodule", "nofile", "extproc")
 HOOKFAIL_MARK = "Error in sitecustomize"
 

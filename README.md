@@ -59,7 +59,7 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
    functions at a time: a median 43% of the Python source) with its static facts lets the
    abstaining grader answer 82% of candidate patches, with 8 silent errors in
    1,009 verdicts; without the facts it answers 58%. One failed trace leaves it answering
-   7%. Over the 16 reconstruction regimes it made 118 silent errors in 8,460
+   7%. Over the 16 reconstruction regimes it made 118 silent errors in 8,458
    verdicts. Every one was a false reject. They come from 8 tasks, and the cause is
    identified in all of them. A pipeline that instead validates its
    environments on the gold patch keeps 12 of the 102 one-trace environments, and in those
@@ -87,7 +87,7 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
   what it needed: a file and line, a module or a name. A run that logged none of these gets the real
   repository's verdict under three stated assumptions. The assumptions leak, and the harness has
   known bugs ([Known holes](#soundness-contract)); the audit counts what they cost: 118 silent
-  errors in 8,460 verdicts, all false rejects.
+  errors in 8,458 verdicts, all false rejects.
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; and the static facts of
@@ -247,34 +247,48 @@ For each task, `scripts/dyn_run.py`:
 3. grades up to 6 distinct agent patches that the trajectory dataset records as resolving the task and
    up to 6 it records as failing, in the real checkout: the ground truth;
 4. builds every regime above except `llm_fill_f0` and grades base, gold and every candidate in it with
-   the same interpreter. A run that touches the real checkout is logged as a leak, and the analysis
-   counts such runs (none in this audit).
+   the same interpreter. A run that touches the real checkout is logged as a leak; the analysis
+   counts such runs (none in this audit), and the abstaining grader gives them no verdict.
 
 Graders: **strict** (pass iff every required test passes), **validated** (close to what a pipeline
 without ground truth would do: of the required tests, keep those the gold patch also passes *in the
 reconstruction*, and discard the environment if no kept fail-to-pass test fails on the base; starting
 from the task's full test lists instead would differ only for 22 `PASS_TO_PASS` tests in 4 tasks), and
-**abstaining** (strict, but a run that logged a *main-tier* signal gives no verdict).
+**abstaining** (strict, but a run that logged a *main-tier* signal gives no verdict). A patch the
+reconstruction cannot take fails under the strict and validated graders, as a pipeline rejects a
+patch it cannot apply; the abstaining grader gives it no verdict (`patchfail`, below). So does a run
+stopped at the timeout, or by the storm guard once it has logged 1,000 core-tier records: it gave no
+test outcome. The abstaining grader counts such runs apart from its abstentions. A candidate whose
+run in the real checkout was stopped has no real verdict; like one the real checkout cannot take, it
+is left out of every measure and counted.
 
 The hit log has tiers. The main tier holds events that point to code or data the reconstruction
-lacks: a gap or stub was run, a partial module lacked a name, a name defined nowhere was looked up,
-data known only in part was read, a directory not known to be complete was listed, a `try` whose
-handlers are hidden was left, a directory with an unknown `__init__.py` was put on `sys.path`, or a
-child Python ran without the hooks. It also holds a candidate patch that the reconstruction cannot
-take (`patchfail`), since what was applied of the patch is not the patched program: say, a file it
-knows where the patch needs a directory, or a file whose text it knows where the patch creates one
-(the real checkout refuses that too, unless the file is empty; one the reconstruction holds empty or
-as a stub, known only to exist, is replaced). A directory the patch writes in that the
-reconstruction holds as a name known only to exist (written empty), or does not make, becomes a
-directory whose other entries are unknown, but of those only a listing of it and the `__init__.py`
-of a package the patch puts a module in are logged as gaps: finding another of them missing
-withholds no verdict. The whole-repository control logs none of these apart from
-directory listings, which the analysis does not count there because every directory of the control
-is complete. The *any* tier adds failed imports of an unknown submodule of a package the
-reconstruction has, reads of missing files and other programs a test starts. Real repositories
-produce these too (optional dependencies, probes for files), so they do not withhold a verdict:
-abstaining on them as well would answer 50% of candidates instead of 82% in
-`fp_both_funcs`, and 57% in the whole-repository control.
+lacks: a gap or a stub module was run (`gap`, `stub`), a partial module lacked a name (`undef`), a
+name defined nowhere was looked up (`undef_out`, read from the test output; below), data known only
+in part was read (`datagap`), a directory not known to be complete was listed (`dirgap`), a `try`
+whose handlers are hidden was left (`tryexit`), a directory with an unknown `__init__.py` was put on
+`sys.path` or probed for that file, or such a package was asked for what that file gives (`nsinit`),
+a path known to exist that the reconstruction does not make (a name an `ls` showed without an
+extension), or a path below one or below a name known only to exist (written empty, it may be a
+directory), was probed, read, listed, run or used otherwise (entered, made, written, changed, moved
+or removed), or a file of the repository could not be run, its mode being unknown (`pathgap`), or a
+child Python ran without the hooks (`child`). It also holds a run whose hooks did not load
+(`hookfail`: nothing was logged, so nothing vouches for its verdict), a run that touched the real
+checkout (`leak`, possible only where there is one, as in the audit), and a candidate patch that
+the reconstruction cannot take (`patchfail`), since what was applied of the
+patch is not the patched program: say, a file it knows where the patch needs a directory, or a file
+whose text it knows where the patch creates one (the real checkout refuses that too, unless the file
+is empty; one the reconstruction holds empty or as a stub, known only to exist, is replaced). A
+directory the patch writes in that the reconstruction holds as a name known only to exist (written
+empty), or does not make, becomes a directory whose other entries are unknown, but of those only a
+listing of it and the `__init__.py` of a package the patch puts a module in are logged as gaps:
+finding another of them missing withholds no verdict. The whole-repository control logs none of
+these apart from directory listings, which the analysis does not count there because every directory
+of the control is complete. The *any* tier adds failed imports of an unknown submodule of a package
+the reconstruction has (`nomodule`), probes and reads of missing files (`nofile`) and other programs
+a test starts (`extproc`). Real repositories produce these too (optional dependencies, probes for
+files), so they do not withhold a verdict: abstaining on them as well would answer 50% of candidates
+instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control.
 
 One main-tier signal is read from the test output after the run (`undef_out`): a `NameError`,
 `ImportError` or `AttributeError` for a name no Python file of the reconstruction defines, or a
@@ -287,8 +301,12 @@ verdicts; in 82 of them the failed import was not logged at run time (the packag
 absent from the reconstruction), and answering those would have added 30 silent errors
 (streamlink, whose package sits under `src/`). A **silent error** is a verdict that differs from the
 real repository's on a run that logged no main-tier signal.
-Confidence intervals are task-clustered bootstrap intervals; when no task has an event, or every unit
-is one, they are exact (Clopper-Pearson) intervals with each task as one trial.
+Confidence intervals are task-clustered bootstrap intervals: the verdicts of a task are not
+independent trials, so tasks are resampled whole (for silent errors pooled over regimes, with every
+regime they were graded in). When the tasks' rates cannot vary (no task has an event, every unit is
+one, a single task contributes, or every task has the same rate), they are exact (Clopper-Pearson)
+intervals with each task as one trial and the estimate times the number of tasks as the events. The
+share of tasks with any silent error carries the exact interval, each task one trial.
 
 ### 6. LLM completion and the memorization test
 
@@ -379,7 +397,7 @@ task's re-run did not finish in time for these results, so it is not among them.
 
 | regime | tasks | Python source disclosed (median) | strict: correct patches rejected | strict: wrong patches accepted | validated pipeline: envs kept, wrong accepts | abstaining: candidates with a verdict | abstaining: silent errors / verdicts |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `control_full` | 102 | 100.0% | 0% (0-4) | 0% (0-4) | 102/102, 0% (0-4) | 100% (96-100) | **0** / 1,224 |
+| `control_full` | 102 | 100.0% | 0% (0-4) | 0% (0-4) | 102/102, 0% (0-4) | 100% (100-100) | **0** / 1,223 |
 | `trace_f0` | 102 | 6.2% | 93% (87-97) | 0% (0-4) | 12/102, 6% (0-11) | 7% (2-12) | **6** / 85 |
 | `trace_f0_facts` | 102 | 6.2% | 93% (87-97) | 0% (0-4) | 12/102, 6% (0-11) | 7% (2-12) | **6** / 85 |
 | `trace_f1` | 102 | 5.3% | 91% (85-96) | 0% (0-4) | 13/102, 5% (0-11) | 6% (2-11) | **6** / 75 |
@@ -394,8 +412,8 @@ task's re-run did not finish in time for these results, so it is not among them.
 | `fp_base_funcs` | 102 | 42.6% | 22% (14-30) | 0% (0-4) | 82/102, 0% (0-1) | 73% (66-80) | **8** / 898 |
 | `fp_both_funcs` | 102 | 42.8% | 6% (2-11) | 0% (0-4) | 100/102, 0.2% (0.0-0.5) | 82% (76-88) | **8** / 1,009 |
 | `fp_both_funcs_nofacts` | 102 | 42.8% | 5% (2-10) | 0% (0-4) | 101/102, 0.2% (0.0-0.5) | 58% (49-67) | **6** / 711 |
-| `fp_base_files` | 102 | 72.0% | 3% (0-7) | 0% (0-4) | 99/102, 0% (0-4) | 91% (85-95) | **12** / 1,111 |
-| `fp_gold_files` | 102 | 72.0% | 2% (0-5) | 0% (0-4) | 101/102, 0% (0-4) | 91% (86-95) | **12** / 1,114 |
+| `fp_base_files` | 102 | 72.0% | 3% (0-7) | 0% (0-4) | 99/102, 0% (0-4) | 91% (85-95) | **12** / 1,110 |
+| `fp_gold_files` | 102 | 72.0% | 2% (0-5) | 0% (0-4) | 101/102, 0% (0-4) | 91% (86-95) | **12** / 1,113 |
 
 The numbers are in [`results/reward_fidelity.json`](results/reward_fidelity.json) (`scripts/analyze_dyn.py`)
 and every silent error, by task and regime, in
@@ -428,13 +446,13 @@ and every silent error, by task and regime, in
   the bias at line grain: it answers 52% of wrong and 53% of correct patches. At
   function grain (`fp_both_funcs`) it reverses: 79% of wrong but 86% of correct
   patches are answered, so 52.4% of answered candidates are correct against 50.2% of
-  all (+2.3 points, 95% CI 1.0 to 3.7). The whole-file baselines lean the same way (+1.3 and +1.2 points).
+  all (+2.3 points, 95% CI 1.0 to 3.7). The whole-file baselines lean the same way (+1.4 and +1.2 points).
 * **Static facts buy coverage.** Without them (`fp_both_funcs_nofacts`), the same source disclosure
   answers 58% instead of 82%: without facts every lookup miss in a partial module is a
   signal, including misses that real code raises too.
 * **Silent errors.** Across the 16 reconstruction regimes the abstaining grader made
-  118 silent errors in 8,460 verdicts (each candidate counted once per regime; the control
-  adds 1,224 verdicts and 0 errors). Every one is a false reject; no regime accepted a
+  118 silent errors in 8,458 verdicts (each candidate counted once per regime; the control
+  adds 1,223 verdicts and 0 errors). Every one is a false reject; no regime accepted a
   wrong patch silently. 48 of them come from runs that logged an any-tier event. They come
   from 8 tasks:
   * submitit, in every one-trace regime (30 runs): with `submitit/auto/__init__.py` unknown, pytest
@@ -696,7 +714,16 @@ that cannot take a patch logs `patchfail`: 13 runs of the audit graded a patch a
 (`dyn_run.py` recorded `applied` false, and nothing read it). It also refuses a patch that creates a
 file a trace showed with its text, which may be one an agent made and the real checkout lacks:
 rebuilt from the development tasks, it refuses 6 more runs, each over a file an agent made, and 5
-of them had logged a main-tier signal anyway, so one verdict (a right one) is lost.
+of them had logged a main-tier signal anyway, so one verdict (a right one) is lost. The analysis
+now rejects a patch that logged `patchfail` under the strict and validated graders; the audit's
+results predate the record, so a re-analysis grades the audit's 13 runs by the part that applied.
+The analysis gives no verdict on a run stopped by the timeout or the storm guard and counts it apart.
+In the audit 10 runs were stopped, all at the timeout and all of one influx-prompt candidate that
+the trajectory dataset records as failing: 7 had logged a main-tier record, and the other 3 (in
+`control_full`, `fp_base_files` and `fp_gold_files`) were rejects that the analysis had counted as
+right verdicts. That candidate's run in the real checkout also lasted 120 seconds, as long as the
+timeout, and gave no test outcome; the audit did not record the rc of a candidate's real run, so the
+analysis still grades the candidate as failing.
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment,
@@ -742,8 +769,9 @@ python scripts/figures_memo.py results/llmfill_memorization.json results/figures
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
 `build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute),
-`grade` (pass, fail or abstain on a patch in a reconstruction, with what an abstention needs) and
-`disclose` (the owner's answer to those needs, from the real checkout).
+`grade` (pass, fail or abstain on a patch in a reconstruction, with what an abstention needs; a
+run in which no test passed fails, and one stopped at the timeout gets no verdict) and `disclose`
+(the owner's answer to those needs, from the real checkout).
 
 ## Limitations
 

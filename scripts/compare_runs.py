@@ -1,8 +1,11 @@
 """Compare two audit runs of the same tasks regime by regime (e.g. before and after a harness fix).
 
 For every task finished in both runs and every regime in both, counts candidates whose verdict
-changed and the false rejects / false accepts under each run, plus gold/base verdict changes. Also
-shows the interpreters the compared tasks ran on, and warns when they differ.
+changed and the false rejects / false accepts under each run, plus gold/base verdict changes, and
+the candidate runs each stopped by the timeout or the storm guard (a strict reject with no test
+outcome). A candidate whose real run was stopped in either has no real verdict there and is not
+compared (counted). Also shows the interpreters the compared tasks ran on, and warns when they
+differ.
 
 Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
 """
@@ -16,7 +19,7 @@ import sys
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from analyze_dyn import interpreters, warn_mixed_interpreters  # noqa: E402
+from analyze_dyn import interpreters, passed, real_stopped, stopped, warn_mixed_interpreters  # noqa: E402
 
 
 def load(d: str) -> dict[str, dict]:
@@ -30,7 +33,9 @@ def load(d: str) -> dict[str, dict]:
 
 
 def verdict(run: dict, req: list[str]) -> bool:
-    return all(run["status"].get(t) == "PASSED" for t in req)
+    """The strict verdict, as analyze_dyn gives it: every required test passed, and a patch the
+    reconstruction refused (patchfail) fails."""
+    return passed(run, req)
 
 
 def main() -> None:
@@ -52,9 +57,12 @@ def main() -> None:
             continue
         req_a = ta["REQ_F2P"] + ta["REQ_P2P"]
         req_b = tb["REQ_F2P"] + tb["REQ_P2P"]
-        real = {c["hash"]: c["real"] for c in tb["candidates"]}
-        real_a = {c["hash"]: c["real"] for c in ta["candidates"]}
+        # a candidate whose real run was stopped has no real verdict to compare with
+        cut = {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_stopped(c)}
+        real = {c["hash"]: c["real"] for c in tb["candidates"] if c["hash"] not in cut}
+        real_a = {c["hash"]: c["real"] for c in ta["candidates"] if c["hash"] not in cut}
         rows["_"]["tasks"] += 1
+        rows["_"]["real_run_stopped"] += len(cut)
         rows["_"]["real_verdict_changed"] += sum(real[h] != real_a[h] for h in real)
         for name in sorted(set(ta["regimes"]) & set(tb["regimes"])):
             ra, rb = ta["regimes"][name]["runs"], tb["regimes"][name]["runs"]
@@ -78,14 +86,19 @@ def main() -> None:
                 r["FA_a"] += (not ra_real) and va
                 r["FA_b"] += (not is_real) and vb
                 r["leak_b"] += bool((rb[h].get("hits") or {}).get("leak"))
+                r["stop_a"] += stopped(ra[h])
+                r["stop_b"] += stopped(rb[h])
     print(f"tasks compared: {rows['_']['tasks']}  (real verdicts changed: {rows['_']['real_verdict_changed']},"
-          f" candidate sets differ: {rows['_']['candidate_sets_differ']})")
-    print(f"{'regime':18s} {'tasks':>5s} {'cands':>5s} {'flip':>5s} {'FR a→b':>10s} {'FA a→b':>8s} {'gold±':>6s} {'base±':>6s} {'leak_b':>6s}")
+          f" candidate sets differ: {rows['_']['candidate_sets_differ']}, candidates not compared, their real run"
+          f" stopped: {rows['_']['real_run_stopped']})")
+    print(f"{'regime':18s} {'tasks':>5s} {'cands':>5s} {'flip':>5s} {'FR a→b':>10s} {'FA a→b':>8s} {'gold±':>6s} {'base±':>6s} "
+          f"{'leak_b':>6s} {'stop a→b':>9s}")
     for name, r in sorted(rows.items()):
         if name == "_":
             continue
         print(f"{name:18s} {r['tasks']:5d} {r['n']:5d} {r['changed']:5d} {r['FR_a']:4d}→{r['FR_b']:<4d} "
-              f"{r['FA_a']:3d}→{r['FA_b']:<3d} {r['gold_changed']:6d} {r['base_changed']:6d} {r['leak_b']:6d}")
+              f"{r['FA_a']:3d}→{r['FA_b']:<3d} {r['gold_changed']:6d} {r['base_changed']:6d} {r['leak_b']:6d} "
+              f"{r['stop_a']:4d}→{r['stop_b']:<4d}")
     if a.json:
         with open(a.json, "w") as fh:
             json.dump({k: dict(v) for k, v in rows.items()}, fh, indent=1)
