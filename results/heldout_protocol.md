@@ -22,16 +22,22 @@ results/heldout_tasks.json` and graded with the audit's command:
 `python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2`.
 As in the audit, a task that does not install, or whose environment does not reproduce it (no
 `FAIL_TO_PASS` test passes with the gold patch and fails on the base), is excluded and counted. So
-is an agent patch that the real checkout cannot take (neither `git apply` nor `patch` applies it):
-it has no real verdict to compare with, so no reconstruction grades it. So is an agent patch whose
-run in the real checkout was stopped, at the timeout or by the storm guard, before every required
-test had an outcome: it has no real verdict either. The report reads that run's rc from the
-candidate's record (`rc`); it grades a candidate whose record holds none, and says how many such
-candidates there are. A task that stops on a
-harness error, or whose test patch the real checkout cannot take, is none of these: the report
-lists it by name as not covered by this protocol. `dyn_run.py` writes a task's result when the task
-ends, so a task with no result was not run, is still running, or was lost (a worker killed
-mid-task); the report lists every task of `results/heldout_tasks.json` that has none.
+is a task whose real base or gold run the harness stopped (at the timeout, or for a storm of
+records), which the audit's harness would have graded: such a run gives no verdict. So is an agent
+patch that the real checkout cannot take (neither `git apply` nor `patch` applies it): it has no
+real verdict to compare with, so no reconstruction grades it. So is an agent patch whose run in the
+real checkout was stopped, at the timeout or by the storm guard, before every required test had an
+outcome: it has no real verdict either. `dyn_run.py` records that run's rc in the candidate's record
+(`rc`); the report grades a candidate whose record holds none, and says how many such candidates
+there are. A task whose verifier footprint is degenerate (the traced run was stopped or killed, gave
+no status for a required test that the plain run gave one, or ran its tests with nothing traced;
+`dyn_run.py` lists the footprint in `footprint_degenerate`) is left out of the regimes built from
+that footprint, and counted. A task that stops on a harness error, or whose test patch the real
+checkout cannot take, is none of these: the report lists it by name as not covered by this protocol.
+`dyn_run.py` writes a task's result when the task ends, so a task with no result was not run, is
+still running, or was lost; the report lists every task of `results/heldout_tasks.json` that has
+none. A task whose process dies before it finishes is recorded with stage `worker_died`, and
+running the command again runs it again.
 
 ## Harness
 
@@ -89,7 +95,9 @@ been run since. Reviews of the grading code changed what is reported as follows.
   grader graded the program with the part of the patch that applied.
 - The main tier, whose records withhold a verdict under 1 and 2, gained `pathgap` (`d749d60`: a
   path known to exist that the reconstruction does not make was probed, read, listed or run),
-  `patchfail` (`46c1fcf`) and `leak` (`8c9ca07`). The any tier lists the same kinds as before.
+  `patchfail` (`46c1fcf`), `leak` (`8c9ca07`), and `gap_out` and `stub_out` (`2ec5147`: a gap or a
+  stub import whose record the hooks could not write, read from the run's output; core tier, as the
+  records they stand for). The any tier lists the same kinds as before.
 - A run that touched the real checkout (`leak`) gets no verdict under 1 and 2; before, it was graded.
   The report counts such runs.
 - The silent-error rates (1) and the validated pipeline's false accepts (4) carry the audit's
@@ -112,7 +120,15 @@ been run since. Reviews of the grading code changed what is reported as follows.
   grader answered it unless it had logged a main-tier record. A run stopped after every required
   test had an outcome is graded by its record, as before. A candidate whose real run was stopped
   before then is left out and counted; before, it was graded against a real fail. The report reads
-  the real run's rc from the candidate's record, which `dyn_run.py` does not write at `8c9ca07`, and
+  the real run's rc from the candidate's record, which `dyn_run.py` writes from `2ec5147` on, and
   counts the records without one; those candidates are graded.
 - Given the task list (`--tasks`), the report lists the listed tasks that have no result and the
   results of tasks the list does not hold. Before, a task that left no result went unnoticed.
+- A task whose real base or gold run was stopped is left out and counted (`2ec5147`). Before, it was
+  graded, with the outcomes that run had before the stop.
+- A footprint is degenerate also when its traced run was stopped or killed, or gave no status for a
+  required test that the plain run gave one (`2ec5147`), and the report counts, per regime, the
+  tasks it leaves out for a degenerate footprint (`68789fd`). Before, a footprint was degenerate only
+  when its tests ran with nothing traced.
+- A task whose process dies is recorded with stage `worker_died`, and the same command runs it again
+  (`2ec5147`). Before, a worker that died left the run waiting for it.

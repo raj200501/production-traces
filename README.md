@@ -158,13 +158,18 @@ formatter ran are taken as shown; `scripts/fidelity.py` measures what that costs
   [Known holes](#soundness-contract)); a package directory whose `__init__.py` was never seen is a
   namespace package whose missing names are logged;
 * a module with unknown top-level code (*partial module*) logs every lookup of a name it lacks; reads
-  of data files known only in part are logged; so are child Pythons that run without the hooks, and
-  directories with an unknown `__init__.py` put on `sys.path`. Other programs a test starts are
-  logged too, at a lower tier (below).
+  of data files known only in part are logged; so are child Pythons that run without the hooks
+  (started directly, from a shell command line or by multiprocessing's spawn and forkserver, with an
+  environment passed in or the one the test left in `os.environ`), and directories with an unknown
+  `__init__.py` put on `sys.path`. Other programs a test starts are logged too, at a lower tier
+  (below).
 
 `__GhostGap__` derives from `BaseException`, so `except Exception:` and `pytest.raises(Exception)`
 cannot swallow it, and every event is written to a hit log with `os.open`/`os.write`/`os.close`
-captured at startup, so a test that mocks `open()` cannot swallow the record either. A run therefore
+captured at startup, so a test that mocks `open()` cannot swallow the record either. When no
+descriptor is left to open the log, a record goes through a descriptor of it opened at startup; a
+gap or stub whose record is lost even so (the test closed that descriptor, the disk is full) still
+shows in the test output, which is read after the run (`gap_out`, `stub_out`). A run therefore
 passes, fails, or logs the unknown code or data it reached, except through the holes listed under
 [Known holes](#soundness-contract) (in the audit, 70 of the 118 silent errors left the hit log empty).
 
@@ -255,6 +260,25 @@ For each task, `scripts/dyn_run.py`:
    the same interpreter. A run that touches the real checkout is logged as a leak; the analysis
    counts such runs (none in this audit), and the abstaining grader gives them no verdict.
 
+Every test run has a hit log and a temporary directory (`TMPDIR`) of its own, both removed after it,
+and its command runs in a session of its own. However the run ends (it exits, reaches the timeout,
+is stopped for logging `runner.STORM_LIMIT` core-tier records, or the harness is interrupted), every
+process left in that session is killed, and so is every process whose environment names the run's
+hit log (a server a test started in a session of its own). Each task runs in a process of its own,
+in `dyn_run.py` and in `ask_run.py` alike. Stopping the script stops its tasks and their runs
+(SIGTERM, Ctrl-C, a hangup, or SIGKILL, after which the task processes get SIGTERM), and a stopped
+task records no result, so the next invocation runs it; under `nohup` a hangup stops nothing. A task
+whose process dies (the OOM killer) is recorded with stage `worker_died`, and the next invocation
+runs it again, after killing what earlier attempts of the task left running and removing the
+`TMPDIR`s their runs left; a lock in the work directory keeps two invocations from running one task
+at once. A real base or gold run that the harness stopped (`rc` `"timeout"` or `"storm"`) gives no
+verdict, so the task does not reproduce (`real_stopped`); every real candidate run records its `rc`.
+A footprint run that the harness stopped or a signal killed wrote no trace (the tracer writes at
+exit), and one that gave no status for a required test that the plain run gave one did not run that
+test: either way the footprint is listed in `footprint_degenerate`, as is one whose tests ran with
+nothing traced, and `analyze_dyn.py` and `heldout_report.py` leave the task out of the regimes built
+from it and count it there. `footprint_rc` records how both footprint runs ended.
+
 Graders: **strict** (pass iff every required test passes), **validated** (close to what a pipeline
 without ground truth would do: of the required tests, keep those the gold patch also passes *in the
 reconstruction*, and discard the environment if no kept fail-to-pass test fails on the base; starting
@@ -300,9 +324,12 @@ a test starts (`extproc`). Real repositories produce these too (optional depende
 files), so they do not withhold a verdict: abstaining on them as well would answer 50% of candidates
 instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control.
 
-One main-tier signal is read from the test output after the run (`undef_out`): a `NameError`,
-`ImportError` or `AttributeError` for a name no Python file of the reconstruction defines, or a
-`No module named` error for a module of the repository that the reconstruction lacks. The audit
+Main-tier signals are also read from the test output after the run. `gap_out` and `stub_out` are
+a gap or stub the run reached whose record the hooks could not write: the output shows
+`__GhostGap__` or the stub's message, and the log holds no gap (or stub) record. `undef_out` is a
+`NameError`, `ImportError` or `AttributeError` for a name no Python file of the reconstruction
+defines, or a `No module named` error for a module of the repository that the reconstruction lacks.
+The audit's harness read only `undef_out`. The audit
 decided which modules belong to the repository from the real repository's file list, which a
 pipeline without the repository does not have; `ghostrepo grade` takes them from the
 reconstruction's own top-level names instead, so it misses a package the reconstruction lacks
@@ -671,6 +698,36 @@ The audited harness has these holes. The silent errors reported above are what t
 audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
 measure how much.
 
+A review of how the harness runs tests, before the held-out run, found eight more, and a review of
+those fixes found eight more again; all are fixed since ([self-audit log](#self-audit-log)). What
+the fixes leave open:
+
+* **Children.** A child Python is checked against the environment it gets as far as the hooks can
+  tell it. They read `os.environ`, so a change made with `os.putenv` or by C code goes unseen, and a
+  program that a C extension or `ctypes` starts raises no audit event. A shell command line is read
+  the way POSIX sh runs its simple commands, with no scope for a subshell or a function. A program
+  it cannot name (a command substitution) is taken for a Python, and so is every Python after an
+  `eval` or a `source`, whose effect on the environment it does not follow; such a child is logged
+  unless the environment it gets is known to load the hooks. Programs the reader does not look into
+  (`make`, `tox`, a shell script run from a file) are logged at the any tier only, whatever they
+  start.
+* **Supervision.** A process that leaves the run's session and drops `GHOST_HIT_LOG` from its
+  environment is not stopped with the run (its records cannot reach another run's log). SIGKILL to
+  a script and its task processes at once (`kill -9` to the process group) leaves their runs going,
+  unsupervised, and their `TMPDIR`s in place, until the runs end or the next attempt at the task
+  stops and removes them. `ghostrepo grade` and `ghostrepo footprint` stop only pytest at their
+  timeout.
+* **Opens relative to a directory descriptor** are resolved through `/proc/self/fd`; where that
+  cannot be read, a process logs `hookfail` at its first such open. A file that `open()` opens
+  through an `opener` relative to a directory descriptor is also read once as a path relative to
+  the working directory, since the audit event `open()` raises before it calls the opener names no
+  descriptor: that can add a record the real run would not have, and so withhold a verdict, but
+  hides none.
+* **Lost records.** A gap whose record could not be written and whose exception the test swallowed
+  (`except BaseException`) leaves no trace, and neither does a stub module whose record could not be
+  written and whose `ImportError` the test caught. A gap read from the output (`gap_out`) names no
+  line to ask for, so in `ghostrepo grade` and `ask_run.py` its run stays without a verdict.
+
 ## Self-audit log
 
 Every audit so far found something. Each finding below was reproduced. Rows marked **open** are not
@@ -704,6 +761,8 @@ give the details).
 | fact-checking this README against the code (agents) | it said class-level lookups and unknown top-level modules were logged at run time: both are caught only after the run, from the test output, and the audit decided the module check from the real repository's file list; `dyn_silent.py` counted the complete control's directory listings as signals | the text now says what is logged where ([Reward-fidelity audit](#5-reward-fidelity-audit), [Known holes](#soundness-contract)); `dyn_silent.py` counts the control as `analyze_dyn.py` does. **Open**: a module check without the real file list, and `grade`'s handling of a `src/` layout |
 | isolating EZyRB's silent errors (its `fp_base` rebuilt, the pickling tests run with full tracebacks) | a partial module's builtins mapping held only `__import__` in its own storage, where Python 3.9 reads `getattr`, `iter` and `reversed` when a method or an iterator is reduced: code in such a module could not pickle a bound method or an iterator with the C pickler (`AttributeError: getattr`), and nothing was logged (EZyRB's 12 silent false rejects) | the mapping holds a copy of the builtins (`c21e923`). Regression test `tests/test_fix_ezyrb.py`; repro `redteam/hooks/partial_builtins_read_raw.py`. EZyRB re-run alone with the fix: in `fp_base`, `fp_gold` and `fp_both` the gold patch and the four candidates that had been falsely rejected now pass with no main-tier hit; each of these regimes still gives a verdict on 9 of the 12 candidates, now all right, and the other regimes' outcomes are unchanged. The numbers above predate the fix |
 | reviewing the EZyRB fix (agents), then probing the loader the same way | copies and deep copies of a partial module's builtins mapping, and of its loader, were rebuilt without `__init__`: the mapping's deep copy wrote into the live builtins, the loader's copy recursed; on Python 3.9 the `__import__` trampoline took the importer's place in a warning issued at import with `stacklevel=2`; the regression test caught the EZyRB bug only on 3.9 | a copy of the mapping is a plain dict of the builtins, as in a real module; the loader's copies keep their state; the trampoline is filed under the import system's name, which warnings skip; the test checks the mapping's storage on any Python (`ea6ab98`). **Open**, all unlogged ([Known holes](#soundness-contract)): a builtin patched after a partial module ran, the trampoline's frame in a frame count or a traceback, the dict methods the mapping does not override, `pkg_resources` on a partial module's loader |
+| review of how the harness runs tests, before the held-out run (an agent; each finding reproduced, then made a regression test that fails on the harness before the fix) | an interrupted `dyn_run.py` left its runs going unsupervised, and the task's next attempt read their records from the hit log all of a task's runs shared; processes that left a run's process group outlived it and logged into later runs; a footprint run stopped at the timeout lost its trace, and its regimes were built from what it opened; a child Python that inherited an environment the test had changed, or ran from a shell command line or multiprocessing's spawn, ran without the hooks and nothing was logged; real candidates' `rc` was not recorded, and a task whose real base run timed out was graded; a task process that died hung `dyn_run.py` and left no record; runs shared `/tmp`, and opens relative to a directory descriptor (`shutil.rmtree`) were resolved against the working directory; a record the hooks could not write was lost | every run has its own hit log and `TMPDIR`, and is stopped with every process of its session and every process whose environment names its log; each task runs in a process of its own that `dyn_run.py` supervises (`worker_died`), with a lock and a sweep of what earlier attempts left; a footprint run that did not finish is a degenerate footprint; candidates record `rc`, and a stopped real base or gold run makes the task invalid; the child check covers inherited environments, shell command lines and multiprocessing's spawn; opens are resolved through their directory descriptor; a spare descriptor of the log, and `gap_out`/`stub_out` read from the output. Regression tests `tests/test_f2_supervision.py`; what stays open is under [Known holes](#soundness-contract) |
+| review of the supervision fixes in the previous row, before the held-out run (an agent; each finding reproduced, then made a regression test that fails on the harness before the fix) | a task process that ignored Ctrl-C outlived the helper it waited on (`git`, `uv`, which share the terminal's process group) and could record the helper's failure as the task's result, which the next `dyn_run.py` took for finished (in 4 of 10 runs of a repro); `ask_run.py` ran its tasks in a multiprocessing pool, with no lock and no sweep, that SIGTERM left running; a hangup killed the task processes and left their runs going; `ghostrepo footprint` wrote a world from a run stopped at its timeout, every file it opened whole; `heldout_report.py` left a task out of the regimes built from a degenerate footprint without counting it, and the protocol did not say so; removing a run's directory changed the permissions of a directory outside it through a link; a stub import read from the output was neither asked for nor answered; a task process killed mid-run left its run's `TMPDIR` | every stop signal ends a task process before it records anything (0 of 60 runs of the repro recorded a result), and a signal ignored at the start, as under `nohup`, stays ignored; `ask_run.py` runs its tasks as `dyn_run.py` does (`dyn_run.supervise`, `dyn_run.attempt`); `ghostrepo footprint` writes no world from a run that did not run its tests to the end or traced nothing; the protocol says so and `heldout_report.py` counts those tasks; links are removed, never followed; `stub_out` is asked for and answered as `stub` is; a run's directory names its `TMPDIR`, which the sweep removes. Regression tests `tests/test_f2_supervision.py`; what stays open is under [Known holes](#soundness-contract) |
 
 ## Reproduce
 

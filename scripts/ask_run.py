@@ -20,6 +20,10 @@ what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and
 traces of the task). The difference between them is what the traces are worth to an environment
 builder: code nobody has to ask for.
 
+Tasks run as dyn_run.py runs its own (dyn_run.supervise, dyn_run.attempt): each in a process of
+its own, under a lock, in a directory of its own for each attempt below GHOST_ASK_WORK/<iid>.
+Stopping ask_run stops its tasks and their test runs, and a stopped task records no result.
+
 Usage: python scripts/ask_run.py TASKS_DIR AUDIT_OUT ASK_OUT [--only IID ...] [--workers N] [--shuffle SEED]
 """
 
@@ -35,14 +39,13 @@ import shutil
 import tempfile
 import sys
 import time
-import traceback
-from multiprocessing import Pool
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import REPOS  # noqa: E402
-from dyn_run import (git_apply, install_outputs, is_text_file, is_verifier, patch_paths,  # noqa: E402
-                     pick_sources, read_lines, restore_from, union_worlds, world_part, write_regime)
+from dyn_run import (attempt, finished, git_apply, install_outputs, is_text_file, is_verifier,  # noqa: E402
+                     patch_paths, pick_sources, read_lines, restore_from, supervise, task_id, union_worlds,
+                     world_part, write_regime, write_result)
 
 from analyze_dyn import stopped  # noqa: E402
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
@@ -56,33 +59,26 @@ STARTS = ("empty", "trace_f0", "stitch_all")
 
 
 def ask_task(args) -> str:
+    """One task, run as dyn_run runs its tasks (dyn_run.attempt): under the task's lock, after
+    stopping what earlier attempts left running, in a directory of its own below GHOST_ASK_WORK."""
     task_file, audit_dir, out_dir, timeout_scale = args
     with open(task_file, "rb") as fh:
         d = pickle.load(fh)
     meta, trajs = d["meta"], d["trajs"]
     iid = meta["instance_id"]
     out_path = os.path.join(out_dir, iid + ".json")
-    if os.path.exists(out_path):
+    if finished(out_path):
         return f"{iid}: cached"
     res: dict = {"instance_id": iid, "repo": meta["repo"]}
-    t0 = time.time()
     audit_path = os.path.join(audit_dir, iid + ".json")
     audit = json.load(open(audit_path)) if os.path.exists(audit_path) else {}
     if audit.get("stage") != "done":
-        res["skipped"] = audit.get("stage", "no audit")
+        res.update(skipped=audit.get("stage", "no audit"), secs=0.0)
+        write_result(out_path, res)
     else:
-        work = os.path.join(WORK, iid)
-        shutil.rmtree(work, ignore_errors=True)
-        try:
-            _ask(meta, trajs, audit, work, res, timeout_scale)
-        except Exception:
-            res["error"] = traceback.format_exc()[-3000:]
-        if not os.environ.get("GHOST_KEEP"):
-            shutil.rmtree(work, ignore_errors=True)
-    res["secs"] = round(time.time() - t0, 1)
-    with open(out_path + ".tmp", "w") as fh:
-        json.dump(res, fh)
-    os.replace(out_path + ".tmp", out_path)
+        why = attempt(iid, out_path, res, lambda work: _ask(meta, trajs, audit, work, res, timeout_scale), WORK)
+        if why:
+            return f"{iid}: {why}"
     summ = {k: (v.get("coverage"), v.get("silent"), v.get("rounds")) for k, v in res.get("starts", {}).items()}
     return f"{iid}: {res.get('skipped') or ('error' if 'error' in res else 'done')} {summ} {res['secs']}s"
 
@@ -326,13 +322,9 @@ def main() -> None:
     if a.shuffle is not None:
         random.Random(a.shuffle).shuffle(order)
     jobs = [(os.path.join(a.tasks_dir, i + ".pkl"), a.audit_dir, a.out_dir, a.timeout_scale) for i in order]
-    if a.workers <= 1:
-        for j in jobs:
-            print(ask_task(j), flush=True)
-        return
-    with Pool(a.workers, maxtasksperchild=1) as pool:
-        for msg in pool.imap_unordered(ask_task, jobs):
-            print(msg, flush=True)
+    # supervised as dyn_run's tasks are: each in a process of its own, stopped with ask_run
+    supervise(jobs, a.workers, run=ask_task, work=WORK,
+              result=lambda job: os.path.join(job[2], task_id(job) + ".json"))
 
 
 if __name__ == "__main__":

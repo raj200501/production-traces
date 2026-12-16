@@ -18,7 +18,9 @@ carries the audit's task-clustered interval (analyze_dyn.boot_ci): the smallest 
 both the percentile bootstrap over tasks and the exact interval with each task as one trial. The
 verdicts of a task are not independent trials, and the pooled measure counts each candidate once
 per regime, so a task counts with all its regimes. The share of tasks with any silent error carries
-the exact interval, each task one trial.
+the exact interval, each task one trial. A task with a degenerate footprint (dyn_run's
+footprint_degenerate) is left out of the regimes built from that footprint, as analyze_dyn leaves it
+out, and counted.
 
 Before the measures it accounts for every task: those of the task list (``--tasks``) with no result
 in OUT_DIR (not run, still running, or lost, as when a worker is killed mid-task) and results of
@@ -53,8 +55,22 @@ import analyze_dyn as A  # noqa: E402
 PRIMARY = ("fp_both_funcs", "trace_f0")
 
 
+def degenerate(done: list[dict]) -> dict[str, int]:
+    """Per regime, the tasks left out because a footprint it is built from is degenerate (dyn_run's
+    footprint_degenerate: the traced run was stopped or killed, or lost a required test's status,
+    or its tests ran with nothing traced), as analyze_dyn.main counts them."""
+    out: dict[str, int] = {}
+    for name in A.REGIME_ORDER:
+        n = sum(1 for t in done if name in t["regimes"]
+                and A.fp_footprints(name) & set(t.get("footprint_degenerate") or []))
+        if n:
+            out[name] = n
+    return out
+
+
 def graded(done: list[dict]) -> dict[str, list]:
-    """Per regime, the (task, regime, counts) triples analyze_dyn.main grades, with its exclusions."""
+    """Per regime, the (task, regime, counts) triples analyze_dyn.main grades, with its exclusions
+    (``degenerate`` counts those of degenerate footprints)."""
     out: dict[str, list] = {}
     for name in A.REGIME_ORDER:
         per = []
@@ -83,7 +99,7 @@ def leak_runs(done: list[dict]) -> dict[str, int]:
     n: Counter = Counter()
     for t in done:
         for name, reg in t["regimes"].items():
-            n[name] += sum(1 for x in reg["runs"].values() if (x.get("hits") or {}).get("leak"))
+            n[name] += sum(1 for x in reg.get("runs", {}).values() if (x.get("hits") or {}).get("leak"))
     return {k: v for k, v in sorted(n.items()) if v}
 
 
@@ -182,7 +198,9 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
                   # of all drawn, those whose record holds no rc of their real run: graded, since
                   # whether that run was stopped is not known
                   "candidates_drawn": sum(len(t["candidates"]) for t in done),
-                  "candidates_rc_unrecorded": A.rc_unrecorded(done)},
+                  "candidates_rc_unrecorded": A.rc_unrecorded(done),
+                  # per regime, the tasks whose regime was built from a degenerate footprint: left out
+                  "excluded_degenerate_footprint": degenerate(done)},
         "excluded_degenerate": left_out(done),
         "leak_runs": leak_runs(done),
         "stopped_runs": stopped_runs(regs),
@@ -192,7 +210,8 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
     }
     for name in PRIMARY:
         per = regs.get(name, [])
-        g = {"n_tasks": len(per), "silent": silent(per)}
+        g = {"n_tasks": len(per), "silent": silent(per),
+             "n_excluded_degenerate_footprint": r["tasks"]["excluded_degenerate_footprint"].get(name, 0)}
         # 2. coverage: the share of candidate verdicts the abstaining grader gives
         g["coverage"] = A.boot_ci([(c["abst_P"] + c["abst_N"], c["strict_P"] + c["strict_N"]) for _, _, c in per])
         g["answered"] = sum(c["abst_P"] + c["abst_N"] for _, _, c in per)
@@ -278,7 +297,9 @@ def main() -> None:
         for name in PRIMARY:
             g = r[name]
             s = g["silent"]
-            print(f"   {name}: {s['silent']}/{s['verdicts']} {fmt(s['rate'])} over {g['n_tasks']} tasks; "
+            left_out = (f" ({g['n_excluded_degenerate_footprint']} more left out: a degenerate footprint)"
+                        if g["n_excluded_degenerate_footprint"] else "")
+            print(f"   {name}: {s['silent']}/{s['verdicts']} {fmt(s['rate'])} over {g['n_tasks']} tasks{left_out}; "
                   f"tasks with any {len(s['tasks_with_silent'])} {fmt(s['task_rate'])}")
         for name in PRIMARY:
             g = r[name]

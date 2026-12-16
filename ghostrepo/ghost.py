@@ -1960,6 +1960,56 @@ def _ghost_wrap_os(name, cls):
     if pl is not None and hasattr(pl, "_NormalAccessor") and name in ("stat", "lstat"):
         setattr(pl._NormalAccessor, name, w)
     return w
+# The "open" audit event names a path, but not the directory descriptor a relative one is relative
+# to (shutil.rmtree, os.fwalk and an opener open each name below a directory so). Where a hook reads
+# what is opened, os.open is wrapped to tell which descriptor the call it makes is relative to; the
+# name is resolved through it (/proc/self/fd, see _ghost_opened).
+import _thread as _gthread
+_ghost_at = _gthread._local()
+class _GhostOpenAt(_GhostOsFunc):
+    __slots__ = ()
+    def __call__(self, *a, **k):
+        d = k.get("dir_fd")
+        if d is None:
+            return self._f(*a, **k)
+        was = getattr(_ghost_at, "fd", None)
+        _ghost_at.fd = d
+        try:
+            return self._f(*a, **k)
+        finally:
+            _ghost_at.fd = was
+_ghost_open_at = []
+def _ghost_track_open_at():
+    if not _ghost_open_at:
+        _ghost_open_at.append(_ghost_wrap_os("open", _GhostOpenAt))
+_ghost_at_blind = []
+def _ghost_opened(p, dir_fd=None):
+    # the absolute path a path argument names: relative to dir_fd (the descriptor of the os.open
+    # call being made, if none is given), else to the working directory. None if it names no path
+    # in a tree: the descriptor is not open, not a directory, or a directory since removed. Where an
+    # open descriptor's path cannot be read (no /proc), where the name goes is unknown: that is
+    # logged once per process as a hook failure, and the open is not read either.
+    p = _gosn.fsdecode(_gosn.fspath(p))
+    if _gp.isabs(p):
+        return _gp.normpath(p)
+    if dir_fd is None:
+        dir_fd = getattr(_ghost_at, "fd", None)
+    if dir_fd is None:
+        return _gp.abspath(p)
+    try:
+        base = _gosn.readlink("/proc/self/fd/%d" % dir_fd)
+    except Exception as ex:
+        try:
+            _g_fstat(dir_fd)
+        except Exception:
+            return None  # not an open descriptor: the open fails
+        if not _ghost_at_blind:
+            _ghost_at_blind.append(dir_fd)
+            _ghost_note("hookfail", "open relative to a directory descriptor " + type(ex).__name__)
+        return None
+    if not _gp.isabs(base) or base.endswith(" (deleted)"):
+        return None
+    return _gp.normpath(_gp.join(base, p))
 _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
 _ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
@@ -2046,7 +2096,8 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
     def _ghost_used(p):
         if p is None or isinstance(p, int):
             return
-        rel = _ghost_rel(_gp.abspath(_gosn.fsdecode(_gosn.fspath(p))))
+        a = _ghost_opened(p)
+        rel = None if a is None else _ghost_rel(a)
         u = rel is not None and not _ghost_whole(rel.split(_gos.sep)) and _ghost_unmade_at(rel)
         if u and ("pathgap", u) not in _ghost_probes_noted:
             _ghost_probes_noted.add(("pathgap", u))
@@ -2075,13 +2126,16 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             p = args[0]
             if isinstance(p, int) or (write and not (_ghost_unmade or _ghost_named_rel)):
                 return
-            if _gsys._getframe(1).f_code.co_filename == _ghost_here:
+            f = _gsys._getframe(1)
+            if f.f_code is _GhostOpenAt.__call__.__code__:
+                f = f.f_back  # the program's os.open, through the wrapper above
+            if f is None or f.f_code.co_filename == _ghost_here:
                 return  # these hooks reading (a script's first line) or logging
             if write:
                 _ghost_used(p)
                 return
-            path = _gp.abspath(_gosn.fsdecode(_gosn.fspath(p)))
-            rel = _ghost_rel(path)
+            path = _ghost_opened(p)
+            rel = None if path is None else _ghost_rel(path)
             if rel is None:
                 return
             parts = rel.split(_gos.sep)
@@ -2102,6 +2156,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 _ghost_note(*gap)
         except Exception:
             pass
+    _ghost_track_open_at()
     _gsys.addaudithook(_ghost_open_hook)
     # Probes raise no audit event (os.path.exists and friends, pathlib's, os.access): the stat
     # family is wrapped. A call that finds its path costs one extra call and nothing else.
@@ -3540,6 +3595,611 @@ if _ghost_data:
 '''
 
 
+_CHILD_HOOKS = r'''
+# A child interpreter that does not load these hooks (a cleaned environment, or -S/-I/-E) runs the
+# reconstruction blind: a gap there is a NameError and nothing is logged ("child"). Other programs
+# started from a test are noted as "extproc": they may read the reconstruction's files unmonitored.
+# A child given no environment (env=None, os.system, os.execv, multiprocessing's spawn and
+# forkserver start methods) gets os.environ as the test has left it: that is what is checked then.
+_ghost_site = _gp.dirname(_gp.abspath(_ghost_here))
+_ghost_environ = _gos.environ
+def _ghost_is_python(prog):
+    b = _gp.basename(prog)
+    if b.startswith("python") and all(c.isdigit() or c == "." for c in b[6:]):
+        return True
+    try:
+        return _gp.realpath(prog) == _gp.realpath(_gsys.executable)
+    except Exception:
+        return False
+def _ghost_blind_flags(argv):
+    i = 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--" or not a.startswith("-") or a == "-":
+            return False
+        if a.startswith("--"):
+            i += 1
+            continue
+        j = 1
+        while j < len(a):
+            c = a[j]
+            if c in "SIE":
+                return True
+            if c in "cm":
+                return False
+            if c in "WX":
+                if j == len(a) - 1:
+                    i += 1  # the option's argument is the next word
+                break
+            j += 1
+        i += 1
+    return False
+# Only in a reconstruction (it holds the manifests GhostRepo.write makes) do the hooks look into the
+# scripts a run starts; in the real checkout they read nothing (a footprint would count the read).
+_ghost_in_ghost = bool(_ghost_root) and _gp.exists(_gp.join(_ghost_root, ".ghost_partial_data"))
+def _ghost_shebang(prog, env, cwd):
+    # The interpreter command a script's first line names, if it is a Python: console scripts
+    # (flake8, pytest, black) are Python children too. A missing script that the real repository
+    # has (an ls name the reconstruction does not make) is a gap, and so is a file of the
+    # repository that cannot run: the reconstruction writes files without knowing their mode.
+    if not _ghost_in_ghost:
+        return None
+    try:
+        if _gp.dirname(prog):
+            c = _gp.join(_gosn.fsdecode(cwd), prog) if cwd is not None else prog
+            if not _gp.isfile(c):
+                rel = _ghost_rel(_gp.abspath(c))
+                gap = rel is not None and _ghost_absent(rel)
+                if gap and gap[0] == "pathgap":
+                    _ghost_note(*gap)
+                return None
+        else:
+            for c in (_gp.join(d, prog) for d in _gosn.get_exec_path(_gos.environ if env is None else env)):
+                if _gp.isfile(c):
+                    break
+            else:
+                return None
+        rel = _ghost_rel(_gp.abspath(c))
+        if rel is not None and not _ghost_whole(rel.split(_gos.sep)) and not _g_access(c, _gos.X_OK):
+            _ghost_note("pathgap", rel)
+            return None
+        fd = _g_osopen(c, _gos.O_RDONLY)
+        try:
+            head = _gosn.read(fd, 8192).split(b"\n", 2)
+        finally:
+            _g_osclose(fd)
+        if not head[0].startswith(b"#!"):
+            return None
+        words = _gosn.fsdecode(head[0][2:]).split()
+        if words == ["/bin/sh"] and len(head) == 3 and head[1].startswith(b"'" * 3 + b"exec' "):
+            # what pip and uv write when the interpreter's path is too long for #! or has spaces
+            import shlex
+            words = shlex.split(_gosn.fsdecode(head[1][9:]))
+            if words[-2:] == ["$0", "$@"]:
+                words = words[:-2]
+        elif words and _gp.basename(words[0]) == "env":
+            words = words[1:]
+            while words and (words[0].startswith("-") or "=" in words[0]):
+                words = words[1:]  # env's own options and assignments
+        return words if words and _ghost_is_python(words[0]) else None
+    except Exception:
+        return None
+def _ghost_env_text(env, k):
+    # k's value in an environment (keys and values str or bytes), as text; None if it is not set
+    for key in (k, k.encode()):
+        try:
+            v = env.get(key)
+        except Exception:  # os.environ refuses a bytes key
+            continue
+        if v is not None:
+            return _gosn.fsdecode(v) if isinstance(v, bytes) else str(v)
+    return None
+def _ghost_env_blind(env):
+    # whether a Python given the environment env (None: this process's own) runs without these
+    # hooks: it loads them from PYTHONPATH, and they log to GHOST_HIT_LOG about GHOST_ROOT
+    if env is None:
+        env = _ghost_environ
+    pp = (_ghost_env_text(env, "PYTHONPATH") or "").split(_gos.pathsep)
+    return (_ghost_env_text(env, "GHOST_ROOT") != _ghost_root
+            or _ghost_env_text(env, "GHOST_HIT_LOG") != _ghost_log
+            or not any(p and _gp.abspath(p) == _ghost_site for p in pp))
+def _ghost_python_child(prog, argv, env, cwd, blind_env):
+    # whether prog is a Python, or a script whose first line runs one; and if it is, a "child"
+    # record when it runs without these hooks (its flags, or blind_env(): its environment)
+    interp = argv if _ghost_is_python(prog) else _ghost_shebang(prog, env, cwd)
+    if interp is None:
+        return False
+    if _ghost_blind_flags(interp) or blind_env():
+        _ghost_note("child", _gp.basename(prog) + " " + " ".join(argv[1:4]))
+    return True
+# What a shell runs (os.system, shell=True, sh -c ...): the command line is read as POSIX sh reads
+# it, as far as each simple command's program and the environment it gets (assignments, export,
+# unset, cd, env, and programs that run a command after their own options). A Python found there
+# is checked as one started directly. A program, or an environment, that depends on what this does
+# not read (a command substitution, eval, source) is taken to run without the hooks when the
+# environment it would have does not load them, or is not known.
+_GHOST_SH_SEPS = frozenset((";", "&", "&&", "||", "|", "|&", "(", ")", ";;", ";&"))
+_GHOST_SH_OPS = ("<<<", "<<-", "&&", "||", ";;", ";&", "|&", ">>", "<<", ">&", "<&", ">|", "<>", "&>")
+_GHOST_SH_KEYWORDS = frozenset(("!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while",
+                                "until"))
+_GHOST_SH_HEADERS = frozenset(("for", "case", "select", "function", "esac"))
+_GHOST_SH_QUIET = frozenset(("true", "false", ":", "echo", "printf", "test", "[", "[[", "set", "shift",
+                             "exit", "return", "wait", "trap", "umask", "read", "alias", "unalias", "type",
+                             "hash", "ulimit", "pwd", "break", "continue", "let", "shopt", "getopts", "jobs",
+                             "kill"))
+_GHOST_SH_SETS = frozenset(("export", "readonly", "declare", "typeset", "local"))
+_GHOST_SH_SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh"))
+# programs that run the rest of their words as a command: (their options that take a value, how
+# many words they take before the command)
+_GHOST_SH_WRAPPERS = {
+    "nohup": ((), 0), "setsid": ((), 0), "exec": (("-a",), 0), "command": ((), 0), "builtin": ((), 0),
+    "nice": (("-n", "--adjustment"), 0), "time": (("-f", "--format", "-o", "--output"), 0),
+    "timeout": (("-s", "--signal", "-k", "--kill-after"), 1), "chrt": ((), 1), "taskset": ((), 1),
+    "stdbuf": (("-i", "-o", "-e", "--input", "--output", "--error"), 0),
+    "ionice": (("-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"), 0),
+    "xargs": (("-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args", "-P",
+               "--max-procs", "-s", "--max-chars"), 0)}
+def _ghost_sh_name(s):
+    return bool(s) and (s[0].isalpha() or s[0] == "_") and all(c.isalnum() or c == "_" for c in s)
+def _ghost_sh_skip(s, i, close):
+    # past the close that ends what was opened before s[i] (nested pairs counted, quoted text
+    # skipped); -1 if nothing does
+    depth, n = 1, len(s)
+    opener = {")": "(", "}": "{"}.get(close)
+    while i < n:
+        c = s[i]
+        if c == "\\":
+            i += 2
+            continue
+        if close != "`" and c in "'\"":
+            j = i + 1
+            while j < n and s[j] != c:
+                j += 2 if (c == '"' and s[j] == "\\") else 1
+            if j >= n:
+                return -1
+            i = j + 1
+            continue
+        if c == close:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        elif c == opener:
+            depth += 1
+        i += 1
+    return -1
+def _ghost_sh_dollar(s, i):
+    # the expansion at s[i] == "$": (part, the index past it); None if it does not end
+    n = len(s)
+    c = s[i + 1] if i + 1 < n else ""
+    if c == "(":
+        j = _ghost_sh_skip(s, i + 2, ")")
+        return None if j < 0 else (("unk", s[i:j]), j)
+    if c == "{":
+        j = _ghost_sh_skip(s, i + 2, "}")
+        if j < 0:
+            return None
+        name = s[i + 2:j - 1]
+        return (("var", name) if _ghost_sh_name(name) else ("unk", s[i:j])), j
+    if c.isalpha() or c == "_":
+        j = i + 1
+        while j < n and (s[j].isalnum() or s[j] == "_"):
+            j += 1
+        return ("var", s[i + 1:j]), j
+    if c and (c.isdigit() or c in "@*#?$!-"):
+        return ("unk", s[i:i + 2]), i + 2
+    return ("lit", "$"), i + 1
+def _ghost_sh_lex(s):
+    # the tokens of a command line: ("op", text), and ("word", parts, text) where parts are
+    # ("lit", text), ("var", name) and ("unk", text) (an expansion not done here). None if the line
+    # does not parse (an open quote: the shell runs nothing of it)
+    toks, n, i = [], len(s), 0
+    w = {"parts": [], "lit": [], "start": None, "doc": None}  # the word being read
+    docs = []  # here-documents whose bodies follow the next newline: (delimiter, tabs stripped)
+    def put(part):
+        if w["lit"]:
+            w["parts"].append(("lit", "".join(w["lit"])))
+            w["lit"] = []
+        w["parts"].append(part)
+    def end(at):
+        if w["start"] is not None:
+            if w["lit"]:
+                w["parts"].append(("lit", "".join(w["lit"])))
+            toks.append(("word", w["parts"], s[w["start"]:at]))
+            if w["doc"] is not None:
+                docs.append(("".join(t for k, t in w["parts"] if k == "lit"), w["doc"]))
+                w["doc"] = None
+        w["parts"], w["lit"], w["start"] = [], [], None
+    while i < n:
+        c = s[i]
+        if c in " \t":
+            end(i)
+            i += 1
+            continue
+        if c == "\n":
+            end(i)
+            toks.append(("op", ";"))
+            i += 1
+            for d, tabs in docs:
+                while i < n:
+                    j = s.find("\n", i)
+                    line = s[i:] if j < 0 else s[i:j]
+                    i = n if j < 0 else j + 1
+                    if (line.lstrip("\t") if tabs else line) == d:
+                        break
+            del docs[:]
+            continue
+        if c == "#" and w["start"] is None:
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c in ";&|()<>":
+            if (c in "<>" and w["start"] is not None and not w["parts"] and w["lit"]
+                    and "".join(w["lit"]).isdigit()):
+                w["lit"], w["start"] = [], None  # a redirection's descriptor (2>/dev/null)
+            end(i)
+            op = next((o for o in _GHOST_SH_OPS if s.startswith(o, i)), c)
+            toks.append(("op", op))
+            i += len(op)
+            if op in ("<<", "<<-"):
+                w["doc"] = op == "<<-"
+            continue
+        if w["start"] is None:
+            w["start"] = i
+        if c == "\\":
+            if i + 1 < n and s[i + 1] != "\n":
+                w["lit"].append(s[i + 1])
+            i += 2
+        elif c == "'":
+            j = s.find("'", i + 1)
+            if j < 0:
+                return None
+            w["lit"].append(s[i + 1:j])
+            i = j + 1
+        elif c == '"':
+            i += 1
+            while i < n and s[i] != '"':
+                ch = s[i]
+                if ch == "\\" and i + 1 < n and s[i + 1] in "$`\"\\\n":
+                    if s[i + 1] != "\n":
+                        w["lit"].append(s[i + 1])
+                    i += 2
+                elif ch == "$":
+                    e = _ghost_sh_dollar(s, i)
+                    if e is None:
+                        return None
+                    if e[0][0] == "lit":
+                        w["lit"].append(e[0][1])
+                    else:
+                        put(e[0])
+                    i = e[1]
+                elif ch == "`":
+                    j = _ghost_sh_skip(s, i + 1, "`")
+                    if j < 0:
+                        return None
+                    put(("unk", s[i:j]))
+                    i = j
+                else:
+                    w["lit"].append(ch)
+                    i += 1
+            if i >= n:
+                return None
+            i += 1
+        elif c == "$":
+            e = _ghost_sh_dollar(s, i)
+            if e is None:
+                return None
+            if e[0][0] == "lit":
+                w["lit"].append(e[0][1])
+            else:
+                put(e[0])
+            i = e[1]
+        elif c == "`":
+            j = _ghost_sh_skip(s, i + 1, "`")
+            if j < 0:
+                return None
+            put(("unk", s[i:j]))
+            i = j
+        else:
+            w["lit"].append(c)
+            i += 1
+    end(n)
+    return toks
+def _ghost_sh_value(parts, env, sv):
+    # a word's value with the shell's environment env and its own variables sv; None if it is not
+    # known (an expansion not done here, or a variable whose value is not known)
+    out = []
+    for k, t in parts:
+        if k == "lit":
+            out.append(t)
+        elif k == "var" and env is not None:
+            v = sv[t] if t in sv else env.get(t, "")
+            if v is None:
+                return None
+            out.append(v)
+        else:
+            return None
+    return "".join(out)
+def _ghost_sh_assignment(parts, env, sv):
+    # (name, value) if a word is an assignment NAME=value (value None if it is not known)
+    if parts and parts[0][0] == "lit" and "=" in parts[0][1]:
+        name, first = parts[0][1].split("=", 1)
+        if _ghost_sh_name(name):
+            return name, _ghost_sh_value([("lit", first)] + list(parts[1:]), env, sv)
+    return None
+def _ghost_sh_blind(env):
+    # whether a Python given the environment env runs without the hooks; also when env, or what it
+    # holds of PYTHONPATH, GHOST_ROOT and GHOST_HIT_LOG, is not known (None)
+    if env is None or any(k in env and env[k] is None for k in ("PYTHONPATH", "GHOST_ROOT", "GHOST_HIT_LOG")):
+        return True
+    return _ghost_env_blind(env)
+def _ghost_sh_unknown(words, env):
+    # a program this does not know runs: it may be a Python, which runs blind if env does not load
+    # the hooks (or is not known)
+    if _ghost_sh_blind(env):
+        _ghost_note("child", " ".join(words[:4])[:200])
+def _ghost_sh_line(cmd, env, cwd, depth):
+    # what a shell runs of cmd, started with the environment env (a dict of text; None if not
+    # known) in the directory cwd (None if not known)
+    toks = _ghost_sh_lex(cmd)
+    if toks is None:
+        return
+    cmds, cur, target = [], [], False
+    for t in toks:
+        if t[0] == "op":
+            if t[1] in _GHOST_SH_SEPS:
+                if cur:
+                    cmds.append(cur)
+                cur, target = [], False
+            else:
+                target = True  # a redirection: the next word is its file
+        elif target:
+            target = False
+        else:
+            cur.append(t)
+    if cur:
+        cmds.append(cur)
+    sv = {}  # the shell's own variables (not exported)
+    for words in cmds:
+        env, cwd = _ghost_sh_simple(words, env, sv, cwd, depth)
+def _ghost_sh_lit(word):
+    return "".join(t for _, t in word[1]) if all(k == "lit" for k, _ in word[1]) else None
+def _ghost_sh_simple(words, env, sv, cwd, depth):
+    # one simple command of a shell: the shell's environment and directory after it
+    i = 0
+    while i < len(words) and _ghost_sh_lit(words[i]) in _GHOST_SH_KEYWORDS:
+        i += 1
+    if i < len(words) and _ghost_sh_lit(words[i]) in _GHOST_SH_HEADERS:
+        return env, cwd
+    assigned = []
+    while i < len(words):
+        a = _ghost_sh_assignment(words[i][1], env, sv)
+        if a is None:
+            break
+        assigned.append(a)
+        i += 1
+    if i == len(words):  # assignments alone: an exported variable stays exported
+        for name, v in assigned:
+            if env is not None and name in env:
+                env = dict(env)
+                env[name] = v
+            else:
+                sv[name] = v
+        return env, cwd
+    cenv = env
+    if assigned and env is not None:
+        cenv = dict(env)
+        cenv.update(assigned)
+    argv = [_ghost_sh_value(x[1], env, sv) for x in words[i:]]
+    raw = [x[2] for x in words[i:]]
+    name = argv[0]
+    if name in _GHOST_SH_SETS:
+        env = None if env is None else dict(env)
+        export = name == "export" or any(a and a[:1] == "-" and "x" in a for a in argv[1:])
+        for x, v in zip(words[i + 1:], argv[1:]):
+            a = _ghost_sh_assignment(x[1], env, sv)
+            if a is not None:
+                if env is not None and (export or a[0] in env):
+                    env[a[0]] = a[1]
+                    sv.pop(a[0], None)
+                else:
+                    sv[a[0]] = a[1]
+            elif v is None:
+                env = None
+            elif export and _ghost_sh_name(v) and v in sv and env is not None:
+                env[v] = sv.pop(v)
+        return env, cwd
+    if name == "unset":
+        env = None if env is None else dict(env)
+        for v in argv[1:]:
+            if v is None:
+                return None, cwd
+            if not v.startswith("-"):
+                sv.pop(v, None)
+                if env is not None:
+                    env.pop(v, None)
+        return env, cwd
+    if name == "cd":
+        t = argv[1] if len(argv) > 1 else None
+        if t is None or cwd is None or t[:1] in ("-", "~", ""):
+            return env, None
+        return env, _gp.normpath(_gp.join(cwd, t))
+    if name in ("eval", ".", "source"):
+        _ghost_sh_unknown(raw, cenv)
+        return None, cwd  # what it ran may have changed the environment
+    if name in _GHOST_SH_QUIET:
+        return env, cwd
+    _ghost_run_argv(argv, raw, cenv, cwd, depth)
+    return env, cwd
+def _ghost_env_args(argv, i, env):
+    # past env's options and assignments in argv[i:]: (the index of its command, the command's
+    # environment); None where they cannot be followed (-S splits a string into more words)
+    env = None if env is None else dict(env)
+    while i < len(argv):
+        a = argv[i]
+        if a is None:
+            return i, env
+        if a in ("-i", "-", "--ignore-environment"):
+            env = {}
+        elif a in ("-u", "--unset"):
+            i += 1
+            u = argv[i] if i < len(argv) else None
+            if u is None:
+                env = None
+            elif env is not None:
+                env.pop(u, None)
+        elif a.startswith("--unset=") or (a.startswith("-u") and not a.startswith("--")):
+            if env is not None:
+                env.pop(a[8:] if a.startswith("--") else a[2:], None)
+        elif a in ("-C", "--chdir"):
+            i += 1
+        elif a.startswith(("-S", "--split-string")):
+            return None
+        elif a == "--":
+            pass
+        elif a.startswith("-"):
+            pass
+        elif "=" in a[1:]:
+            k, v = a.split("=", 1)
+            if env is not None:
+                env[k] = v
+        else:
+            break
+        i += 1
+    return i, env
+def _ghost_sh_dash_c(argv, i):
+    # the index of the command string a shell's -c runs, among argv[i + 1:]; -1 if it has none
+    j = i + 1
+    while j < len(argv):
+        a = argv[j]
+        if a is None or a in ("-", "--") or a[:1] not in ("-", "+"):
+            return -1
+        if a in ("-o", "+o", "-O", "+O"):
+            j += 2
+            continue
+        if not a.startswith("--") and "c" in a[1:]:
+            return j + 1 if j + 1 < len(argv) else -1
+        j += 1
+    return -1
+def _ghost_run_argv(argv, raw, env, cwd, depth):
+    # a program started with the words argv (None: a word not known) and the environment env (a
+    # dict of text; None if not known) in cwd: a "child" record for a Python that runs without
+    # the hooks, past env and the programs that run a command after their options, into what a
+    # shell's -c runs. Whether argv[0] itself is a Python (or a script that runs one)
+    i = 0
+    while True:
+        if i >= len(argv):
+            return False
+        prog = argv[i]
+        if prog is None:
+            _ghost_sh_unknown(raw[i:], env)
+            return False
+        b = _gp.basename(prog)
+        if b == "env" and i + 1 < len(argv):
+            r = _ghost_env_args(argv, i + 1, env)
+            if r is None:
+                _ghost_sh_unknown(raw[i:], env)
+                return False
+            i, env = r
+            continue
+        if b in _GHOST_SH_WRAPPERS and i + 1 < len(argv):
+            if b == "command" and argv[i + 1] in ("-v", "-V"):
+                return False  # it asks where a program is
+            opts, npos = _GHOST_SH_WRAPPERS[b]
+            i += 1
+            while i < len(argv) and argv[i] is not None and argv[i][:1] == "-" and argv[i] != "-":
+                if argv[i] == "--":
+                    i += 1
+                    break
+                i += 2 if argv[i] in opts else 1
+            i += npos
+            continue
+        if b in _GHOST_SH_SHELLS:
+            c = _ghost_sh_dash_c(argv, i)
+            if c >= 0:
+                if argv[c] is None or depth >= 4:
+                    _ghost_sh_unknown(raw[c:], env)
+                else:
+                    _ghost_sh_line(argv[c], env, cwd, depth + 1)
+            return False
+        if cwd is None and _gp.dirname(prog) and not _gp.isabs(prog):
+            _ghost_sh_unknown(raw[i:], env)  # a path relative to a directory not known
+            return False
+        words = [prog] + [a if a is not None else "?" for a in argv[i + 1:]]
+        return _ghost_python_child(prog, words, env, cwd, lambda: _ghost_sh_blind(env)) and i == 0
+def _ghost_env_dict(env):
+    # an environment as a dict of text (None: this process's own, as it is now); None if it
+    # cannot be read
+    try:
+        if env is None:
+            return dict(_ghost_environ)
+        return {_gosn.fsdecode(k): _gosn.fsdecode(v) for k, v in env.items()}
+    except Exception:
+        return None
+def _ghost_here_dir(cwd):
+    # the directory a child starts in (cwd None: this process's); None if it cannot be told
+    try:
+        here = _gosn.getcwd()
+        return here if cwd is None else _gp.normpath(_gp.join(here, _gosn.fsdecode(cwd)))
+    except Exception:
+        return None
+def _ghost_shell(cmd, env, cwd):
+    # a command line a shell runs (os.system, shell=True)
+    try:
+        _ghost_sh_line(_gosn.fsdecode(cmd), _ghost_env_dict(env), _ghost_here_dir(cwd), 0)
+    except Exception:
+        pass
+def _ghost_child_hook(ev, args):
+    try:
+        cwd = None
+        if ev == "subprocess.Popen":
+            exe, argv, cwd, env = args[0], args[1], args[2], args[3]
+        elif ev in ("os.exec", "os.posix_spawn"):
+            exe, argv, env = args[0], args[1], args[2]
+        elif ev == "os.spawn":
+            exe, argv, env = args[1], args[2], args[3]
+        elif ev == "os.system":
+            _ghost_shell(args[0], None, None)
+            _ghost_note("extproc", "system")
+            return
+        else:
+            return
+        if isinstance(argv, (str, bytes)):
+            argv = [argv]
+        argv = [_gosn.fsdecode(a) if isinstance(a, (bytes, _gos.PathLike)) else str(a) for a in (argv or ())]
+        prog = _gosn.fsdecode(exe) if exe is not None else (argv[0] if argv else "")
+        words = [prog] + argv[1:]
+        if not _ghost_run_argv(words, words, _ghost_env_dict(env), _ghost_here_dir(cwd), 0):
+            _ghost_note("extproc", _gp.basename(prog))
+    except Exception:
+        pass
+def _ghost_watch_spawn():
+    # multiprocessing's spawn and forkserver start methods start a Python, with this process's
+    # environment, through multiprocessing.util.spawnv_passfds: no audit event is raised
+    try:
+        import _posixsubprocess as _gpx
+        orig = _gpx.fork_exec
+    except Exception:
+        return
+    mp_util = _gos.sep + "multiprocessing" + _gos.sep + "util.py"
+    def fork_exec(*a, **k):
+        try:
+            f = _gsys._getframe(1)
+            if f.f_code.co_name == "spawnv_passfds" and f.f_code.co_filename.endswith(mp_util):
+                argv = [_gosn.fsdecode(x) for x in a[0]]
+                prog = _gosn.fsdecode(a[1][0]) if a[1] else argv[0]
+                if _ghost_blind_flags(argv) or _ghost_env_blind(None):
+                    _ghost_note("child", _gp.basename(prog) + " " + " ".join(argv[1:4]))
+        except Exception:
+            pass
+        return orig(*a, **k)
+    fork_exec.__name__ = fork_exec.__qualname__ = orig.__name__
+    _gpx.fork_exec = fork_exec
+if _ghost_root and _ghost_log:
+    _gsys.addaudithook(_ghost_child_hook)
+    _ghost_watch_spawn()
+'''
+
+
 SITECUSTOMIZE = f'''import builtins, os as _gos, sys as _gsys
 _ghost_log = _gos.environ.get("GHOST_HIT_LOG")
 _ghost_root = _gos.environ.get("GHOST_ROOT")
@@ -3568,16 +4228,48 @@ def _ghost_bound_os():
     return o
 _gosn = _ghost_bound_os()
 _gp = _gosn.path
+# A descriptor of the log opened now, for a record that cannot open the log (every descriptor in
+# use: EMFILE). It is kept out of the program's way (a high number, closed on exec) and written to
+# only while it is still the log: a test may close it and the number be reused.
+_g_fstat, _g_pstat = _gos.fstat, _gos.stat
+def _ghost_spare_fd():
+    try:
+        fd = _g_osopen(_ghost_log, _g_flags | getattr(_gos, "O_CLOEXEC", 0), 0o644)
+    except Exception:
+        return None
+    try:
+        import fcntl
+        hi = fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 1000)
+        _g_osclose(fd)
+        fd = hi
+    except Exception:
+        pass
+    try:
+        st = _g_fstat(fd)
+        return fd, st.st_dev, st.st_ino
+    except Exception:
+        return None
+_ghost_spare = _ghost_spare_fd() if _ghost_log else None
 def _ghost_note(kind, what):
-    if _ghost_log:
+    if not _ghost_log:
+        return
+    try:
+        rec = (kind + " " + str(what) + "\\n").encode("utf-8", "surrogateescape")
+        fd = _g_osopen(_ghost_log, _g_flags, 0o644)
         try:
-            fd = _g_osopen(_ghost_log, _g_flags, 0o644)
-            try:
-                _g_oswrite(fd, (kind + " " + str(what) + "\\n").encode("utf-8", "surrogateescape"))
-            finally:
-                _g_osclose(fd)
-        except Exception:
-            pass
+            _g_oswrite(fd, rec)
+            return
+        finally:
+            _g_osclose(fd)
+    except Exception:
+        pass
+    try:
+        fd, dev, ino = _ghost_spare
+        st, at = _g_fstat(fd), _g_pstat(_ghost_log)
+        if (st.st_dev, st.st_ino) == (dev, ino) == (at.st_dev, at.st_ino):
+            _g_oswrite(fd, rec)
+    except Exception:
+        pass
 def _ghost_where(depth=2):
     # the first frame outside this file: the ghost line that reached the gap, not a helper here
     try:
@@ -3644,147 +4336,7 @@ builtins.__ghost_tryexit__ = __ghost_tryexit__
 builtins.__ghost_reraise__ = __ghost_reraise__
 builtins.__ghost_missing__ = __ghost_missing__
 _gsys.meta_path.append(_GhostMissingFinder)
-# A child interpreter that does not load these hooks (a cleaned environment, or -S/-I/-E) runs the
-# reconstruction blind: a gap there is a NameError and nothing is logged ("child"). Other programs
-# started from a test are noted as "extproc": they may read the reconstruction's files unmonitored.
-_ghost_site = _gp.dirname(_gp.abspath(_ghost_here))
-def _ghost_is_python(prog):
-    b = _gp.basename(prog)
-    if b.startswith("python") and all(c.isdigit() or c == "." for c in b[6:]):
-        return True
-    try:
-        return _gp.realpath(prog) == _gp.realpath(_gsys.executable)
-    except Exception:
-        return False
-def _ghost_blind_flags(argv):
-    i = 1
-    while i < len(argv):
-        a = argv[i]
-        if a == "--" or not a.startswith("-") or a == "-":
-            return False
-        if a.startswith("--"):
-            i += 1
-            continue
-        j = 1
-        while j < len(a):
-            c = a[j]
-            if c in "SIE":
-                return True
-            if c in "cm":
-                return False
-            if c in "WX":
-                if j == len(a) - 1:
-                    i += 1  # the option's argument is the next word
-                break
-            j += 1
-        i += 1
-    return False
-# Only in a reconstruction (it holds the manifests GhostRepo.write makes) do the hooks look into the
-# scripts a run starts; in the real checkout they read nothing (a footprint would count the read).
-_ghost_in_ghost = bool(_ghost_root) and _gp.exists(_gp.join(_ghost_root, ".ghost_partial_data"))
-def _ghost_shebang(prog, env, cwd):
-    # The interpreter command a script's first line names, if it is a Python: console scripts
-    # (flake8, pytest, black) are Python children too. A missing script that the real repository
-    # has (an ls name the reconstruction does not make) is a gap, and so is a file of the
-    # repository that cannot run: the reconstruction writes files without knowing their mode.
-    if not _ghost_in_ghost:
-        return None
-    try:
-        if _gp.dirname(prog):
-            c = _gp.join(_gosn.fsdecode(cwd), prog) if cwd is not None else prog
-            if not _gp.isfile(c):
-                rel = _ghost_rel(_gp.abspath(c))
-                gap = rel is not None and _ghost_absent(rel)
-                if gap and gap[0] == "pathgap":
-                    _ghost_note(*gap)
-                return None
-        else:
-            for c in (_gp.join(d, prog) for d in _gosn.get_exec_path(_gos.environ if env is None else env)):
-                if _gp.isfile(c):
-                    break
-            else:
-                return None
-        rel = _ghost_rel(_gp.abspath(c))
-        if rel is not None and not _ghost_whole(rel.split(_gos.sep)) and not _g_access(c, _gos.X_OK):
-            _ghost_note("pathgap", rel)
-            return None
-        fd = _g_osopen(c, _gos.O_RDONLY)
-        try:
-            head = _gosn.read(fd, 8192).split(b"\\n", 2)
-        finally:
-            _g_osclose(fd)
-        if not head[0].startswith(b"#!"):
-            return None
-        words = _gosn.fsdecode(head[0][2:]).split()
-        if words == ["/bin/sh"] and len(head) == 3 and head[1].startswith(b"'" * 3 + b"exec' "):
-            # what pip and uv write when the interpreter's path is too long for #! or has spaces
-            import shlex
-            words = shlex.split(_gosn.fsdecode(head[1][9:]))
-            if words[-2:] == ["$0", "$@"]:
-                words = words[:-2]
-        elif words and _gp.basename(words[0]) == "env":
-            words = words[1:]
-            while words and (words[0].startswith("-") or "=" in words[0]):
-                words = words[1:]  # env's own options and assignments
-        return words if words and _ghost_is_python(words[0]) else None
-    except Exception:
-        return None
-def _ghost_shell(cmd, env, cwd):
-    # a command line a shell runs (os.system, shell=True): a file of the repository it starts with
-    # is checked as if run directly
-    if not _ghost_in_ghost:
-        return
-    try:
-        import shlex
-        words = shlex.split(_gosn.fsdecode(cmd), comments=True)
-        while words and "=" in words[0] and words[0].split("=", 1)[0].isidentifier():
-            words = words[1:]  # assignments before the command
-        if words and _gp.dirname(words[0]):
-            _ghost_shebang(words[0], env, cwd)
-    except Exception:
-        pass
-def _ghost_child_hook(ev, args):
-    try:
-        cwd = None
-        if ev == "subprocess.Popen":
-            exe, argv, cwd, env = args[0], args[1], args[2], args[3]
-        elif ev in ("os.exec", "os.posix_spawn"):
-            exe, argv, env = args[0], args[1], args[2]
-        elif ev == "os.spawn":
-            exe, argv, env = args[1], args[2], args[3]
-        elif ev == "os.system":
-            _ghost_shell(args[0], None, None)
-            _ghost_note("extproc", "system")
-            return
-        else:
-            return
-        if isinstance(argv, (str, bytes)):
-            argv = [argv]
-        argv = [_gosn.fsdecode(a) if isinstance(a, (bytes, _gos.PathLike)) else str(a) for a in (argv or ())]
-        prog = _gosn.fsdecode(exe) if exe is not None else (argv[0] if argv else "")
-        if len(argv) > 2 and argv[1] == "-c" and _gp.basename(prog) in ("sh", "bash", "dash", "zsh", "ksh"):
-            _ghost_shell(argv[2], env, cwd)
-        interp = argv if _ghost_is_python(prog) else _ghost_shebang(prog, env, cwd)
-        if interp is None:
-            _ghost_note("extproc", _gp.basename(prog))
-            return
-        blind = _ghost_blind_flags(interp)
-        if not blind and env is not None:
-            def g(k):
-                v = env.get(k)
-                if v is None:
-                    v = env.get(k.encode())
-                return _gosn.fsdecode(v) if isinstance(v, bytes) else v
-            pp = (g("PYTHONPATH") or "").split(_gos.pathsep)
-            blind = (g("GHOST_ROOT") != _ghost_root or g("GHOST_HIT_LOG") != _ghost_log
-                     or not any(p and _gp.abspath(p) == _ghost_site for p in pp))
-        if blind:
-            _ghost_note("child", _gp.basename(prog) + " " + " ".join(argv[1:4]))
-    except Exception:
-        pass
-if _ghost_root and _ghost_log:
-    _gsys.addaudithook(_ghost_child_hook)
-''' + _PARTIAL_HOOKS + _FACTS_HOOKS + _READ_HOOKS
+''' + _CHILD_HOOKS + _PARTIAL_HOOKS + _FACTS_HOOKS + _READ_HOOKS
 
 
 def _parents(d: str) -> list[str]:
