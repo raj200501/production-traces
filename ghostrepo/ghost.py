@@ -3957,7 +3957,9 @@ def _ghost_facts_code(src, facts, filename):
 # class by name, so a class of that name the reconstruction lacks may be the one it would return;
 # typeguard reads the whole module to compile one function, which needs only the code of the scopes
 # around it. Whole-file readers, linters reading through tokenize.open among them, go through the
-# open hook. Patched on import, in reconstructions.
+# open hook. Patched on import, in reconstructions, also where pytest's assertion rewriter does the
+# import. Any other reader that refuses the filler and quotes it, a compiler the hooks do not know,
+# fails a test with that quote: an exception pytest reports that quotes the filler is a gap too.
 _READ_HOOKS = r'''
 _ghost_open = open  # bound now: a test may mock open later
 _ghost_known = None
@@ -4059,6 +4061,16 @@ def _ghost_patch_inspect(mod):
         return lines, lnum
     mod.getsourcelines = _ghost_like(getsourcelines, orig)
 _ghost_compiled = set()
+_ghost_gaps_read = set()
+def _ghost_gap_read(path, line):
+    # a gap that code read without running it, logged once whichever check below found it
+    try:
+        k = _gp.realpath(path) + ":" + str(line)
+    except Exception:
+        k = path + ":" + str(line)
+    if k not in _ghost_gaps_read:
+        _ghost_gaps_read.add(k)
+        _ghost_note("gap", path + ":" + str(line))
 def _ghost_compile_check(code, glb):
     # numba compiles ``code`` and the code nested in it: log what running it would log first
     import dis
@@ -4088,7 +4100,7 @@ def _ghost_compile_check(code, glb):
                 except KeyError:
                     pass
         if gap is not None:
-            _ghost_note("gap", co.co_filename + ":" + str(gap))
+            _ghost_gap_read(co.co_filename, gap)
 def _ghost_patch_numba(mod):
     # FunctionIdentity.from_function: numba's one way to a function's bytecode, for every compile
     fi = mod.FunctionIdentity
@@ -4101,9 +4113,133 @@ def _ghost_patch_numba(mod):
             _ghost_note("hookfail", "numba " + type(ex).__name__)
         return self
     fi.from_function = classmethod(_ghost_like(from_function, orig))
+_ghost_quote = None
+def _ghost_quoted(exc):
+    # (see _ghost_patch_runner) logs the gaps whose filler an exception pytest reports quotes, or
+    # its causes and contexts, or what a doctest failure (exc_info, failures) or a group holds: in
+    # its message (a SyntaxError's line, its notes too), as the reconstruction's line that holds the
+    # text, or in a line of its traceback. None for one the filler raised: it was logged when raised.
+    global _ghost_quote
+    if _ghost_quote is None:
+        import re
+        _ghost_quote = re.compile(r"(?:__GhostGap__|__ghost_[a-z]+__)\((\d+)\)")
+    texts = {}
+    def lines(p):
+        if p not in texts:
+            try:
+                with _ghost_open(p, encoding="utf-8", errors="replace") as fh:
+                    texts[p] = fh.read().split("\n")
+            except Exception:
+                texts[p] = []
+        return texts[p]
+    def line(p, n):
+        ls = lines(p)
+        return ls[n - 1] if n and 0 < n <= len(ls) else ""
+    todo, seen, quoted, places, partly = [exc], set(), [], [], {}
+    while todo:
+        e = todo.pop()
+        if not isinstance(e, BaseException) or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, __GhostGap__):
+            return
+        todo += [e.__cause__, e.__context__]
+        msg = ""
+        try:  # the program's own code (a message, a property) may fail, or reach a gap
+            for a in ("exc_info", "failures", "exceptions"):
+                x = getattr(e, a, None)
+                if isinstance(x, (tuple, list)):
+                    todo += x
+            t, notes = getattr(e, "text", None), getattr(e, "__notes__", None)
+            msg = "\n".join([str(e)] + [s for s in [t] + (notes if isinstance(notes, list) else [])
+                                        if isinstance(s, str)])
+        except (Exception, __GhostGap__):
+            pass
+        quoted += [(m.group(0), int(m.group(1))) for m in _ghost_quote.finditer(msg)]
+        tb = e.__traceback__
+        while tb is not None:
+            p, n = tb.tb_frame.f_code.co_filename, tb.tb_lineno
+            try:
+                if p not in partly:
+                    partly[p] = _gp.realpath(p) in _ghost_data
+                if partly[p] and _ghost_quote.search(line(p, n)):
+                    places.append((p, n))
+            except Exception:
+                pass
+            tb = tb.tb_next
+    data = sorted(p for p in _ghost_data if p.endswith(".py")) if quoted else []
+    for text, n in quoted:
+        # the line the filler's number names, else any line that holds the text (a patch moved it)
+        places += ([(p, n) for p in data if text in line(p, n)]
+                   or [(p, k) for p in data for k, s in enumerate(lines(p), 1) if text in s]
+                   or [("?", None)])
+    for p, n in places:
+        if n is not None:
+            _ghost_gap_read(p, n)
+        elif "?" not in _ghost_gaps_read:
+            _ghost_gaps_read.add("?")
+            _ghost_note("gap", "?")
+def _ghost_patch_runner(mod):
+    # A reader that refuses the filler (numba's compiler: "unsupported exception constant") fails
+    # the test that called it, and what of its exception the output shows depends on pytest's
+    # --tb style and version: with --tb=line before pytest 9, the first line of the message, for
+    # numba a pipeline step and not the line. Every exception pytest reports, in a test's setup,
+    # call or teardown or in collecting, passes check_interactive_exception (whether --pdb stops
+    # there; called with or without it): one that quotes the filler is logged there, whatever the
+    # output shows.
+    orig = mod.check_interactive_exception
+    def check_interactive_exception(call, report):
+        try:
+            if call.excinfo is not None:
+                _ghost_quoted(call.excinfo.value)
+        except Exception as ex:
+            _ghost_note("hookfail", "pytest " + type(ex).__name__)
+        return orig(call, report)
+    mod.check_interactive_exception = _ghost_like(check_interactive_exception, orig)
+def _ghost_patch_rewrite(mod):
+    # pytest's assertion rewriter finds and loads the modules it rewrites itself, from ahead of the
+    # finder below, which never sees them: python_files = *.py has it rewrite every module the run
+    # imports, numba's among them. A module patched on import gets the patching loader there too
+    # (before pytest 5 the rewriter is a finder and loader of the old protocol: find_module).
+    hook = mod.AssertionRewritingHook
+    if hasattr(hook, "find_spec"):
+        orig = hook.find_spec
+        def find_spec(self, name, path=None, target=None):
+            spec = orig(self, name, path, target)
+            patch = _ghost_patches.get(name)
+            if patch is not None and spec is not None and spec.loader is self:
+                spec.loader = _GhostPatchLoader(self, patch)
+            return spec
+        hook.find_spec = _ghost_like(find_spec, orig)
+    else:
+        orig_find = hook.find_module
+        def find_module(self, name, path=None):
+            loader = orig_find(self, name, path)
+            patch = _ghost_patches.get(name)
+            return _GhostPatchOldLoader(self, patch) if patch is not None and loader is self else loader
+        hook.find_module = _ghost_like(find_module, orig_find)
+class _GhostPatchOldLoader:
+    # _GhostPatchLoader for a loader of the old protocol (load_module): pytest's rewriter before 5
+    def __init__(self, inner, patch):
+        self._inner = inner
+        self._patch = patch
+    def load_module(self, fullname):
+        module = self._inner.load_module(fullname)
+        try:
+            self._patch(module)
+        except Exception as ex:  # never silently: what the module reads goes unchecked
+            _ghost_note("hookfail", "patch " + fullname + " " + type(ex).__name__)
+        return module
+    def __getattr__(self, name):
+        if name in ("_inner", "_patch"):  # a copy or an unpickled loader has no state yet: no recursion
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+_GhostPatchOldLoader.load_module.__code__ = _GhostPatchOldLoader.load_module.__code__.replace(
+    co_filename=_ghost_frozen_external)  # as the partial loader's
 # patched when imported (numba.bytecode: numba before 0.49)
 _ghost_patches = {"inspect": _ghost_patch_inspect, "numba.core.bytecode": _ghost_patch_numba,
-                  "numba.bytecode": _ghost_patch_numba}
+                  "numba.bytecode": _ghost_patch_numba, "_pytest.runner": _ghost_patch_runner,
+                  "_pytest.assertion.rewrite": _ghost_patch_rewrite}
 class _GhostPatchLoader:
     def __init__(self, inner, patch):
         self._inner = inner
