@@ -1660,7 +1660,9 @@ class _GhostBuiltins(dict):
         # a witnessed statement that binds or does something in the namespace, put in a def, class
         # or branch not its own, does not run (_gx_placed); any other miss is the real module's own
         # (a NameError a try/except expects, say), unless a witnessed raise, break or continue the
-        # build put in another branch skipped a binding. Without them every miss is logged.
+        # build put in another branch skipped a binding, or a line a patch added sits where the
+        # import does not run it (in another branch, below a def of the filler's: _gx_placed).
+        # Without them every miss is logged.
         if self._unsure is None or key in self._unsure:
             _ghost_note("undef", self._where + ":" + str(key))
         raise KeyError(key)
@@ -3835,27 +3837,39 @@ def _gx_placed(A, tree, facts, patched, kept, path):
     # line there, the lines left of its body are in one the facts do not know (unplaced). A line the
     # patch added is where the patch put it, which the facts show only inside a definition (one
     # ending in added lines does not span them): it is out of place where no def or class around
-    # it here is the one they show, or where one around it here has ended before it, the header of
-    # a def or class of the facts coming between its last line and the line (a method added after
-    # the last line of a class whose header is not witnessed lands in the class above). A
-    # statement the patch added at or left of the column of a witnessed header ends that def or
-    # class where the facts still span it: the lines after it are in another block (a def added in
-    # the middle of a method takes the method's last lines). In a module or class body a witnessed
+    # it here is the one they show, or where one around it here has ended before it, a statement
+    # coming between its last line and the line: a def or class line of the facts, or one on a
+    # line the build lacks where the facts' indentation profile shows a statement start (a method
+    # added after the last line of a class whose header is not witnessed lands in the class above,
+    # and so does a line added after the comments that end a hidden `if` below a class). Past the
+    # patch's first edit the profile does not say (an edit may open a bracket or string around the
+    # lines after it): any line there that the build lacks may hold one. A statement the patch
+    # added at or left of the column of a witnessed header ends that def or class where the facts
+    # still span it: the lines from its first line on (its first decorator, if it has one) are in
+    # another block (a def added in the middle of a method takes the method's last lines). A
+    # decorated definition is the patch's if the patch added every line of it down to its def or
+    # class line; else it is placed as a witnessed one. In a module or class body a witnessed
     # statement is out of place too where its bindings and effects sit in other compound
     # statements than the facts show (where): under a clause header the build never saw (an else,
     # an except) it lands in another branch of the statement above, and runs when that one does.
     # Where the patch changed the statements around one, the facts do not say where it sits: it
-    # is in place if the build has every line from the outermost statement around it to it. In a
-    # function nothing hidden runs unguarded (the fill raises before the lines after a gap), nor
-    # below an opener of the filler's outside one (it logs first). kept: the witnessed lines (None:
-    # all).
+    # is in place if the build has every line from the outermost statement around it to it. The
+    # facts never say where an added line sits among the compound statements of its body, and list
+    # no name or effect of it: one that lands in another branch (under a hidden else), or below a
+    # def of the filler's (under a hidden header outside functions), is not checked, and one that
+    # the real module runs on import but that sits here where the import does not run it (made a
+    # gap in a function that ended before it, say) is lost without a record. In a function nothing
+    # hidden runs unguarded (the fill raises before the lines after a gap), nor below an opener of
+    # the filler's outside one (it logs first). kept: the witnessed lines (None: all).
     if kept is None:
         return
-    scopes, unplaced = facts.get("scopes", {}), facts.get("unplaced", ())
+    scopes, unplaced, prof = facts.get("scopes", {}), facts.get("unplaced", ()), facts.get("indent")
     cols = {(n.lineno, n.name): n.col_offset for n in A.walk(tree)
             if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)) and n.lineno in kept
             and _gx_lost_line(A, n) is None}
-    cut = [(n.lineno, n.col_offset) for n in A.walk(tree) if isinstance(n, A.stmt) and n.lineno in patched]
+    # the statements whose first line the patch added (a decorated one's is its first decorator's)
+    cut = [(L, n.col_offset) for n in A.walk(tree) if isinstance(n, A.stmt)
+           for L in [min([d.lineno for d in getattr(n, "decorator_list", ())] + [n.lineno])] if L in patched]
     inner, heads, ends, marks = {}, {}, {}, {}
     for k, f in sorted(scopes.items(), key=lambda x: int(x[0])):
         s = heads[int(k)] = (int(k), f.get("name"))
@@ -3863,8 +3877,17 @@ def _gx_placed(A, tree, facts, patched, kept, path):
         for L in range(s[0] + 1, ends[s] + 1):
             inner[L] = s
 
+    def bare(x):
+        # whether the profile shows that no statement starts on line x (a blank line, a comment, a
+        # continuation); past the patch's first edit it does not say (remap_facts)
+        return isinstance(prof, list) and 0 < x <= len(prof) and prof[x - 1] == -1
+
     def ended(s, line):
-        return s in ends and (any(ends[s] < h < line for h in heads) or any(ends[s] < lo <= line for lo, _ in unplaced))
+        # whether s ended before line: a statement between its last line and line is not in it.
+        # Only the lines the build lacks are looked at: one it has would end s here as well.
+        return s in ends and (any(ends[s] < h < line for h in heads)
+                              or any(ends[s] < lo <= line for lo, _ in unplaced)
+                              or any(x not in kept and not bare(x) for x in range(ends[s] + 1, line)))
 
     def whose(line, r, q):
         # r, unless line is in what is left of a body within r whose header the patch replaced
@@ -3924,7 +3947,9 @@ def _gx_placed(A, tree, facts, patched, kept, path):
                             else "_" + p.lstrip("_") + n for p, n in zip([""] + want, want)]
                     r, lines = (q if [getattr(x, "id", None)] + got == want else ()), ()
             elif st.lineno in kept or kept.intersection(decos):
-                line, added = min(decos + [st.lineno]), st.lineno in patched
+                # the patch's if it added every line of it down to its own (a decorated def's): a
+                # witnessed decorator, or a def line under added decorators, places it as witnessed
+                line, added = min(decos + [st.lineno]), all(x in patched for x in decos + [st.lineno])
                 one = not defn and type(st).__name__ not in _GX_COMPOUND and line in heads
                 r = heads[line] if one else whose(line, inner.get(line), q)  # one: `def f(): return 1`
                 # what it runs where it stands: its lines up to its first block (a header, its
