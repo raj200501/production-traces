@@ -689,7 +689,8 @@ def test_the_held_out_report_counts_the_tasks_a_degenerate_footprint_leaves_out(
     assert r["fp_both_funcs"]["n_tasks"] == 0 and r["fp_both_funcs"]["n_excluded_degenerate_footprint"] == 1
     monkeypatch.setattr(sys, "argv", ["heldout_report.py", str(tmp_path)])
     heldout_report.main()
-    assert "over 0 tasks (1 more left out: a degenerate footprint)" in capsys.readouterr().out
+    assert ("over the 0 of 0 graded tasks given a verdict (1 more left out: a degenerate footprint)"
+            in capsys.readouterr().out)
 
 
 # --- S4: a child Python that inherits a changed environment -----------------------------------------

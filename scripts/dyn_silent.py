@@ -47,10 +47,11 @@ def main() -> None:
                 print("REAL STOPPED", t["instance_id"], cand["hash"][:8], "rc=", cand["rc"])
         for name, reg in t["regimes"].items():
             runs = reg["runs"]
-            for r in runs.values():
+            for label, r in runs.items():
                 if (r.get("hits") or {}).get("leak"):
                     leaks += 1
-                    print("LEAK", t["instance_id"], name, r.get("hit_examples"))
+                    # the run: gold, base or a candidate's patch hash
+                    print("LEAK", t["instance_id"], name, label[:8], r.get("hit_examples"))
             skip = A.left_out(name, t)
             excluded["task-regimes"] += int(skip)
             for cand in A.with_truth(t):

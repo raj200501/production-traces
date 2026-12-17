@@ -18,7 +18,9 @@ carries the audit's task-clustered interval (analyze_dyn.boot_ci): the smallest 
 both the percentile bootstrap over tasks and the exact interval with each task as one trial. The
 verdicts of a task are not independent trials, and the pooled measure counts each candidate once
 per regime, so a task counts with all its regimes. The share of tasks with any silent error carries
-the exact interval, each task one trial. A task with a degenerate footprint (dyn_run's
+the exact interval, each task one trial; it is out of the tasks given at least one verdict, which the
+report prints with it, as it prints how many of a regime's graded tasks have a verdict (a task with
+none adds nothing to a silent-error rate or its interval). A task with a degenerate footprint (dyn_run's
 footprint_degenerate) is left out of the regimes built from that footprint, as analyze_dyn leaves it
 out, and counted.
 
@@ -32,8 +34,10 @@ harness error, a test patch the real checkout could not take); the candidates wi
 verdict, and those whose record holds no rc
 of their real run (whether it was stopped is then unknown, and they are graded); and the runs it does
 not grade as such: regimes left out of a task (a degenerate footprint), runs that touched the real
-checkout (each logs a leak, a main-tier record, so the abstaining grader gives it no verdict) and
-candidate runs stopped by the timeout or the storm guard. Several OUT_DIRs (for example the
+checkout (each logs a leak, a main-tier record, so the abstaining grader gives it no verdict; listed
+by task, regime and run) and candidate runs stopped by the timeout or the storm guard. Given a task
+list, it grades only the tasks the list holds: a result of a task it does not hold is listed and
+left out of every count and measure. Several OUT_DIRs (for example the
 development set and the held-out set) are reported side by side, with the interpreters their tasks
 ran on (a warning when they differ).
 
@@ -41,7 +45,7 @@ Usage: python scripts/heldout_report.py OUT_DIR [OUT_DIR ...] [--tasks LIST [LIS
 
 ``--tasks``: one task list per OUT_DIR, in order (``-`` for none): a JSON list of instance ids, or
 of records with an ``instance_id``, as ``dyn_extract.py --ids`` reads (results/heldout_tasks.json),
-or a tasks directory, whose ``order.json`` lists its tasks.
+or a tasks directory, whose ``order.json`` lists its tasks. Only the listed tasks are graded.
 """
 
 from __future__ import annotations
@@ -104,6 +108,13 @@ def leak_runs(done: list[dict]) -> dict[str, int]:
         for name, reg in t["regimes"].items():
             n[name] += sum(1 for x in reg.get("runs", {}).values() if (x.get("hits") or {}).get("leak"))
     return {k: v for k, v in sorted(n.items()) if v}
+
+
+def leak_list(done: list[dict]) -> list[list[str]]:
+    """Each run that touched the real checkout, as [task, regime, run]: the run is ``gold``, ``base``
+    or a candidate's patch hash."""
+    return [[t["instance_id"], name, label] for t in done for name, reg in t["regimes"].items()
+            for label, x in reg.get("runs", {}).items() if (x.get("hits") or {}).get("leak")]
 
 
 # the stage dyn_run records for a task whose process died before the task finished: not a result
@@ -191,20 +202,25 @@ def silent(per: list) -> dict:
     pairs = per_task(per, lambda c: c["abst_FN"] + c["abst_FP"], lambda c: c["abst_P"] + c["abst_N"])
     return {"silent": k, "verdicts": n, "rate": A.boot_ci(pairs), "silent_FR": sum(c["abst_FN"] for _, _, c in per),
             "silent_FA": sum(c["abst_FP"] for _, _, c in per), "tasks_with_silent": sorted(tasks),
-            "task_rate": A.exact_ci(len(tasks), len(answered)),
+            # the share of tasks with a silent error is out of the tasks given a verdict
+            "task_rate": A.exact_ci(len(tasks), len(answered)), "tasks_answered": len(answered),
             # graded candidate runs stopped by the timeout or the storm guard: no verdict
             "stopped": sum(c["stop_P"] + c["stop_N"] for _, _, c in per)}
 
 
 def report(out_dir: str, task_list: str | None = None) -> dict:
-    tasks = A.load(out_dir)
+    found = A.load(out_dir)
+    # given a task list, only its tasks are graded; a result of another task is listed apart
+    keep = set(listed(task_list)) if task_list else None
+    tasks = found if keep is None else [t for t in found if t["instance_id"] in keep]
     done = [t for t in tasks if t.get("stage") == "done"]
     stages = Counter(t.get("stage") for t in tasks)
     regs = graded(done)
     recon = [x for name, per in regs.items() if name != "control_full" for x in per]
     r: dict = {
         "out_dir": out_dir,
-        "task_list": against_list(out_dir, tasks, task_list) if task_list else None,
+        "task_list": against_list(out_dir, found, task_list) if task_list else None,
+        "results_found": len(found),
         "tasks": {"attempted": len(tasks), "done": len(done), "stages": dict(stages),
                   **{k: v for k, v in outcomes(tasks).items() if k != "done"},
                   "candidates": sum(len(A.with_truth(t)) for t in done),
@@ -220,10 +236,13 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
                   # whether that run was stopped is not known
                   "candidates_drawn": sum(len(t["candidates"]) for t in done),
                   "candidates_rc_unrecorded": A.rc_unrecorded(done),
+                  "candidates_rc_unrecorded_list": [[t["instance_id"], c["hash"]] for t in done
+                                                    for c in t["candidates"] if "rc" not in c],
                   # per regime, the tasks whose regime was built from a degenerate footprint: left out
                   "excluded_degenerate_footprint": degenerate(done)},
         "excluded_degenerate": left_out(done),
         "leak_runs": leak_runs(done),
+        "leak_list": leak_list(done),
         "stopped_runs": stopped_runs(regs),
         # 1. silent errors: every reconstruction regime pooled, then the primary footprint regime
         "silent_all_reconstructions": silent(recon),
@@ -286,7 +305,8 @@ def main() -> None:
                 print(f"NO RESULT for {len(tl['died'])} more of the {tl['listed']} listed tasks: their process died "
                       f"before the task finished (stage {WORKER_DIED}; the same command runs them again): {tl['died']}")
             if tl["not_listed"]:
-                print(f"NOT IN THE TASK LIST: {len(tl['not_listed'])} of the {tk['attempted']} results {tl['not_listed']}")
+                print(f"NOT IN THE TASK LIST: {len(tl['not_listed'])} of the {r['results_found']} results, not graded "
+                      f"{tl['not_listed']}")
         print(f"tasks: {tk['done']} graded of {tk['attempted']} attempted; left out as the protocol allows: "
               f"{len(tk['not_installed'])} did not install {tk['not_installed']}, "
               f"{len(tk['not_reproduced'])} did not reproduce {tk['not_reproduced']}, "
@@ -307,20 +327,22 @@ def main() -> None:
         if tk["candidates_rc_unrecorded"]:
             print(f"RC OF THE REAL RUN NOT RECORDED for {tk['candidates_rc_unrecorded']} of the {tk['candidates_drawn']} "
                   f"candidates (dyn_run.py did not record it): whether their real run was stopped is not known, and "
-                  f"they are graded")
+                  f"they are graded: {tk['candidates_rc_unrecorded_list']}")
         print(f"interpreters: {tk['interpreters']}")
         ex = r["excluded_degenerate"]
         print(f"left out (degenerate footprint): {len(ex)} task-regimes {ex}")
         lk = r["leak_runs"]
         print(f"runs that touched the real checkout: {sum(lk.values())}"
-              + (f" (each logged a leak; the abstaining grader gives them no verdict) {lk}" if lk else ""))
+              + (f" (each logged a leak; the abstaining grader gives them no verdict) {lk}: {r['leak_list']}"
+                 if lk else ""))
         st = r["stopped_runs"]
         print(f"candidate runs stopped by the timeout or the storm guard before every required test had an outcome: "
               f"{sum(st.values())}" + (f" (no verdict under 1 and 2, rejected under 3 and 4) {st}" if st else ""))
         s = r["silent_all_reconstructions"]
         print(f"1. silent errors, all reconstruction regimes: {s['silent']}/{s['verdicts']} verdicts "
               f"(FR {s['silent_FR']}, FA {s['silent_FA']}) rate {fmt(s['rate'])}; "
-              f"tasks with any {len(s['tasks_with_silent'])} {fmt(s['task_rate'])}")
+              f"tasks with any {len(s['tasks_with_silent'])} of the {s['tasks_answered']} given a verdict "
+              f"{fmt(s['task_rate'])}")
         c = r["silent_control_full"]
         print(f"   control_full (the full repository): {c['silent']}/{c['verdicts']}")
         for name in PRIMARY:
@@ -328,8 +350,9 @@ def main() -> None:
             s = g["silent"]
             left_out = (f" ({g['n_excluded_degenerate_footprint']} more left out: a degenerate footprint)"
                         if g["n_excluded_degenerate_footprint"] else "")
-            print(f"   {name}: {s['silent']}/{s['verdicts']} {fmt(s['rate'])} over {g['n_tasks']} tasks{left_out}; "
-                  f"tasks with any {len(s['tasks_with_silent'])} {fmt(s['task_rate'])}")
+            print(f"   {name}: {s['silent']}/{s['verdicts']} {fmt(s['rate'])} over the {s['tasks_answered']} of "
+                  f"{g['n_tasks']} graded tasks given a verdict{left_out}; "
+                  f"tasks with any {len(s['tasks_with_silent'])} of {s['tasks_answered']} {fmt(s['task_rate'])}")
         for name in PRIMARY:
             g = r[name]
             print(f"2. coverage {name}: {g['answered']}/{g['graded']} {fmt(g['coverage'])}")

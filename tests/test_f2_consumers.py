@@ -357,7 +357,7 @@ def test_the_held_out_report_lists_the_listed_tasks_that_have_no_result(tmp_path
     ids.write_text(json.dumps(["t1", "lost"]))
     text = _script("heldout_report.py", out, "--tasks", str(ids)).stdout
     assert "NO RESULT for 1 of the 2 listed tasks (not run, still running, or lost): ['lost']" in text
-    assert "NOT IN THE TASK LIST: 1 of the 2 results ['extra']" in text
+    assert "NOT IN THE TASK LIST: 1 of the 2 results, not graded ['extra']" in text
     # a list of records with an instance_id (results/heldout_tasks.json), and a tasks directory
     records = tmp_path / "records.json"
     records.write_text(json.dumps([{"instance_id": "t1", "repo": "o/t1"}, {"instance_id": "lost", "repo": "o/lost"}]))

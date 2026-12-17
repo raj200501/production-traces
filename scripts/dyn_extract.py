@@ -7,6 +7,10 @@ parsed from the trajectory (lines, lengths, files known to exist).
 Usage: python scripts/dyn_extract.py ELIGIBLE_JSON OUT_DIR [N_TASKS] [--ids TASKS_JSON]
 (--ids: extract exactly the tasks listed in TASKS_JSON, e.g. results/audit_tasks.json or
 results/heldout_tasks.json, instead of choosing.)
+
+A task's trajectories are kept in the dataset's order (by shard, then by row within it), so that the
+same tasks extracted again give the same files: dyn_run.py draws the trace sources by position
+among them, and the candidates after them.
 """
 
 from __future__ import annotations
@@ -48,11 +52,13 @@ def do_shard(args):
     c = duckdb.connect()
     c.execute("create temp table sel(instance_id varchar)")
     c.executemany("insert into sel values (?)", [(i,) for i in ids])
+    # in the shard's own row order: a join's output order is not fixed
     rows = c.execute(
         f"""select t.instance_id, t.model_name, t.target, t.exit_status, t.trajectory,
                    t.generated_patch, e.repo
-            from read_parquet('{shard}') t join sel using(instance_id)
-            join read_parquet('{META}') e using(instance_id)"""
+            from read_parquet('{shard}', file_row_number=true) t join sel using(instance_id)
+            join read_parquet('{META}') e using(instance_id)
+            order by t.file_row_number"""
     ).fetchall()
     res: dict[str, list] = {}
     for inst, model, target, exit_status, traj, patch, repo in rows:
@@ -95,7 +101,8 @@ def main() -> None:
             parts.append(o)
             print("shard", o, flush=True)
     merged: dict[str, list] = {}
-    for o in parts:
+    # in shard order, whichever finished first (the parts are named after their shards)
+    for o in sorted(parts):
         with open(o, "rb") as fh:
             for k, v in pickle.load(fh).items():
                 merged.setdefault(k, []).extend(v)
