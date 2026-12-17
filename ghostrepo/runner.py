@@ -786,29 +786,43 @@ def unresolved(tree: str, names: list[str], local_tops: Container[str], before: 
 
 # the tree a run runs in, to a line of a .pth file (TaskEnv._run_tests sets GHOST_ROOT, as cli does)
 _PTH_TREE = "os.path.abspath(os.environ['GHOST_ROOT'])"
+# around a namespace line's search for its package in the tree: what it finds, or where the tree
+# lacks the directory a namespace package's spec (whose __path__ the line then gives the tree's
+# directory), tagged for the hooks (ghost._PARTIAL_HOOKS, _ghost_pth_standins)
+_PTH_SPEC = ("(lambda s: vars(s).update(_ghost_pth=1) or s)(",
+             " or __import__('importlib.machinery').machinery.ModuleSpec(%r, None, is_package=True))")
 
 
-def _retargeted_pth_line(line: str, rel_of) -> Optional[str]:
-    """``line``, an import line of a .pth file, with every string in it that names the real
-    checkout or a path below it (``rel_of`` gives such a path relative to the checkout, and None
-    for any other) made to name the same path below the tree a run runs in; None if it names none.
+def _retargeted_pth_line(line: str, rel_of, name: str) -> Optional[str]:
+    """``line``, an import line of the .pth file ``name``, with every string in it that names the
+    real checkout or a path below it (``rel_of`` gives such a path relative to the checkout, and
+    None for any other) made to name the same path below the tree a run runs in; None if it names
+    none.
 
     An editable install of a project with setuptools namespace packages (``namespace_packages``,
     pkg_resources style) writes such lines (``*-nspkg.pth``): at interpreter start each one makes
-    a namespace package, or takes the one another distribution's line made from site-packages,
-    and puts the checkout's directory into its ``__path__``, so in a run in any other tree the
-    namespace package's modules came from the real checkout. Leaving the line out is no fix: the
-    namespace package another distribution's line made has only site-packages in its
-    ``__path__``, and PYTHONPATH is not searched for its modules. Rewritten, the line runs only in
-    a run, and only if the tree has each directory the line puts into a ``__path__``: a
-    reconstruction may lack one, and a line that fails makes site.py skip the file's later lines,
-    the other namespace packages'."""
+    its namespace package from the checkout's directory (the regular package of its
+    ``__init__.py``, which is not run), or takes the one another distribution's line made from
+    site-packages, and puts the checkout's directory into its ``__path__``, so in a run in any
+    other tree the namespace package's modules came from the real checkout. Leaving the line out
+    is no fix: the namespace package another distribution's line made has only site-packages in
+    its ``__path__``, and PYTHONPATH is not searched for its modules.
+
+    Rewritten, the line runs only in a run. Where the tree lacks the directory, the line makes a
+    namespace package over it instead of failing (a line that fails makes site.py skip the file's
+    later lines, the other namespace packages'), so that the package's ``__path__`` names the
+    tree's directory whichever distribution's line makes the package: an import below it that
+    fails then reaches the hooks with a path in the tree (``pathgap`` where the directory is known
+    to exist). The spec the line makes its package from is tagged: where that package is not the
+    real one (the tree lacks the directory, or its ``__init__.py``), the hooks make it the stand-in
+    that logs what is asked of the file (``nsinit``). A line that fails all the same, one of
+    another form, logs ``hookfail``: what it would have done is missing from the run."""
     try:
         nodes = list(ast.walk(ast.parse(line)))
     except (SyntaxError, ValueError):
         return None  # not Python: site.py cannot run it either
     in_fstring = {id(v) for n in nodes if isinstance(n, ast.JoinedStr) for v in n.values}
-    edits, dirs = [], []
+    edits = []
     for node in nodes:
         if (isinstance(node, ast.Constant) and isinstance(node.value, str) and os.path.isabs(node.value)
                 and id(node) not in in_fstring):
@@ -816,24 +830,26 @@ def _retargeted_pth_line(line: str, rel_of) -> Optional[str]:
             if rel is not None:
                 edits.append((node.col_offset, node.end_col_offset,
                               _PTH_TREE if rel == "." else f"os.path.join({_PTH_TREE}, {rel!r})"))
-        elif (isinstance(node, ast.Call) and len(node.args) == 2 and isinstance(node.args[1], ast.Starred)
-              and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
-              and os.path.isabs(node.args[0].value)):
-            # the namespace line's p = os.path.join(ROOT, *('google', 'cloud')): what goes in the __path__
-            rel = rel_of(node.args[0].value)
-            try:
-                parts = ast.literal_eval(node.args[1].value)
-            except (ValueError, TypeError):
-                continue
-            if rel is not None and isinstance(parts, tuple) and all(isinstance(x, str) for x in parts):
-                dirs.append(os.path.normpath(os.path.join(rel, *parts)))
     if not edits:
         return None
+    for node in nodes:
+        # the namespace line's importlib.util.module_from_spec(importlib.machinery.PathFinder.find_spec(
+        # 'google.cloud', [os.path.dirname(p)])): None, and module_from_spec fails, where the tree
+        # lacks the directory
+        f = node.args[0] if isinstance(node, ast.Call) and len(node.args) == 1 else None
+        if (isinstance(f, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "module_from_spec"
+                and isinstance(f.func, ast.Attribute) and f.func.attr == "find_spec" and f.args
+                and isinstance(f.args[0], ast.Constant) and isinstance(f.args[0].value, str)):
+            edits += [(f.col_offset, f.col_offset, _PTH_SPEC[0]),
+                      (f.end_col_offset, f.end_col_offset, _PTH_SPEC[1] % f.args[0].value)]
     text = line.encode("utf-8")  # ast's offsets count bytes
     for start, end, new in sorted(edits, reverse=True):
         text = text[:start] + new.encode("utf-8") + text[end:]
-    guard = ["os.environ.get('GHOST_ROOT')"] + [f"os.path.isdir(os.path.join({_PTH_TREE}, {d!r}))" for d in dirs]
-    return "import os;" + " and ".join(guard) + " and exec(%r)" % text.decode("utf-8")
+    # a failure stays one (site.py reports it and skips the file's later lines), and is logged
+    code = ("try:\n    %s\nexcept BaseException as e:\n    h = os.environ.get('GHOST_HIT_LOG')\n"
+            "    if h:\n        with open(h, 'a') as fh:\n            fh.write(%r + type(e).__name__ + '\\n')\n"
+            "    raise\n") % (text.decode("utf-8"), "hookfail pth " + name + " ")
+    return "import os;os.environ.get('GHOST_ROOT') and exec(%r)" % code
 
 
 class TaskEnv:
@@ -1001,7 +1017,7 @@ class TaskEnv:
                                 removed.append(fn + ":" + t[:80])
                                 continue
                             # (site.py runs a line as code only if it starts with the import)
-                            new = _retargeted_pth_line(t, under) if ln.startswith(("import ", "import\t")) else None
+                            new = _retargeted_pth_line(t, under, fn) if ln.startswith(("import ", "import\t")) else None
                             if new is not None:
                                 removed.append(fn + ":" + t[:80])
                                 keep.append(new)

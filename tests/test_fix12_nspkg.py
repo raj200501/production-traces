@@ -177,8 +177,9 @@ def test_no_pth_line_names_the_real_checkout_and_outside_a_run_none_reaches_it(t
 
 
 def test_a_tree_without_one_namespace_directory_still_gets_the_others(task_env):
-    """A reconstruction may lack a namespace package's directory (one the tests never import from).
-    Its line cannot put it into the ``__path__``; failing, it would make site.py skip the file's
+    """A reconstruction may lack a namespace package's directory. Its line then makes a namespace
+    package over the missing directory (what an import below it logs, and what asking the package
+    for its file logs: test_fix12_nspkg_review); failing, it would make site.py skip the file's
     later lines, the other namespace packages' (all of them sorted after it), and their modules
     would not be found in the tree: a failed import of a module the reconstruction has logs
     nothing at the main tier."""
