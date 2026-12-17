@@ -22,8 +22,8 @@ import subprocess
 import sys
 import tokenize
 
-from dyn_run import (classify, git_apply, is_text_file, is_verifier, patch_paths, read_lines, restore_from,
-                     tp_skip)
+from dyn_run import (classify, git_apply, is_text_file, is_verifier, leak_records, patch_paths, read_lines,
+                     restore_from, tp_skip)
 from ghostrepo.ghost import INIT_STUB_SRC, STUB_SRC, PatchFailed, apply_patch_edits, build_python_file
 from ghostrepo.runner import TaskEnv, copytree
 
@@ -374,7 +374,9 @@ def main() -> None:
             r = env.run_tests(run_dir, test_files, known, timeout=timeout)
             want = res_main["real_" + label]["status"]
             diff = [x for x in REQ if r["status"].get(x, "MISSING") != want.get(x, "MISSING")]
-            real_check[label] = {"match": not diff, "differs": diff[:10]}
+            # a run that read the real checkout (a leak) does not show what this environment gives
+            real_check[label] = {"match": not diff and not r["hits"].get("leak"), "differs": diff[:10],
+                                 "leak": leak_records(r)}
         reg = {"disclosure": res_main["regimes"]["trace_f0"]["disclosure"], "build": fstats,
                "memorization": mem, "rules": rules, "venv": venv_log, "real_check": real_check, "runs": {}}
         labels = [("base", ""), ("gold", meta["patch"])] + [(c["hash"], patches[c["hash"]]) for c in res_main["candidates"]]

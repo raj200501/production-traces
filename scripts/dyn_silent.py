@@ -3,9 +3,9 @@ real repository's while the run logged no main-tier signal, counted as scripts/a
 them. Also lists leaks (runs that touched the real checkout; a leak is a main-tier record, so such a
 run gives no verdict), candidate runs stopped by the timeout or the storm guard before every
 required test had an outcome (no verdict either, whatever they logged), candidates whose real run
-was stopped that way (no real verdict, so graded nowhere) and tasks that did not finish, and counts
-the candidates whose record holds no rc of their real run (graded: whether it was stopped is not
-known).
+was stopped that way or read the real checkout (no real verdict, so graded nowhere) and tasks that
+did not finish, and counts the candidates whose record holds no rc of their real run (graded:
+whether it was stopped is not known).
 
 One line per silent error: ``silentFR|silentFA TASK REGIME HASH hits= {...} fails= [...]``. A regime
 the analysis leaves out for a task (one built from a degenerate footprint, ``analyze_dyn.left_out``)
@@ -34,7 +34,7 @@ def main() -> None:
     tot = {"recon": collections.Counter(), "control": collections.Counter()}
     excluded: collections.Counter = collections.Counter()
     per_task: collections.Counter = collections.Counter()
-    leaks = no_truth = unrecorded = 0
+    leaks = no_truth = real_leaks = unrecorded = 0
     for t in A.load(out):
         if t.get("stage") != "done":
             print("NOT DONE", t["instance_id"], t.get("stage"), (t.get("error") or "")[-300:])
@@ -45,6 +45,10 @@ def main() -> None:
             if A.real_stopped(t, cand):
                 no_truth += 1
                 print("REAL STOPPED", t["instance_id"], cand["hash"][:8], "rc=", cand["rc"])
+            elif A.real_leaked(cand):
+                # its real run read the real checkout: what it ran or read there is not the patched copy
+                real_leaks += 1
+                print("REAL LEAK", t["instance_id"], cand["hash"][:8], "leak=", cand["real_leak"])
         for name, reg in t["regimes"].items():
             runs = reg["runs"]
             for label, r in runs.items():
@@ -92,6 +96,8 @@ def main() -> None:
     print(f"left out (degenerate footprint): {excluded['task-regimes']} task-regimes, {excluded['candidate runs']} "
           f"candidate runs, {excluded['silent errors']} silent errors among them")
     print(f"left out (real run stopped, no real verdict): {no_truth} candidates")
+    if real_leaks:
+        print(f"left out (real run read the real checkout, no real verdict): {real_leaks} candidates")
     print(f"rc of the real run not recorded (graded): {unrecorded} candidates")
     print("leak runs:", leaks)
     print("per task:", dict(per_task.most_common()))

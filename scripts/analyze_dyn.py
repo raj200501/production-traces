@@ -21,7 +21,11 @@ required test had an outcome; the abstaining grader counts such runs apart from 
 stopped before every required test had an outcome has no real verdict: like one the real checkout
 could not take (``n_candidates_not_applied``), it is left out of every measure and counted
 (``n_candidates_real_stopped``). That needs the rc of the real run in the candidate's record;
-``n_candidates_rc_unrecorded`` counts the records without one, which are graded.
+``n_candidates_rc_unrecorded`` counts the records without one, which are graded. A candidate whose
+real run read the real checkout while it ran in a copy of it (a ``leak`` record, which dyn_run counts
+in the candidate's ``real_leak``) has no real verdict either: what it ran or read there is not the
+patched copy. It is left out and counted too (``n_candidates_real_leak``); a record without
+``real_leak``, written before dyn_run kept it, is graded.
 Rates carry task-clustered intervals (``boot_ci``, ``boot_stat``); the share of tasks with a silent
 error carries the exact one, each task one trial.
 
@@ -125,8 +129,9 @@ def fp_footprints(name: str) -> set[str]:
 def left_out(name: str, task: dict) -> bool:
     """Whether the analysis leaves this task out of a regime: a degenerate footprint (dyn_run's
     ``footprint_degenerate``: its traced run was stopped or killed, gave no status for a required
-    test that the plain run gave one, or ran its tests with nothing traced) says nothing about what
-    the tests need, so the regimes built from it are not graded for the task."""
+    test that the plain run gave one, read the real checkout, or ran its tests with nothing traced)
+    says nothing about what the tests need, so the regimes built from it are not graded for the
+    task."""
     return bool(fp_footprints(name) & set(task.get("footprint_degenerate") or []))
 
 
@@ -177,9 +182,23 @@ def rc_unrecorded(tasks: list[dict]) -> int:
     return sum(1 for t in tasks for c in t["candidates"] if "rc" not in c)
 
 
+def real_leaked(cand: dict) -> bool:
+    """The candidate's real run, in a copy of the real checkout, read the checkout itself (dyn_run's
+    ``real_leak``, the number of its ``leak`` records): what it ran or read there is not the patched
+    copy, so its verdict is not the patch's. The candidate has no real verdict, as one whose real run
+    was stopped has none. A record without ``real_leak`` is graded."""
+    return bool(cand.get("real_leak"))
+
+
+def has_truth(task: dict, cand: dict) -> bool:
+    """The candidate has a real verdict to compare with: its real run was neither stopped before
+    every required test had an outcome nor read the real checkout."""
+    return not real_stopped(task, cand) and not real_leaked(cand)
+
+
 def with_truth(task: dict) -> list[dict]:
     """The task's candidates that have a real verdict to compare with."""
-    return [c for c in task["candidates"] if not real_stopped(task, c)]
+    return [c for c in task["candidates"] if has_truth(task, c)]
 
 
 def passed(run: dict, req) -> bool:
@@ -287,8 +306,9 @@ def grade(task: dict, reg: dict) -> dict:
     # gold passes every required test by construction; the real base fails one)
     real_status = {"gold": task["real_gold"]["status"], "base": task["real_base"]["status"]}
     real_status.update({h: x["status"] for h, x in task.get("real_runs", {}).items()})
-    # a candidate whose real run was stopped has no real verdict: no measure grades it
-    no_truth = {cand["hash"] for cand in task["candidates"] if real_stopped(task, cand)}
+    # a candidate whose real run was stopped, or read the real checkout, has no real verdict: no
+    # measure grades it
+    no_truth = {cand["hash"] for cand in task["candidates"] if not has_truth(task, cand)}
     for lab in ("gold", "base"):
         # a stopped run gives the abstaining grader no verdict, so none that could be silently wrong
         quiet = not signal(runs[lab].get("hits"), SIGNAL_MAIN) and not stopped(runs[lab], req)
@@ -428,6 +448,10 @@ def main() -> None:
     # drawn, but the real run was stopped by the timeout or the storm guard before every required
     # test had an outcome: no ground truth either
     summary["n_candidates_real_stopped"] = sum(1 for t in done for c in t["candidates"] if real_stopped(t, c))
+    # drawn, but the real run read the real checkout while it ran in a copy of it: no ground truth
+    # either (one whose real run was also stopped is counted above)
+    summary["n_candidates_real_leak"] = sum(1 for t in done for c in t["candidates"]
+                                            if real_leaked(c) and not real_stopped(t, c))
     # of all candidates drawn, those whose record holds no rc of their real run: graded
     summary["n_candidates_rc_unrecorded"] = rc_unrecorded(done)
     summary["n_candidates_real_pass"] = sum(c["real"] for c in cands)
