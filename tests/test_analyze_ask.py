@@ -39,3 +39,40 @@ def test_static_facts_disclosed_count_against_the_repository():
            {"instance_id": "b", "W_bytes": 4000, "starts": {"empty": dict(st, facts_bytes=40)}},
            {"instance_id": "c", "W_bytes": 2000, "starts": {"empty": st}}]  # a run from before facts bytes
     assert summarize(res)["empty"]["facts_frac_of_repo_median"] == 0.01
+
+
+def test_what_a_start_disclosed_against_the_verifier_footprint(tmp_path):
+    """Only a start that gave every run a verdict is compared, and only with a footprint the audit's
+    analysis grades: one built from a degenerate footprint, or from one blind to what C code read,
+    is left out, as is a task the audit did not finish."""
+    import json
+
+    from analyze_ask import footprint_comparison
+
+    ok = {"base": (False, False, 0.1), "gold": (True, True, 0.2)}
+
+    def dyn(iid, frac, **kw):
+        d = {"instance_id": iid, "stage": "done",
+             "regimes": {"fp_both_funcs": {"disclosure": {"frac_bytes": frac}}}, **kw}
+        (tmp_path / f"{iid}.json").write_text(json.dumps(d))
+
+    dyn("a", 0.40)
+    dyn("b", 0.10)
+    dyn("c", 0.50, footprint_degenerate=["gold_funcs"])
+    dyn("d", 0.50, footprint_atime={"base": True, "gold": False})
+    (tmp_path / "e.json").write_text(json.dumps({"instance_id": "e", "stage": "install"}))
+    dyn("f", 0.30)
+    res = [{"instance_id": i, "starts": {"empty": _start(0.0, ok, [], 3, fin),
+                                         "trace_f0": _start(0.05, ok, un, 2, fin)}}
+           for i, fin, un in (("a", 0.20, []), ("b", 0.30, []), ("c", 0.1, []), ("d", 0.1, []),
+                              ("e", 0.1, []), ("f", 0.25, ["c1"]), ("g", 0.1, []))]
+    cmp = footprint_comparison(res, str(tmp_path))
+    e, t = cmp["empty"], cmp["trace_f0"]
+    assert cmp["regime"] == "fp_both_funcs"
+    # a: 0.20 against 0.40; b: 0.30 against 0.10; f: 0.25 against 0.30; c, d left out; e, g no result
+    assert (e["tasks"], e["skipped_left_out"], e["skipped_no_result"], e["skipped_not_full"]) == (3, 2, 2, 0)
+    assert (e["tasks_ask_less"], e["tasks_ask_more"]) == (2, 1)
+    assert abs(e["ask_frac_bytes_median"] - 0.25) < 1e-12 and abs(e["footprint_frac_bytes_median"] - 0.30) < 1e-12
+    assert abs(e["diff_median"] - (-0.05)) < 1e-12
+    # from the trace, f left a run without a verdict: not compared
+    assert (t["tasks"], t["skipped_not_full"]) == (2, 1)

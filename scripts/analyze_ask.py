@@ -14,13 +14,23 @@ every trace of the task), pooled over tasks:
 and, per task, what a trace is worth: the bytes and rounds a start from the trace saves over a
 start from nothing.
 
+Given the reward-fidelity audit's results for the same tasks (DYN_OUT, dyn_run.py's output), it also
+compares what each start disclosed with what the verifier footprint discloses (``fp_both_funcs``:
+whole functions the tests execute on the base and the gold-patched repository, with static facts):
+on the tasks a start gave every run a verdict in, the share of the repository's text it held when
+it gave the last one, against the share that regime holds for the same task. Both count the bytes
+of the disclosed lines of the repository's text files outside the verifier, over the bytes of all
+of them (dyn_run's ``disclosure``). A task the audit did not finish, or that its analysis leaves out
+of the regime (``analyze_dyn.left_out``: a degenerate footprint, or one blind to what C code read),
+is not compared, and is counted.
+
 The records of tasks no start was graded in are not summarized but listed (``not_summarized``): a
 task whose process died before it finished (stage ``worker_died``: the same ask_run command runs it
 again), one that stopped on an error, one skipped (the audit did not finish it). A task that stopped
 on an error after some of its starts were graded is summarized with those, and listed
 (``errors_with_starts``).
 
-Usage: python scripts/analyze_ask.py ASK_OUT RESULTS_JSON
+Usage: python scripts/analyze_ask.py ASK_OUT RESULTS_JSON [DYN_OUT]
 """
 from __future__ import annotations
 
@@ -29,6 +39,7 @@ import json
 import os
 import statistics
 import sys
+from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from analyze_dyn import exact_ci  # noqa: E402
@@ -110,11 +121,59 @@ def not_summarized(records: list[dict]) -> dict:
             "errors_with_starts": sorted(d.get("instance_id") for d in records if "starts" in d and d.get("error"))}
 
 
+FOOTPRINT = "fp_both_funcs"
+
+
+def footprint_comparison(results: list[dict], dyn_dir: str, regime: str = FOOTPRINT) -> dict:
+    """For each start, on the tasks it gave every run a verdict in (no unresolved label), the share
+    of the repository's text it held when it gave the last one (``final_frac_bytes``) against the
+    share ``regime`` discloses for the same task in the audit's result (``DYN_OUT/<iid>.json``). A
+    start that left a run without a verdict is not compared (``not_full``), nor is a task the audit
+    did not finish or graded without the regime (``no_result``), or one its analysis leaves out of
+    the regime (``left_out``)."""
+    from analyze_dyn import left_out
+
+    dyn: dict[str, Optional[dict]] = {}
+    for r in results:
+        p = os.path.join(dyn_dir, r["instance_id"] + ".json")
+        try:
+            with open(p) as fh:
+                dyn[r["instance_id"]] = json.load(fh)
+        except (OSError, ValueError):
+            dyn[r["instance_id"]] = None
+    out: dict = {"regime": regime}
+    for name in STARTS:
+        rows = [r for r in results if name in r.get("starts", {})]
+        if not rows:
+            continue
+        pairs, skipped = [], {"not_full": 0, "no_result": 0, "left_out": 0}
+        for r in rows:
+            s = r["starts"][name]
+            d = dyn.get(r["instance_id"])
+            if s["unresolved"]:
+                skipped["not_full"] += 1
+            elif not d or d.get("stage") != "done" or regime not in (d.get("regimes") or {}):
+                skipped["no_result"] += 1
+            elif left_out(regime, d):
+                skipped["left_out"] += 1
+            else:
+                pairs.append((s["final_frac_bytes"], d["regimes"][regime]["disclosure"]["frac_bytes"]))
+        out[name] = {"tasks": len(pairs), **{f"skipped_{k}": v for k, v in skipped.items()},
+                     "ask_frac_bytes_median": med([a for a, _ in pairs]),
+                     "footprint_frac_bytes_median": med([b for _, b in pairs]),
+                     "diff_median": med([a - b for a, b in pairs]),
+                     "tasks_ask_less": sum(1 for a, b in pairs if a < b),
+                     "tasks_ask_more": sum(1 for a, b in pairs if a > b)}
+    return out
+
+
 def main() -> None:
     ask_out, res_path = sys.argv[1], sys.argv[2]
     records = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(ask_out, "*.json")))]
     s = summarize([d for d in records if "starts" in d])
     s.update(not_summarized(records))
+    if len(sys.argv) > 3:
+        s["footprint_comparison"] = footprint_comparison([d for d in records if "starts" in d], sys.argv[3])
     print(json.dumps(s, indent=1))
     with open(res_path, "w") as fh:
         json.dump(s, fh, indent=1)
