@@ -768,21 +768,26 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     all_dirs = tree_dirs(manifest)
     regimes: dict[str, tuple[dict, set]] = {
         "control_full": (dict(empty, dirs_exist=all_dirs, complete_dirs=all_dirs), set(W_text))}
+
+    def seen(w: dict) -> set[str]:
+        # the files a trace saw: those it showed lines of, and a Python file it showed to be empty
+        # (its length 0 and no line), which the regimes of its lines build empty (from_world)
+        return {p for p in w["lines"] if p in W_set} | {p for p, n in w["lengths"].items()
+                                                         if n == 0 and p.endswith(".py") and p in W_set}
+
     for k, i in sources.items():
         w = world_part({"lines": trajs[i]["lines"], "lengths": trajs[i]["lengths"],
                         "exists": set(trajs[i]["exists"])}, keepW)
         regimes[f"trace_{k}"] = (w, set())
         if k == "f0":  # the same knowledge, with every file the trace saw disclosed whole
-            regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])),
-                                         {p for p in w["lines"] if p in W_set})
+            regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])), seen(w))
             # the same lines, with the static facts of the files they come from
             regimes["trace_f0_facts"] = (dict(w, facts={p: static_facts[p] for p in w["lines"] if p in static_facts}),
                                          set())
     stitched = world_part(union_worlds([{"lines": t["lines"], "lengths": t["lengths"],
                                          "exists": set(t["exists"])} for t in trajs]), keepW)
     regimes["stitch_all"] = (stitched, set())
-    regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])),
-                               {p for p in stitched["lines"] if p in W_set})
+    regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])), seen(stitched))
     # what a footprint has whole is copied whole (see above), in every regime made from it
     fpw = {k: set(v["whole"]) for k, v in footprints.items()}
     regimes["fp_base"] = (footprints["base"], fpw["base"])

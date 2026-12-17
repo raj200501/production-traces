@@ -1604,7 +1604,8 @@ STUB_SRC = "__ghost_missing__(__name__)\n"
 # package imports (its known submodules do), with no names of its own, but what the real file runs
 # is dropped: its imports and their order (two submodules that import each other may import only in
 # the order it imports them), registrations, configuration. So running it is logged, as a stub
-# module's import is, by the file itself: wherever it runs (a loader the hooks do not wrap too).
+# module's import is, by the file itself: wherever it runs (a loader the hooks do not wrap too), and
+# under whatever name (the record names the file where the name is not the file's: _ghost_stub_key).
 INIT_STUB_SRC = "__ghost_init_stub__(__name__)\n"
 
 # Every way a reconstruction can run into knowledge it does not have is logged (GHOST_HIT_LOG), so a
@@ -5908,13 +5909,34 @@ def __ghost_reraise__(n):
 def {DATAGAP_NAME}(n):
     _ghost_note("datagap", _ghost_where())
     return _GhostEmpty()
+def _ghost_stub_key(name):
+    # What the record of a stub's run names: its module, where the stub is that module's file under
+    # the root or src/ (as the owner's checkout maps the name: ask.Oracle), and the file that ran
+    # otherwise. Run under a name that is not its own (a plugin loader's spec_from_file_location,
+    # runpy.run_path, a script's __main__), a record of the name would be answered "the repository
+    # has no such module" and dropped (ask.drop_answered), though the file is there and what it runs
+    # is unknown. A stub runs as a module's own code (STUB_SRC, INIT_STUB_SRC); the hooks' own code
+    # stands in for a compiled module by its name (_ghost_ext_create), wherever the hooks are
+    try:
+        code = _gsys._getframe(2).f_code
+        rel = _ghost_rel(_gp.realpath(code.co_filename)) if code.co_name == "<module>" else None
+    except Exception:
+        rel = None
+    if rel is None:
+        return name  # (a copy outside the reconstruction, or the hooks' stand-in)
+    rel = rel.replace(_gos.sep, "/")
+    base = str(name).replace(".", "/")
+    if rel in (base + ".py", base + "/__init__.py", "src/" + base + ".py", "src/" + base + "/__init__.py"):
+        return name
+    return rel
 def __ghost_missing__(name):
-    _ghost_note("stub", name)
-    raise ImportError("ghost repo: module " + str(name) + " was never witnessed in the trace")
+    key = _ghost_stub_key(name)
+    _ghost_note("stub", key)
+    raise ImportError("ghost repo: module " + str(key) + " was never witnessed in the trace")
 def __ghost_init_stub__(name):
     """What an __init__.py runs whose statements the reconstruction does not know (INIT_STUB_SRC):
     nothing, logged as a stub module's import. The package still imports."""
-    _ghost_note("stub", name)
+    _ghost_note("stub", _ghost_stub_key(name))
 class _GhostMissingFinder:
     """Last on sys.meta_path: consulted only when no other finder can import a name. Notes
     imports that fail under a package directory the reconstruction has, and logs a gap where the
