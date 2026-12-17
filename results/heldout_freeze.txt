@@ -1,0 +1,72 @@
+# Held-out validation: freeze record
+
+Written and committed before any held-out task is built, run or graded.
+
+harness commit: 77d100ac9ce3de4fb3452d00512c6149255b66f2
+frozen: 2026-12-17 03:02 UTC
+ghostrepo/ tree: 626d3f6447cec6f9de4138327e010019623e1968
+
+To check a copy of the commit (an archive has no .git), from its root:
+  sed -n '/^sha256:$/,/^$/p' results/heldout_freeze.txt | sed '1d;/^$/d;s/^  //' | sha256sum -c
+
+sha256:
+  fd4b62d7f9324b4092c25cb6795977263a022f6118ae398eaf78dc54fb606d49  results/heldout_tasks.json
+  b311c503d154fd91a92982c7ed725604950e81b4c5876bcd18bfe7125127df83  results/heldout_protocol.md
+  f6b256d32eb0709bb6b87c86bb93ec171e4c710aa34055f3c91923c71e7d2404  scripts/common.py
+  e527362d954779f3990494bf144627005bb5ad688f4766832bd4b7fb45c01c77  scripts/dyn_extract.py
+  6c1acd074e74c2bd37e74e7030abb20c64cef0cd4d4d8880e6deb596e3603439  scripts/dyn_run.py
+  b9958832f821ce3adb32bdb8a77542ef08402ab96768300e72d6cc6d99724846  scripts/analyze_dyn.py
+  59b3343eee2b100f4f52b5b899651ce97a1899a9ef7a000506756408a9405c18  scripts/dyn_silent.py
+  9e5b7a0943b207056fbf044ff7bb9c22f441c5350440245762fc1b54ea471dc8  scripts/heldout_report.py
+  f7588b158b7f17eb0396869e81fa52f7601c5d2f86183fad82733ee65903f94f  ghostrepo/__init__.py
+  13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e  ghostrepo/__main__.py
+  9ac3b4e9d826305e5622aa551a99e0274d18815eaccb37a6c848f3716b12bc7e  ghostrepo/ask.py
+  2843dd7d8319b9c6ec85c49dee91072bbad356df0ed802faeea02921247c8600  ghostrepo/cli.py
+  8a1836af334beddce01380814b25786fa20e81d4716fd46c08d664d23f46681f  ghostrepo/footprint.py
+  846a86683bbd2b962d360fa15d746b18a2eb8e5acd1965669bb6d305ffad23b1  ghostrepo/ghost.py
+  1af10a21daf2b883d1be0664767e8e588e03beca11535c0190fc999a0eafe739  ghostrepo/gitrepo.py
+  a7dc22167ef7595aa7dbd01bfee9e75d0e76f0c359c70842ec783ac269f0029f  ghostrepo/metrics.py
+  8ce5680bb302bab6530bba85b657287a5f6f3527d3f36d72194bc90d913a6353  ghostrepo/patches.py
+  488243ee558708de72795e0a34ccd8144b5d312478fdd1963024896b43fabeea  ghostrepo/runner.py
+  1679597c217c425bdd77397e4eaf88ded99065f4abab890e59b31a07e2b4a2cf  ghostrepo/scope.py
+  89dc2f5303846dd691a43366db2ee1e1cd1403f2c785348c357cb21650873a4d  ghostrepo/sweagent.py
+  93b83c2e206fa7820a4299c3281a8ea414cc883d5c60c353e78ecba86ad8ef58  ghostrepo/world.py
+
+Commands (from the repository root; ELIGIBLE is the output of scripts/dyn_eligible.py):
+  python scripts/dyn_extract.py ELIGIBLE TASKS_HELDOUT/ --ids results/heldout_tasks.json
+  python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2
+  python scripts/heldout_report.py OUT_HELDOUT/ --tasks results/heldout_tasks.json
+
+Interpreters:
+  harness: Python 3.13.18 (Linux x86_64, 4 CPUs)
+  tasks: Python 3.9.25, uv-managed (uv 0.11.32 (x86_64-unknown-linux-gnu))
+
+Changes to the protocol since it was first committed (81b0877, 2026-12-15 08:43 UTC) are
+listed in its last section. No held-out task was built, run or graded before this record.
+
+Disclosures. Before the protocol, the static study (2026-12-09 and 2026-12-10) parsed the
+43,920 trajectories of 1,372 tasks, the 115 held-out tasks among them, and compared the lines
+their agents witnessed with the base commit and with what the gold and test patches change
+(results/instances.json; the protocol's Tasks section); it built, ran and graded nothing.
+After the protocol and the task list were committed, two more things touched held-out data
+before this record; neither built, ran or graded a held-out task:
+
+1. On 2026-12-15, while the parser's reading of ls was being fixed on fix/paths-r (an ls of
+   a file, a listing that prints nothing, a dotted name: f81635f, b258276, 07b5194), the
+   checks of the fix and of its review ran over all 80,036 trajectories of the dataset,
+   held-out repositories included. They counted listing patterns (42,648 ls commands with
+   one operand, echoes of the operand, operands with a space or a column flag, and 210
+   listings that printed nothing, 103 of them inside the repository); looked up the
+   directories those 103 named in the local clones of the repositories (at the commit each
+   clone was fetched at, and 33 of them at their task's base commit), which found
+   directories holding only dotfiles in two held-out repositories (joke2k/faker,
+   isi-vista/adam); checked in the trees of all 733 local clones that no directory's name
+   ends in .py; and compared the parsers before and after the fix on all 80,036
+   trajectories (lines and lengths the same; the entries of one trajectory, of a
+   development repository, changed). These checks informed two decisions: to record
+   nothing for a listing that prints nothing, and to keep taking a name that ends in .py
+   for a file.
+2. On 2026-12-15 at 08:48 UTC, after the protocol and the task list were committed, the
+   held-out tasks' inputs were extracted once with the parser of that time, so that after the
+   run one can count how many held-out worlds the later parser fixes changed. Only the number
+   of files written was read; nothing in them was opened, built, run or graded.
