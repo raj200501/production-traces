@@ -18,7 +18,10 @@ used, whatever uv's own settings prefer (`UV_MANAGED_PYTHON`, `UV_NO_MANAGED_PYT
 another interpreter. `dyn_run.py` prints the interpreter before its first task and records its
 version in each task's result (`python`); `analyze_dyn.py`, `compare_runs.py` and
 `heldout_report.py` count the interpreters a run's tasks recorded and warn when there is more than
-one. The tests run the hooks on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else
+one. Since `e455bfd` each result also records every distribution the task's environment holds
+(`dists`, as `name==version`), and `compare_runs.py` warns when a task's two results list other
+distributions, or (since `f9cae55`) when one lists none and the other some. The tests run the hooks
+on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else
 the one `uv python find 3.9` finds, else `python3.9` on `PATH`); without one, the 3.9 cases are
 skipped with the reason. The 3.9 cases run in a virtual environment made from it with pytest >= 8
 installed from uv's cache (`--offline`), as a task environment has pytest; where uv cannot make one,
@@ -50,6 +53,23 @@ position and its candidates after them, so an extraction now of the audit's task
 sources and candidates in some tasks than the audit did (each task's trajectories are the same; on
 the 17 tasks of the smoke run, the order differs in 1).
 
+The held-out run and the run of the development tasks on the frozen harness ran `77d100a`, from an
+archive of `26720dd` whose files matched the hashes `results/heldout_freeze.txt` records
+([heldout_run.txt](../results/heldout_run.txt), [devfrozen_run.txt](../results/devfrozen_run.txt));
+their numbers come from that commit, whose `dyn_run.py` has no `--recheck`. The fixes after it
+(`858f98e` to `bef5a4c`, [method](method.md#method)) change what a run gives, so a run at HEAD is
+reported apart from them. The analysis at HEAD grades the frozen runs' results as before: they lack
+the fields the fixes added (among them `real_leak`, `rechecks`, `footprint_atime`). Run at HEAD on
+those runs' output directories, the report commands below give the committed reports, apart from the
+machine's paths and, in the JSON files, the fields added since, which are 0 or empty there (the
+figure, `FIG_HELDOUT/reward_fidelity.png`, comes out byte for byte). At HEAD, `dyn_run.py` runs a
+validation pair that does not tell base from gold twice more (where the gold patch applied), makes a
+candidate's quiet disagreement again (`--recheck K`, 3 by default, 0 for never), and takes what a
+footprint's run read or listed from access times. Put `GHOST_WORK` on a filesystem that updates
+access times on reads (Linux's default, `relatime`, does): on a `noatime`, `nodiratime` or read-only
+mount a task's result records `footprint_atime` false, and the analysis leaves the task out of the
+regimes built from that footprint ([Regimes](method.md#4-regimes)).
+
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment,
                                                       # and GNU patch, for patches git apply refuses
@@ -79,10 +99,43 @@ python scripts/analyze_ask.py ASK_OUT/ ask_results.json
 for f in redteam/*/*.py; do python "$f"; done
 python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_prevalence.json
 
-# held-out validation (results/heldout_protocol.md; the frozen harness: results/heldout_freeze.txt)
+# held-out validation (results/heldout_protocol.md; the frozen harness, 77d100a: results/heldout_freeze.txt)
 python scripts/dyn_extract.py eligible.json TASKS_HELDOUT/ --ids results/heldout_tasks.json
 python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2
-python scripts/heldout_report.py OUT_HELDOUT/ --tasks results/heldout_tasks.json
+python scripts/heldout_report.py OUT_HELDOUT/ --tasks results/heldout_tasks.json --json results/heldout_report.json
+                                                      # prints results/heldout_report.txt
+python scripts/analyze_dyn.py OUT_HELDOUT/ results/heldout_fidelity.json --fig FIG_HELDOUT/
+                                                      # FIG_HELDOUT/reward_fidelity.png: results/figures/heldout_fidelity.png
+python scripts/dyn_table.py results/heldout_fidelity.json   # results/heldout_table.md
+python scripts/dyn_silent.py OUT_HELDOUT/             # results/heldout_silent.txt
+
+# the development tasks on the same frozen harness (results/devfrozen_run.txt)
+python scripts/dyn_extract.py eligible.json TASKS_DEVFROZEN/ --ids results/audit_tasks.json
+python scripts/dyn_run.py TASKS_DEVFROZEN/ OUT_DEVFROZEN/ --workers 4 --timeout-scale 2
+python scripts/heldout_report.py OUT_DEVFROZEN/ --tasks results/audit_tasks.json --json results/devfrozen_report.json
+                                                      # prints results/devfrozen_report.txt
+python scripts/analyze_dyn.py OUT_DEVFROZEN/ results/devfrozen_fidelity.json
+python scripts/dyn_table.py results/devfrozen_fidelity.json # results/devfrozen_table.md
+python scripts/dyn_silent.py OUT_DEVFROZEN/           # results/devfrozen_silent.txt
+
+# the first held-out set again, on the fixed harness, from the same extracted tasks into a new
+# directory: not a held-out measurement, and reported apart from the frozen run
+python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT_POSTFIX/ --workers 4 --timeout-scale 2   # --recheck 3, the default
+python scripts/heldout_report.py OUT_HELDOUT_POSTFIX/ --tasks results/heldout_tasks.json
+python scripts/analyze_dyn.py OUT_HELDOUT_POSTFIX/ postfix_results.json
+python scripts/dyn_table.py postfix_results.json
+python scripts/dyn_silent.py OUT_HELDOUT_POSTFIX/
+python scripts/compare_runs.py OUT_HELDOUT/ OUT_HELDOUT_POSTFIX/   # regime by regime, over the tasks both runs finished
+
+# second held-out set (results/heldout2_protocol.md; the harness: the commit results/heldout2_freeze.txt
+# records, committed before the run)
+python scripts/heldout2_tasks.py results/heldout2_tasks.json   # the task list
+python scripts/dyn_extract.py eligible.json TASKS_HELDOUT2/ --ids results/heldout2_tasks.json
+python scripts/dyn_run.py TASKS_HELDOUT2/ OUT_HELDOUT2/ --workers 4 --timeout-scale 2   # --recheck 3, the default
+python scripts/heldout_report.py OUT_HELDOUT2/ --tasks results/heldout2_tasks.json
+python scripts/analyze_dyn.py OUT_HELDOUT2/ heldout2_results.json
+python scripts/dyn_table.py heldout2_results.json
+python scripts/dyn_silent.py OUT_HELDOUT2/
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json
@@ -98,7 +151,10 @@ python scripts/figures_memo.py results/llmfill_memorization.json results/figures
 ```
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
-`build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute),
+`build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute, and
+since `1f145d6` what C code and other programs they start read or list of the checkout, taken from
+access times; two footprints of one checkout take turns, and where a read may leave the access times
+as they were it warns and reports `"atime": false`),
 `grade` (pass, fail or abstain on a patch in a reconstruction, with what an abstention needs; a
 run stopped at the timeout gets no verdict, and so does a run in which no test failed that skipped a
 test and logged an any-tier record, such as a module the reconstruction lacks; a pass needs a test

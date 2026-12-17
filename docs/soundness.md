@@ -20,20 +20,68 @@ measured:
   ([Static facts](method.md#3-static-facts-what-hidden-lines-change-without-running)) are logged where they
   would run. A call whose result is only bound to a name (`email = Column()`) is not, so what the
   call does goes unlogged; the 11.1% under A3 counts neither it nor registering definitions.
-* **A2**: files and modules not known to exist do not exist. A failed import of an unknown submodule
-  of a package the reconstruction has, and a probe, read or listing of a path it lacks, are logged
-  at the any tier (`nomodule`, `nofile`), and at the main tier only at or below a path known to
-  exist that it does not make, below a name known only to exist, or below a directory whose entries
-  are unknown (`pathgap`), and for the `__init__.py` of a package whose `__init__.py` is unknown
-  (`nsinit`). Elsewhere a probe of a missing module file (`.py`) is not logged: an unknown module
-  of the repository is caught only after the run
-  ([Reward-fidelity audit](method.md#5-reward-fidelity-audit)). Listings of a directory the reconstruction
-  has but does not know to be complete are logged at the main tier (see below). How often A2 fails
-  is not measured.
+  With static facts the loader also checks where each witnessed statement stands: one that the build
+  put in a def or class not its own, or, in a module or class body, one that binds a name or has an
+  effect and that it put in a branch not its own, is a gap there (since `a645e7c`; in the held-out
+  run such statements failed with a `NameError` that the facts kept from being logged:
+  [cause A](../results/heldout_causes.md#a-witnessed-code-in-another-scope-hidden-by-static-facts-esper-com2ann)),
+  and so is a line a patch adds that the build put in a def or class not its own (since `a645e7c`)
+  or below a def of the filler's, the gap standing where the real module would run the line (since
+  `bef5a4c`). Not checked: a witnessed statement of a module or class body that neither binds a name
+  nor has an effect, in a branch not its own (a `raise`, `break` or `continue` there can skip a
+  binding, with nothing logged), where an added line sits among the compound statements of its body
+  (one that lands in another branch, under a hidden `else`, makes only the names it binds at module
+  level unsure), and every regime without static facts, where nothing checks where the build put a
+  statement and a misplaced one is logged only if a name it looks up is missing. A file of which no
+  line was seen is checked where it runs: a module known only to exist is a stub whose import logs
+  `stub`. Since `858f98e` so is an `__init__.py` known only to exist, which the harness frozen for
+  the held-out run (`77d100a`) wrote empty, so that the real file's imports, and their order, were
+  lost with nothing logged (cause B in [heldout_causes.md](../results/heldout_causes.md)), and a
+  patch that edits a stub leaves it a stub. Since `ffca875` importing a package whose `__init__.py`
+  is unknown logs `nsinit` (see Harness bugs below).
+* **A2**: files and modules not known to exist do not exist. A missing path is logged at the main
+  tier at or below a path known to exist that the reconstruction does not make, below a name known
+  only to exist, or below a directory whose entries are unknown (`pathgap`), and for the
+  `__init__.py` of a package whose `__init__.py` is unknown (`nsinit`). Elsewhere a probe, read or
+  listing of a missing path that the real repository may hold, by the program or by a library acting
+  for it, logs `datagap` (main tier): reads since `d7ac49e`, and probes, listings and the program's
+  own module files (`.py` and compiled) since `39258f9` (see Files below). The real repository cannot
+  hold a path that the process or the patch removed, one whose nearest path above it that the
+  reconstruction has is a regular file or a directory it has whole, or one at or below a path the
+  verifier footprint's run found missing (unless a process of the run may have moved something
+  there): a miss there is logged at the any tier (`nofile`). A2 is still assumed for a failed import
+  of an unknown submodule of a package the reconstruction has, which is logged at the any tier
+  (`nomodule`; an unknown module of the repository is caught only after the run,
+  [Reward-fidelity audit](method.md#5-reward-fidelity-audit)), for what tools probe and read for
+  their own ends, and for what the hooks do not see (the open holes under Files). Listings of a
+  directory the reconstruction has but does not know to be complete are logged at the main tier (see
+  below). How often A2 fails is not measured; in the held-out run, 35 of the 5,848 verdicts of the
+  frozen harness came from runs that logged `nofile` for a path the real repository has, 6 of them
+  silent errors ([cause C](../results/heldout_causes.md#c-a-file-no-trace-showed-schema)).
 * **A3**: hidden lines do not change the static meaning of witnessed code. Measured on the real
   repositories (`scripts/static_departures.py`): it fails in 7.5% of the audit tasks' trajectories with a partly seen Python
   file (11.1% counting hidden side effects at module and class level, which A1 covers); static facts
   make the loader enforce the real meaning.
+
+**Ground truth.** The real verdict that a reconstruction's verdict is compared with comes from one
+run of the candidate in a copy of the real checkout, and a test whose outcome varies from run to run
+makes it a draw (in the held-out run, a flake8 test that passes only if its worker processes happen
+to finish in order: [cause F](../results/heldout_causes.md#f-a-flaky-test-flake8)). Since `e455bfd` a
+run of a reconstruction that gives the abstaining grader a verdict other than the real one is made
+three more times, and so is the candidate's real run (`scripts/dyn_run.py --recheck`, 3 by default).
+The disagreement is counted apart from the silent errors only where most runs of the reconstruction
+gave the verdict most real runs gave: as nondeterministic ground truth where the real verdict
+varied, and as a draw of the reconstruction where only its own did and none of its runs made again
+logged a main-tier record. Any other quiet disagreement stays a silent error: one whose two sides
+held, one where the reconstruction mostly gave the other verdict or split evenly, and one not made
+again. A candidate whose real runs did not mostly give the verdict of the one graded has no real
+verdict, and is left out of every measure and counted (`n_candidates_real_unsettled`). So a
+disagreement that a draw explains is not counted as a silent error, and a silent error is not
+excused as a draw. Not covered: the real run is made again only where a reconstruction disagreed
+with it quietly, so a real run that drew the minority verdict stands where every reconstruction
+matched it; the rule asks for a majority of the runs, not a rate; and `compare_runs.py`,
+`ask_run.py` and `llmfill_grade.py` still compare with the first real run. The frozen held-out run
+made no run again, and counts cause F among its silent errors.
 
 **Known holes.** After the audit, agents were asked to find runs that diverge from the real
 repository with no main-tier signal. Every repro they left was re-run on Python 3.13, and on the
@@ -78,29 +126,90 @@ script, and fall into three classes.
   occurs in 40% of the 4,178 trajectories with a partly seen non-test Python file; one that hides a
   module-level definition with a decorator that may register it, in 5.0%
   ([`results/redteam_classbody_prevalence.json`](../results/redteam_classbody_prevalence.json)).
-* **Files.** Existence probes and listings of paths the reconstruction lacks, like reads of them,
-  are logged at the any tier (`nofile`), not the main tier, unless they are at or below a path known
-  to exist that the reconstruction does not make, below a name known only to exist, or below a
-  directory whose entries are unknown (`pathgap`), or are the `__init__.py` of a package whose
-  `__init__.py` is unknown (`nsinit`): a file no trace showed is taken for missing (A2). This covers
-  `os.path.exists`, `isdir`, `stat`, `glob`, `importlib.resources`, `os.listdir`, `os.walk` and
-  `pathlib`; elsewhere a probe of a missing `.py` file is not logged at all. Paths an `ls` showed with no extension (`templates/`, `VERSION`) are known to exist but
-  are not created. Below a `*.egg-info` or `*.dist-info` the hooks log nothing, and the build makes
-  no name known only to exist there, no file a trace showed there in part, and nothing a trace
-  showed below a `<name>.egg-info` in the root or `src/`: a run that reads such a file of a
-  repository that tracks one fails silently. None of the 120 development repositories tracks a path
-  below a `*.egg-info` or `*.dist-info` at its base commit.
+* **Files.** Before `d7ac49e` and `39258f9`, existence probes and listings of paths the
+  reconstruction lacks, like reads of them, were logged at the any tier (`nofile`), not the main
+  tier, unless they were at or below a path known to exist that the reconstruction does not make,
+  below a name known only to exist, or below a directory whose entries are unknown (`pathgap`), or
+  were the `__init__.py` of a package whose `__init__.py` is unknown (`nsinit`): a file no trace
+  showed was taken for missing (A2). That covered `os.path.exists`, `isdir`, `stat`, `glob`,
+  `importlib.resources`, `os.listdir`, `os.walk` and `pathlib`; elsewhere a probe of a missing
+  `.py` file was not logged at all. In the held-out run a test read a file that no trace showed, and
+  only `nofile` was logged ([cause C](../results/heldout_causes.md#c-a-file-no-trace-showed-schema)).
+  Since `d7ac49e` a read of a missing path that the real repository may hold (see A2) logs
+  `datagap`: an open to read (`open`, `os.open`, `io.open_code`, `pathlib`'s and `py.path`'s reads),
+  an open to read and write that neither creates nor truncates, a read through a link, judged where
+  the link leads, and running a missing script by its path. Since `39258f9` so does a probe
+  (`os.path.exists`, `isfile`, `isdir` and `getsize`, `os.stat`, `lstat` and `access`, `pathlib`'s
+  `exists`, `is_file`, `is_dir` and `stat`, a `glob` of a literal path, `shutil.which`), a listing
+  of a missing directory (`glob`, `os.walk`, `os.listdir`, `os.scandir`, `pathlib`'s `glob` and
+  `iterdir`, `ls`, `find`), and the program's own probe, read or run of a missing `.py` or compiled
+  module file, a child Python's script included. A library that probes or reads on the program's
+  behalf (a plotting library looking for its configuration file, isort for the module an import
+  names) counts as the program. Quiet are the tools that probe and read for their own ends, where
+  the harness gives the answer or nothing a verdict rests on is decided: the import system (with the
+  standard library's `imp.find_module`, which pytest before 5 imports test modules with, and
+  `pkgutil.extend_path` looking for a namespace package's `.pkg` file), package-metadata discovery,
+  source display (tracebacks, `linecache`), the debugger (the standard library's `pdb` and its
+  `.pdbrc`), coverage measuring (`coverage` and its pytest plugin) and the test runner itself. The
+  verifier's files (the test runner's `conftest.py` and configuration files, and test modules) are
+  given whole wherever they are, so one of them missing is missing from the real repository too, as
+  anything in a test directory is; that needs a build that copies them whole, as `dyn_run.py`'s
+  regimes and `ghostrepo build --verifier-from` do. A probe is decided again until it is a gap, so a
+  move or link later in the run counts. Paths an `ls` showed with no extension (`templates/`,
+  `VERSION`) are known to exist but are not created. Below a `*.egg-info` or `*.dist-info` the hooks
+  log nothing, and the build makes no name known only to exist there, no file a trace showed there
+  in part, and nothing a trace showed below a `<name>.egg-info` in the root or `src/`: a run that
+  reads such a file of a repository that tracks one fails silently. None of the 120 development
+  repositories tracks a path below a `*.egg-info` or `*.dist-info` at its base commit.
+
+  The hooks do not see what C code reads, nor what another program reads beyond what its words name
+  (see Programs below). Since `1f145d6` a footprint learns that too, from the access and change times
+  of the checkout's files and directories (in the held-out run GDAL read a data file that the
+  footprint never saw: [cause D](../results/heldout_causes.md#d-a-data-file-read-from-c-geopandas));
+  a footprint whose file system cannot show them says so (`footprint_atime` false), and since
+  `e455bfd` the analysis leaves out the regimes built from it. It still misses a module the tests
+  both import and read from C code (the module stays partial, with nothing logged), a reader that
+  opens with `O_NOATIME`, and a lister that sets a directory's access time back. Still open:
+  * A probe or read that C code makes in a reconstruction's run (a C extension's `stat`, `access` or
+    `fopen`) raises no audit event, so a path the reconstruction lacks or holds in part is reached
+    there with nothing logged.
+  * A module that `importlib.util.spec_from_file_location` and `exec_module` load from a missing path
+    that the real repository may hold is logged at the any tier only (`nofile`), as the import
+    machinery's frames count as a tool's.
+  * A use of such a path other than a probe, read or listing logs nothing at the main tier, though
+    its outcome differs where the real repository holds the path: `os.mkdir` and an exclusive create
+    (`open(..., "x")`) succeed in the reconstruction and fail there, and `os.remove`, `os.rename`,
+    `os.rmdir`, `os.chmod`, `os.utime`, `os.truncate` and `rm` without `-f` fail in the
+    reconstruction and succeed there.
+  * Some shell forms of a probe are missed: a probe that follows a move, link or copy in the same
+    command line is judged as the tree was before that command (`mv data out && test -f
+    out/table.csv` logs `nofile`), `[[ a && b ]]` loses its second test, and `readlink -e` and
+    `realpath -e`, like `os.readlink`, probe with nothing logged.
+  * A path outside the tree that leads nowhere in it is settled when it is first probed, so a probe
+    of it after the run links it into the tree logs nothing.
+  * A real `.pkg` file that `pkgutil.extend_path` would read, and a coverage configuration that
+    pytest-cov uses (its `fail_under`), are the tools' own business and are not seen.
+
+  A directory the run makes is not known whole, so a probe or read below it logs `datagap` where the
+  real repository cannot differ, which withholds a verdict but hides nothing.
 * **Harness bugs.** A package whose `__init__.py` is unknown has no `__file__`, so
   `importlib.resources` and `pkgutil.get_data` fail on it (both log `nsinit` now); its stand-in
-  still answers `vars()`, a lookup in its `__dict__`, the type and length of its `__path__`, its
-  loader's type and its `__doc__` as an empty namespace package does, with nothing logged, and
+  answers `vars()`, a lookup in its `__dict__`, the type and length of its `__path__`, its loader's
+  type and its `__doc__` as an empty namespace package does, with nothing logged, but since
+  `ffca875` importing it logs `nsinit`, as the real `__init__.py` runs at that import, and so does
+  importing a directory with no Python file at or below it outside its tests, or a top-level `src`,
+  whose `__init__.py` is unknown. A stand-in that a namespace line of a `.pth` file made at
+  interpreter start is not imported so (the real line makes its package without running the file):
+  making it logs nothing, and only what is asked of it is logged (its file, location, source, data
+  and resources, `dir()`, a reload), so there the answers above are still given with nothing logged.
   `os.stat` gives a directory whose entries are unknown the link count of an empty one (found in
   the review of the change that unmakes directories a footprint knows only to exist, `d7bfb2e`, and
-  left open); a data file known to exist but never shown
-  is written empty, so size probes read 0 bytes; a file shown whole loses its carriage returns and
-  gains a final newline (repros in `redteam/filesystem/`); a world knows no modes and no links, so
-  a file is written without its execute bit and a tracked link as a plain file, and a probe of
-  either (`os.access`, `lstat`, `chmod --reference`, `realpath`) answers for a plain,
+  left open); a data file known to exist but never shown is written empty, so size probes read 0
+  bytes, and a module known only to exist is a one-line stub of 28 bytes, an `__init__.py` one of 30
+  (`858f98e`), whose size a probe reads with nothing logged; a file shown whole loses its carriage
+  returns and gains a final newline (repros in `redteam/filesystem/`); a world knows no modes and
+  no links, so a file is written without its execute bit and a tracked link as a plain file, and a
+  probe of either (`os.access`, `lstat`, `chmod --reference`, `realpath`) answers for a plain,
   non-executable file (running one logs `pathgap`); and the reconstruction's root holds its
   manifests (`.ghost_*`), which a listing of the root shows, with nothing logged where the root is
   known whole (`redteam/filesystem/modes_links_manifests.py`). A verifier footprint's regimes copy
@@ -110,12 +219,20 @@ script, and fall into three classes.
   a module held as a stub or in part, which is that of what the reconstruction wrote).
   `ghostrepo build` writes a file's bytes and execute bit where the world carries them (`raw`,
   `executable`, which `ghostrepo footprint` and `ghostrepo disclose` add since `8f9b81f`), so they
-  hold in trace worlds and in the worlds `ask_run.py` builds. pytest's assertion rewriter imports a
-  partial module itself, so the ghost loader never sees it, when the module is named on pytest's
-  command line (`pytest --doctest-modules pkg/mod.py`) or loaded as a plugin (`pytest_plugins`): a
-  gap inside a function is still logged, but a lookup of a name the module lacks is caught only
-  after the run, from the test output, and its static facts are not enforced (found in the review of
-  the class-level fix; the test files and `conftest.py` it also imports are given whole). The
+  hold in trace worlds and in the worlds `ask_run.py` builds. pytest's assertion rewriter imported a
+  partial module itself, so the ghost loader never saw it, when the module was named on pytest's
+  command line (`pytest --doctest-modules pkg/mod.py`), loaded as a plugin (`pytest_plugins`),
+  registered for rewriting, or matched `python_files` (porespy's `*.py`, held-out cause E): a gap
+  inside a function was still logged, but a lookup of a name the module lacks was caught only after
+  the run, from the test output, and its static facts were not enforced (the first two found in the
+  review of the class-level fix, the other two in the review of the fix for held-out cause E; the
+  test files and `conftest.py` it also imports are given whole). Since `a3f7ac8` the rewriter's
+  loader of such a module is wrapped in the partial loader, so those lookups are logged and the
+  facts enforced, with the module's asserts rewritten as in the real run. Before pytest 5, whose
+  rewriter compiles a module when it finds it, a partial module is left to the hooks' finders and
+  its asserts are not rewritten, so a failing assert's message differs from the real run's. Other
+  import hooks that load modules themselves still bypass the partial loader: typeguard's
+  `install_import_hook` and `--typeguard-packages`, and `beartype.claw`. The
   stand-in for a class attribute whose last binding is hidden was used silently as a NamedTuple
   default or iterated as `__slots__`; it now logs a gap there
   (`redteam/classbody/stale_standin_consumed.py`).
@@ -150,7 +267,28 @@ The audit itself found four more:
   and logged nothing when they were read as text. They are now partial data, and the comments a
   run reads are disclosed on demand. Still unchecked: reads through `linecache` (taken for source
   display), docstrings (their unknown lines stay blank), and readers outside a hooked Python (`ruff`,
-  logged at the any tier).
+  logged at the any tier). In the held-out run numba's check was never applied
+  ([cause E](../results/heldout_causes.md#e-a-gap-that-numba-compiles-porespy)): with
+  `python_files = *.py` pytest's assertion rewriter loaded every module itself, numba's included,
+  ahead of the importer that applies the hooks' patches, and the runner, which runs pytest with
+  `--tb=line`, saw only the first line of numba's refusal, not the later one that quotes the gap.
+  Since `a3f7ac8` a module the rewriter loads gets the hooks' patches, and a partial one the partial
+  loader (see Harness bugs), and every exception pytest reports, in a test's setup, call or teardown
+  or in collecting, is searched for a quote of the filler whatever `--tb` shows, as is the output a
+  doctest got: a quote logs a `gap`. Since `8bf1c21` every form of filler the build writes is a
+  quote (`ghostrepo.ghost.FILLER_QUOTE`: `raise __GhostGap__(n)`, `__ghost_gap__(n)`,
+  `__ghost_datagap__(n)`, `__ghost_reraise__(n)`, `__ghost_tryexit__(n)`,
+  `__ghost_gap_at__(__file__, n)`, `__ghost_deco__(__file__, n)`, `def __ghost_fn_n__`, a parameter
+  `__ghost_pn__`), logged at the line of the file the message names that holds it, else of a file
+  the traceback passes through, else of any file known in part; the runner's `gap_out` reads every
+  form from the output. Still unseen: a refusal of the filler by a compiler other than numba that
+  the program catches or prints instead of raising it to pytest; a refusal of a call the hooks insert
+  only in the code they compile (`__ghost_sig__`, `__ghost_attr__`), which only numba's check sees;
+  a message that names a file and line but quotes no filler; a quote that reaches no exception
+  pytest reports (in a child process's output, a warning, an exception a test catches), which is
+  read only from the test output, where it shows there (`gap_out`); and a kept decorator that reads
+  the code object of the stand-in for a definition the build gave up and fails without quoting it,
+  which is logged on 3.9 only because the failing frame's line holds the stand-in, and not on 3.13.
 * **Builtins the interpreter reads itself.** A partial module runs with a builtins mapping that
   looks names up in the live builtins module, so that a miss can be logged. CPython before 3.11.8
   and 3.12.2, the tasks' 3.9 among them, also reads the running frame's builtins from the
@@ -211,9 +349,16 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   shell script run from a file) are logged at the any tier only, whatever they start.
 * **Programs.** What a program other than a Python with the hooks reads, lists or moves is taken
   from its words, as far as the hooks know the program: a word naming a file known in part, or a
-  directory that holds one where the program reads below it, logs `datagap`; a program that uses
-  only the name (`rm`, `touch`, `chmod`, `ln -s`) logs nothing; the values of the options the hooks
-  know (`cut -d`, `awk -F`, `grep`'s pattern, a copy's destination) are not taken for files; a
+  directory that holds one where the program reads below it, logs `datagap`; so, since `d7ac49e`,
+  does a word naming a missing path that the real repository may hold where the program opens it to
+  read (`cat`'s, `grep`'s and `diff`'s operands, the script and input files of `sed` and `awk`, a
+  shell's script, what `<` gives it, `make`'s makefile), and since `39258f9` where it probes it (the
+  file tests of `test`, `[` and `[[`, `stat`'s operands); a missing path named in the words of a
+  program outside those (`xxd`, `jq`, `unzip`, `patch`, a compiler, a program the hooks do not
+  know) logs only the program, at the any tier (`extproc`); a program that uses only the name
+  (`rm`, `touch`, `chmod`, `ln -s`) logs nothing, and since `39258f9` what `rm` and `unlink` remove
+  is taken to be missing from the real repository afterwards too; the values of the options the
+  hooks know (`cut -d`, `awk -F`, `grep`'s pattern, a copy's destination) are not taken for files; a
   program the hooks do not know is taken to read all below each of its words and to switch the
   listing exemption off, unless all it is asked is its version (`--version`). What a program learns
   otherwise is not seen: names on its standard input (`find | xargs cat`, `cpio`, the files that a
@@ -249,8 +394,9 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   header is split at its first ` b/` and loses trailing whitespace, so a path that holds ` b/` or
   ends in a space is misread, and the reconstruction's file is not the real one, silently. A tracked
   link to a directory is copied into the whole-repository control only: elsewhere a path through
-  one is missing unless the world knows something at the link's own path (`nofile`, any tier), and a
-  footprint discloses nothing through it. None of the development data's 1,547 graded patches has
+  one is missing unless the world knows something at the link's own path (`datagap` where the real
+  repository may hold it, since `d7ac49e` and `39258f9`, else `nofile`, any tier), and a footprint
+  discloses nothing through it. None of the development data's 1,547 graded patches has
   such a part or header, and 1 of its 120 repositories (qibo) tracks links to directories, under
   `doc/`, which its tests do not use.
 * **Supervision.** A process that leaves the run's session and drops `GHOST_HIT_LOG` from its
@@ -270,3 +416,43 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   (`except BaseException`) leaves no trace, and neither does a stub module whose record could not be
   written and whose `ImportError` the test caught. A gap read from the output (`gap_out`) names no
   line to ask for, so in `ghostrepo grade` and `ask_run.py` its run stays without a verdict.
+
+The held-out run, on 100 repositories that played no part in development, found six more causes of
+silent errors: the frozen harness (`77d100a`) made 86 in the 5,848 verdicts of its 16
+reconstruction regimes, 85 false rejects and one false accept, in 7 of the 97 tasks given a
+verdict, and none in the 995 verdicts of the whole-repository control
+([heldout_causes.md](../results/heldout_causes.md)). Those numbers are the frozen harness's; runs of
+the harness since are reported apart. Each cause is described above, with the change made since
+and what it leaves open: A and B under A1, C under A2 and Files, D under Files, E under Code read
+without being run and Harness bugs, and F under Ground truth. The held-out run, the changes and
+their reviews also found these:
+
+* **Leaks.** In the audit every run, real or not, runs in a copy of the checkout or in a
+  reconstruction, and logs `leak` (main tier) where it touches the real checkout: a module loaded
+  from it, a file opened below it, and since `f9cae55` a program started with a word of its command
+  line, or the directory it starts in, naming the checkout, and a change of directory into it (a
+  directory whose name only begins as the checkout's is another). In the held-out run all 170 runs
+  of googleapis/python-bigquery-66 logged `leak`: the task's install wrote a `.pth` line of
+  setuptools' namespace packages that names the checkout, and since `6881cd5` such a line is made to
+  name the tree the run runs in. A real run that leaks ran or read what is not the patched copy, so
+  since `47af89e` its candidate has no real verdict and is left out of every measure and counted
+  (`n_candidates_real_leak`), a base or gold run that leaks does not validate the task, and a
+  footprint whose run leaked is degenerate (the regimes built from it are left out). Still unseen:
+  what C code reads of the checkout, a library loaded through an RPATH that names it, and a path a
+  program reads from a file. `ghostrepo grade` names no checkout to the hooks and removes no
+  editable install's hooks from the interpreter it is given, so where that environment's
+  namespace-package `.pth` lines name the owner's checkout, they put it into those packages' path,
+  with nothing logged.
+* **Environment fidelity.** In the audit an editable install's import hooks are removed so that
+  every run imports the repository's code only from the tree it runs in, and the directories they
+  pointed at go on every run's import path: since `47af89e` only a path line's directory and the
+  directory that holds each top-level package or module the install's finder maps under its own
+  name (before, the directories of its namespace packages and dotted names went there too, and in the
+  held-out tasks googleapis/python-datastore-115 and python-spanner-316 a package `types` in one of
+  them hid the standard library's, so the gold patch's run failed at import and both tasks were left
+  out as not reproducing). These directories go on `PYTHONPATH`, ahead of the standard library,
+  where the real install's finder comes after the path finder and maps only the package: a module
+  beside the package in such a directory (`lib/types.py`) shadows the standard library's module of
+  that name, in the runs in a copy of the real checkout and in the reconstructions alike. The two
+  sides then agree with each other but not with the real install; this has been seen only as a crash
+  at startup, which fails the task's validation.
