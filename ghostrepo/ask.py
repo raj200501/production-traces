@@ -396,6 +396,22 @@ class Oracle:
         repository either: the answer is that the file does not exist."""
         return {r[1] for r in requests if r[0] == "init" and f"{r[1]}/__init__.py" not in self.files}
 
+    def absent_files(self, requests: Iterable[tuple]) -> set[str]:
+        """Paths asked about as files (``("file", path)``) that the real checkout does not have,
+        each as the topmost missing path above it: the answer is that nothing is there. A program
+        that reads such a path where nothing says the repository lacks it logs a data gap (the
+        hooks' ``_ghost_may_hold``), which only this answer ends."""
+        out = set()
+        for r in requests:
+            p = os.path.normpath(r[1]) if r[0] == "file" else "."
+            if p == "." or os.path.isabs(p) or p.split(os.sep)[0] == "..":
+                continue
+            if not os.path.lexists(os.path.join(self.tree, p)):
+                while os.path.dirname(p) and not os.path.lexists(os.path.join(self.tree, os.path.dirname(p))):
+                    p = os.path.dirname(p)
+                out.add(p.replace(os.sep, "/"))
+        return out
+
     def texts(self, answer: dict[str, set[int]]) -> dict[str, dict[int, str]]:
         """The disclosed lines with their text; lines that only separate statements (blank or
         comment lines outside any statement) are disclosed blank."""
@@ -589,8 +605,9 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
 
     ``world`` holds ``lines`` ({path: {n: text}}), ``lengths``, ``exists`` and, created if missing,
     ``facts``, ``complete_dirs``, ``files_exist``, ``dirs_exist``, ``open_dirs`` (directories a
-    listing named, whose entries are unknown), ``absent`` (directories with no ``__init__.py``) and
-    ``gone`` (see ``drop_answered``). ``real_lines``: {path: lines} of the files the owner may
+    listing named, whose entries are unknown), ``absent`` (directories with no ``__init__.py``),
+    ``gone`` (see ``drop_answered``) and ``known_absent`` (paths the repository lacks: see
+    ``footprint.access_facts``). ``real_lines``: {path: lines} of the files the owner may
     disclose; ``is_verifier``: paths every reconstruction already has whole. Lines a world already
     has keep their text (what a trace witnessed stays as witnessed). With its code, a Python file's
     static facts are disclosed (``ghostrepo.scope``: names and line numbers): without them a module
@@ -604,13 +621,15 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     so it is not open, nor is one listed before; the files in it exist (``files_exist``), the
     directories in it that are not known whole are open, and with no ``__init__.py`` in its
     listing it is ``absent``, as a directory is whose ``("init", dir)`` request the real repository
-    has no file for. Returns what is new: counts of lines and facts, the sets of absent directories
-    and gone names, and the disclosed line numbers per file."""
+    has no file for. A file asked for that the real checkout lacks is ``known_absent``, from the
+    topmost missing path above it (``Oracle.absent_files``). Returns what is new: counts of lines
+    and facts, the sets of absent directories, gone names and known-absent paths, and the disclosed
+    line numbers per file."""
     from .scope import scope_facts
 
     facts_cache = {} if facts_cache is None else facts_cache
     for key, empty in (("facts", dict), ("complete_dirs", set), ("files_exist", set), ("dirs_exist", set),
-                       ("open_dirs", set), ("absent", set), ("gone", set)):
+                       ("open_dirs", set), ("absent", set), ("gone", set), ("known_absent", set)):
         world.setdefault(key, empty())
     world["withheld"] = {p: set(ks) for p, ks in (world.get("withheld") or {}).items()}
     requests = list(requests)
@@ -675,5 +694,7 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     world["absent"] |= new_absent
     new_gone = oracle.absent_names(requests) - world["gone"]
     world["gone"] |= new_gone
+    new_known = oracle.absent_files(r for r in requests if not is_verifier(r[1])) - world["known_absent"]
+    world["known_absent"] |= new_known
     return {"lines": new_lines, "facts": new_facts, "absent": new_absent, "gone": new_gone,
-            "shown": {p: sorted(ks) for p, ks in sorted(shown.items())}}
+            "known_absent": new_known, "shown": {p: sorted(ks) for p, ks in sorted(shown.items())}}
