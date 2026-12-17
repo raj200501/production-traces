@@ -22,7 +22,7 @@ pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no ma
 
 None of these holes is fixed in the harness that ran the audit. Since then, with static facts, every
 class-level repro below logs a gap on both Pythons; the class-level cases that stay silent are listed
-under Known holes in the [README](../README.md#soundness-contract). The file-system fixes made since
+under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract). The file-system fixes made since
 are listed under [Fixes](#fixes). The one under [The harness's own hooks](#the-harnesss-own-hooks) was
 found by the audit and is fixed.
 
@@ -82,7 +82,7 @@ show, each unlogged: the dict's copy of the builtins is taken when the module ru
 does not override act on that copy, copies of the dict and of the loader were rebuilt without
 `__init__`, the `__import__` trampoline is a frame of its own, and the loader's type is the
 harness's. Those fixed since (`ea6ab98`, checked by `tests/test_fix_ezyrb.py`, no repro here) and
-those still open are listed under Known holes in the [main README](../README.md#soundness-contract).
+those still open are listed under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract).
 
 ## Code readers
 

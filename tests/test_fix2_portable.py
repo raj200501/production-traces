@@ -326,7 +326,7 @@ MACHINE_PATH = re.compile(r"/root/|/home/\w|/Users/\w|/tmp/claude|scratchpad")
 
 def test_nothing_names_a_path_of_the_machine_it_was_written_on():
     found = []
-    for top in ("ghostrepo", "scripts", "tests", "examples", "redteam", "README.md", "pytest.ini"):
+    for top in ("ghostrepo", "scripts", "tests", "examples", "redteam", "docs", "results", "README.md", "pytest.ini"):
         start = os.path.join(ROOT, top)
         files = [start] if os.path.isfile(start) else [
             os.path.join(dp, fn) for dp, dns, fns in os.walk(start) for fn in fns if "__pycache__" not in dp]

@@ -377,11 +377,11 @@ def test_the_held_out_report_lists_the_listed_tasks_that_have_no_result(tmp_path
 
 # --- documentation of the tiers -----------------------------------------------------------------
 
-def test_the_readme_names_every_main_tier_record():
-    text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+def test_the_method_names_every_main_tier_record():
+    text = open(os.path.join(ROOT, "docs", "method.md"), encoding="utf-8").read()
     audit = re.search(r"### 5\. Reward-fidelity audit\n(.*?)\n### 6\.", text, re.S).group(1)
     missing = [k for k in SIGNAL_MAIN if f"`{k}`" not in audit]
-    assert not missing, f"the README's main tier does not name {missing}"
+    assert not missing, f"the method's main tier (docs/method.md) does not name {missing}"
 
 
 # --- the command-line grader ------------------------------------------------------------------
