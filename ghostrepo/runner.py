@@ -1068,13 +1068,15 @@ class TaskEnv:
             # coverage's tracer would replace the footprint tracer and leave the trace empty
             pytest_args.insert(1 + pytest_args.index("pytest"), "--no-cov")
         cmd = [self.py, *pytest_args]
-        # a footprint's run (one with an open log): what C code or another program reads of the
-        # tree shows in no hook, only in access times
+        # a footprint's run (one with an open log): what C code or another program reads or lists
+        # of the tree shows in no hook, only in access times
         reads = AtimeReads(tree) if open_log else None
         t0 = time.time()
-        rc, out = run_watched(cmd, cwd=tree, env=env, timeout=timeout, hit_log=hit_log)
-        if reads is not None:
-            reads.log(open_log)
+        try:
+            rc, out = run_watched(cmd, cwd=tree, env=env, timeout=timeout, hit_log=hit_log)
+        finally:
+            if reads is not None:
+                reads.log(open_log)
         st = parse_statuses(out, known)
         hits: dict[str, int] = {}
         examples: list[str] = []
@@ -1101,7 +1103,7 @@ class TaskEnv:
                 examples.append(ln.strip()[:200])
             if len(distinct) < 5000:
                 distinct.setdefault(ln.strip(), None)
-        # "atime": whether the open log has what the run read whatever read it (AtimeReads.ok)
+        # "atime": whether the open log has what the run read or listed whatever did (AtimeReads.ok)
         return {"rc": rc, "secs": round(time.time() - t0, 2), "status": st, "tail": out[-3000:],
                 "hits": hits, "hit_examples": examples, "hit_lines": list(distinct),
                 "missing_names": missing_names(out), "atime": None if reads is None else reads.ok}
@@ -1125,7 +1127,7 @@ class TaskEnv:
     @staticmethod
     def open_records(open_log: str) -> list[str]:
         """The open log's records (see SITE_EXTRA), merged over every process of the run, and the
-        files the run read whatever read them (``footprint.AtimeReads.log``)."""
+        files the run read and the directories it listed, whatever did (``footprint.AtimeReads.log``)."""
         recs: dict[str, None] = {}
         for fp in [open_log] + sorted(glob.glob(glob.escape(open_log) + ".*")):
             if os.path.isfile(fp):

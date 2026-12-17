@@ -673,8 +673,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     gold_by_path = {info["path"]: info for old, info in split_patch_ops(meta["patch"]).items() if old == info["path"]}
     footprints = {}
     res["footprint_rc"] = {}
-    # False where a read did not show in access times (a noatime or read-only mount): what C code or
-    # another program read of the tree is then missing from the footprint (footprint.AtimeReads)
+    # False where a read or a listing did not show in access times (a noatime, nodiratime or read-only
+    # mount): what C code or another program read or listed of the tree is then missing from the
+    # footprint (footprint.AtimeReads)
     res["footprint_atime"] = {}
     for label, patch in (("base", ""), ("gold", meta["patch"])):
         trace_out = os.path.join(work, f"trace_{label}.json")
@@ -690,8 +691,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                   or any(t in plain["status"] and t not in r["status"] for t in REQ))
         executed = env.trace_lines(trace_out)
         # every process's opens, directory listings and stat probes under the root, the files it
-        # read whatever read them, and the paths it touched that the tree (the checkout and the
-        # install's outputs) lacked
+        # read and the directories it listed whatever did, and the paths it touched that the tree
+        # (the checkout and the install's outputs) lacked
         facts = access_facts(env.open_records(opened), W_text, manifest, artifacts + artifact_dirs)
         fp_whole = footprint_whole(W_text, executed, facts)
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):

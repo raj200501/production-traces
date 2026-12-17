@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import ast
 import os
+import shlex
+import shutil
 import stat
-from typing import Container, Iterable, Optional
+import subprocess
+from typing import Callable, Container, Iterable, Mapping, Optional
 
 _BODIES = ("body", "orelse", "finalbody")
 
@@ -300,38 +303,70 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
 
 
 class AtimeReads:
-    """The files of a tree that a run reads, whatever reads them. The open log's hooks see what
-    Python opens; a library that opens files from C (GDAL, HDF5, sqlite) and another program the
-    tests start (a shell, ``cat``, a Python without the hooks) read with nothing logged, and a
-    footprint that does not disclose what they read leaves the reconstruction without it, where the
-    same read fails with nothing logged either. Every read, wherever it comes from (a mapping of the
-    file too), sets the file's access time where the mount keeps them: under relatime (Linux's
-    default), on a read where the access time is not later than the modification time, as 0 is.
+    """The files of a tree that a run reads, and the directories it lists, whatever reads or lists
+    them. The open log's hooks see what Python opens and lists; a library that opens files from C
+    (GDAL, HDF5, sqlite) and another program the tests start (a shell, ``cat``, ``ls``, a Python
+    without the hooks) read and list with nothing logged, and a footprint that does not disclose
+    what they read leaves the reconstruction without it, where the same read fails with nothing
+    logged either. Every read, wherever it comes from (a mapping of the file too), sets the file's
+    access time where the mount keeps them, and every listing the directory's: under relatime
+    (Linux's default), where the access time is not later than the modification time, as 0 is. A
+    name looked up in a directory (a file opened or probed there, the directory entered) leaves
+    the directory's access time as it was.
 
-    Made before the run, it sets the access time of every regular file below ``tree`` (not below a
-    directory named in ``skip``) to 0, keeping its modification time. ``read()``, after the run, is
-    every such file whose access time is no longer the one set, or that is no longer the file it was
-    set on (removed or replaced: whether the run read it first cannot be told), and every link in
-    the tree to one of those (which name the run read it by cannot be told); the access times of the
-    others are set back. ``log`` writes them beside the open log as plain path records, files
-    opened (``TaskEnv.open_records`` merges them).
+    Made before the run, it sets the access time of every regular file and directory below
+    ``tree`` (not below a directory named in ``skip``) to 0, keeping its modification time.
+    ``read()``, after the run, is every such file whose access time is no longer the one set or
+    whose change time moved since (a reader that sets the access time back after reading, as
+    ``tar --atime-preserve`` does, changes it, as a write does), or that is no longer the file it
+    was set on (removed or replaced: whether the run read it first cannot be told), and every link
+    in the tree to one of those (which name the run read it by cannot be told). ``listed()`` is
+    every such directory whose access time is no longer the one set, or that is no longer the
+    directory it was set on (a name made in a directory moves its change time and lists nothing).
+    The access times of the others are set back. ``log`` writes both beside the open log, as
+    records of files opened and directories listed (``TaskEnv.open_records`` merges them).
 
-    ``ok`` is False where a read may not show: a file whose access time could not be set (a
-    read-only mount, another user's file), or a filesystem where a probe, a read of one of its files
-    before the run, left the access time as it was (a noatime mount). What C code or another
-    program read of those files is then unknown."""
+    What reads or lists the tree during the run, the run or not (another footprint of it: its copy
+    of every file, its setting), counts. ``ghostrepo footprint`` takes turns on a lock of the
+    checkout (``lock_dir``).
+
+    ``ok`` is False where a read or a listing may not show: a file or directory whose access time
+    could not be set (a read-only mount, another user's file), or a filesystem where a probe, a read
+    of one of its files or a listing of one of its directories before the run, left the access
+    time as it was (a noatime or nodiratime mount). What C code or another program read or listed
+    of those is then unknown."""
 
     def __init__(self, tree: str, skip: Container[str] = ()):
         self.tree = tree
         self.ok = True
-        self._set: dict[str, tuple] = {}  # a file: (device, inode, access time set, access time before)
+        self._set: dict[str, tuple] = {}  # a file or directory: (device, inode, access time set)
+        # by (device, inode): [the access time before, the change time the last setting gave it]
+        # (the names of a file are set one after another: each setting moves the change time)
+        self._inode: dict[tuple, list] = {}
+        self._dirs: set[str] = set()
         self._links: dict[str, list[str]] = {}  # a file: the links in the tree to it
-        self._read: Optional[list[str]] = None
+        self._found: Optional[tuple] = None
         root = os.path.realpath(tree)
-        probes: dict[int, list] = {}  # by filesystem: (empty, file)
-        for dp, dns, fns in os.walk(tree):
+        probes: dict[int, list] = {}  # by filesystem: (a file, empty, its path) of its files and directories
+
+        def unlisted(ex: OSError) -> None:  # a directory the walk cannot list: nothing below it is set
+            self.ok = False
+
+        for dp, dns, fns in os.walk(tree, onerror=unlisted):
             dns[:] = [x for x in dns if x not in skip]
-            rd = os.path.relpath(dp, tree)
+            rd = os.path.normpath(os.path.relpath(dp, tree))
+            # (os.walk has listed it, and lists it no more: a listing after this is the run's;
+            # "." for the tree itself, through a link to it too)
+            try:
+                st = os.lstat(os.path.join(tree, rd))
+            except OSError:
+                st = None
+            if st is not None and stat.S_ISDIR(st.st_mode):
+                if not self._unread(rd, st):
+                    self.ok = False
+                else:
+                    self._dirs.add(rd)
+                    probes.setdefault(st.st_dev, []).append((False, False, rd))
             for fn in fns:
                 rel = os.path.normpath(os.path.join(rd, fn))
                 try:
@@ -346,13 +381,15 @@ class AtimeReads:
                 elif not self._unread(rel, st):
                     self.ok = False
                 else:
-                    probes.setdefault(st.st_dev, []).append((st.st_size == 0, rel))
+                    probes.setdefault(st.st_dev, []).append((True, st.st_size == 0, rel))
         for found in probes.values():
-            for _, rel in sorted(found):  # a file with bytes first: one that can be read
-                shown = self._shows_read(rel)
-                if shown is not None:
-                    self.ok = self.ok and shown
-                    break
+            # a directory, and a file (one with bytes first: one that can be read)
+            for kind in (False, True):
+                for _, _, rel in sorted(x for x in found if x[0] is kind):
+                    shown = self._shows_read(rel)
+                    if shown is not None:
+                        self.ok = self.ok and shown
+                        break
 
     def _unread(self, rel: str, st: os.stat_result) -> bool:
         """Set the access time of ``rel`` (``st``: its status) to 0, keeping its modification time."""
@@ -363,50 +400,135 @@ class AtimeReads:
         except OSError:
             return False
         # (what the filesystem keeps of 0, which may be another time, is what a read changes)
-        before = self._set[rel][3] if rel in self._set else st.st_atime_ns
-        self._set[rel] = (now.st_dev, now.st_ino, now.st_atime_ns, before)
+        self._set[rel] = (now.st_dev, now.st_ino, now.st_atime_ns)
+        self._inode.setdefault((now.st_dev, now.st_ino), [st.st_atime_ns, 0])[1] = now.st_ctime_ns
         return True
 
     def _shows_read(self, rel: str) -> Optional[bool]:
-        """Whether a read of ``rel`` changes its access time (None: it cannot be read). Its access
-        time is set again after: the probe's read is not the run's."""
+        """Whether a read of the file ``rel``, or a listing of the directory, changes its access
+        time (None: it cannot be read or listed). Its access time is set again after: the probe's
+        read is not the run's."""
         full = os.path.join(self.tree, rel)
         try:
-            fd = os.open(full, os.O_RDONLY)
-            try:
-                os.read(fd, 1)
-            finally:
-                os.close(fd)
+            if rel in self._dirs:
+                os.listdir(full)
+            else:
+                fd = os.open(full, os.O_RDONLY)
+                try:
+                    os.read(fd, 1)
+                finally:
+                    os.close(fd)
             st = os.lstat(full)
         except OSError:
             return None
         return st.st_atime_ns != self._set[rel][2] and self._unread(rel, st)
 
-    def read(self) -> list[str]:
-        """The files read since (relative to the tree), once: their access times are set back."""
-        if self._read is None:
-            out = set()
-            for rel, (dev, ino, unread, before) in self._set.items():
+    def _check(self) -> tuple:
+        """(the files read, the directories listed), once: the others' access times are set back."""
+        if self._found is None:
+            read, listed, unread = set(), set(), {}
+            for rel, (dev, ino, atime) in self._set.items():
                 full = os.path.join(self.tree, rel)
+                is_dir = rel in self._dirs
                 try:
                     st = os.lstat(full)
                 except OSError:
-                    out.add(rel)  # removed, or moved away
-                    continue
-                if (st.st_dev, st.st_ino) != (dev, ino) or not stat.S_ISREG(st.st_mode) or st.st_atime_ns != unread:
-                    out.add(rel)
-                    continue
+                    st = None  # removed, or moved away
+                if (st is None or (st.st_dev, st.st_ino) != (dev, ino)
+                        or not (stat.S_ISDIR if is_dir else stat.S_ISREG)(st.st_mode) or st.st_atime_ns != atime
+                        or not is_dir and st.st_ctime_ns != self._inode[dev, ino][1]):
+                    (listed if is_dir else read).add(rel)
+                else:
+                    unread[dev, ino] = (full, st.st_mtime_ns)
+            # (set back once all are seen: setting one name of a file moves the change time of all)
+            for (dev, ino), (full, mtime) in unread.items():
                 try:
-                    os.utime(full, ns=(before, st.st_mtime_ns), follow_symlinks=False)
+                    os.utime(full, ns=(self._inode[dev, ino][0], mtime), follow_symlinks=False)
                 except OSError:
                     pass
-            for rel in list(out):
-                out.update(self._links.get(rel, ()))
-            self._read = sorted(out)
-        return self._read
+            for rel in list(read):
+                read.update(self._links.get(rel, ()))
+            self._found = (sorted(read), sorted(listed))
+        return self._found
+
+    def read(self) -> list[str]:
+        """The files read since (relative to the tree)."""
+        return self._check()[0]
+
+    def listed(self) -> list[str]:
+        """The directories listed since (relative to the tree: "." for the tree itself)."""
+        return self._check()[1]
 
     def log(self, open_log: str) -> None:
-        """``read()`` as records beside ``open_log`` (``open_log.reads``), where its reader merges
-        them; a name with a line break cannot be one (it would read as two records)."""
+        """``read()`` and ``listed()`` as records beside ``open_log`` (``open_log.reads``), where
+        its reader merges them: a file's path, a directory's as ``D path`` (as the hooks write a
+        listing: ``D `` for the tree itself); a name with a line break cannot be one (it would read
+        as two records)."""
+        read, listed = self._check()
         with open(open_log + ".reads", "w", encoding="utf-8", errors="surrogateescape") as fh:
-            fh.writelines(p + "\n" for p in self.read() if "\n" not in p)
+            fh.writelines(p + "\n" for p in read if "\n" not in p)
+            fh.writelines("D " + ("" if d == "." else d) + "\n" for d in listed if "\n" not in d)
+
+
+def lock_dir(path: str, waiting: Callable[[], object] = lambda: None) -> Optional[int]:
+    """A descriptor of the directory ``path`` holding its lock (flock), once no other holds it
+    (``waiting()`` first, if another does; closing the descriptor lets go); None where it cannot
+    be taken (no flock here, a filesystem without it)."""
+    try:
+        import fcntl
+        fd = os.open(path, os.O_RDONLY)
+    except (ImportError, OSError):
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            waiting()
+            fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def settle_git(repo: str, env: Mapping[str, str]) -> None:
+    """Before ``AtimeReads`` in a git checkout ``repo``: git looks at its work tree now (``git
+    status``, run with ``env``, which writes what it finds into git's index). A git that the run
+    starts there (versioneer's ``git describe --dirty`` at import) would otherwise first read again
+    the files that git has to compare, and those reads would be taken for the tests': a file
+    changed since git last looked, and every file changed in the second git last looked (racily
+    clean, as right after a clone or a checkout)."""
+    git = shutil.which("git", path=env.get("PATH", os.defpath))
+    if git:
+        try:
+            subprocess.run([git, "status", "--porcelain", "--untracked-files=no"], cwd=repo,
+                           env=dict(env, GIT_OPTIONAL_LOCKS="1"), capture_output=True, timeout=600)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def git_env(env: Mapping[str, str], bin_dir: str) -> dict:
+    """What to set in the environment ``env`` of a run under ``AtimeReads`` in a git checkout.
+    Setting an access time moves the file's change time, which git compares (core.trustctime, true
+    by default): the first git the tests start there that looks at the work tree (versioneer's
+    ``git describe --dirty`` at import, setuptools_scm's, ``git status``) would read every tracked
+    file again, and those reads would be taken for the tests'. Git is told to leave change times
+    alone: in GIT_CONFIG_PARAMETERS (after what the owner's has), and for a git started with the
+    GIT_ variables dropped (setuptools_scm drops them), by a ``git`` made in ``bin_dir``, put first
+    on PATH, that runs the one PATH has with ``-c``. A git started by its path with those variables
+    dropped, a git library (libgit2), and a git outside the run (an editor's) still read them."""
+    out = {"GIT_CONFIG_PARAMETERS": " ".join(x for x in (env.get("GIT_CONFIG_PARAMETERS", ""),
+                                                          "'core.trustctime=false'") if x)}
+    path = env.get("PATH", os.defpath)
+    git = shutil.which("git", path=path)
+    if git:
+        shim = os.path.join(bin_dir, "git")
+        try:
+            os.makedirs(bin_dir, exist_ok=True)
+            with open(shim, "w") as fh:
+                fh.write('#!/bin/sh\nexec %s -c core.trustctime=false "$@"\n' % shlex.quote(os.path.abspath(git)))
+            os.chmod(shim, 0o755)
+        except OSError:
+            return out
+        out["PATH"] = bin_dir + os.pathsep + path
+    return out

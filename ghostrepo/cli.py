@@ -43,7 +43,8 @@ import sys
 import tempfile
 from typing import Optional
 
-from .footprint import AtimeReads, access_facts, disclosed_lines, function_lines, layout_lines
+from .footprint import (AtimeReads, access_facts, disclosed_lines, function_lines, git_env, layout_lines,
+                        lock_dir, settle_git)
 from .ghost import (NAME_ONLY_MANIFEST, PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, SITECUSTOMIZE, GhostRepo,
                     PatchFailed, apply_patch_edits, write_unknown_inits)
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
@@ -374,11 +375,20 @@ def cmd_footprint(a: argparse.Namespace) -> int:
             old[sig] = signal.signal(sig, _stop_on_signal)
         except (ValueError, OSError):  # not the main thread
             pass
-    snap = _snapshot_dir(repo)
+    # one footprint of a checkout at a time, from its first look at it to its last: what another one
+    # reads there meanwhile (its copy of every file) and its setting of the access times would count
+    # as this one's tests' reads (footprint.AtimeReads)
+    lock = lock_dir(repo, lambda: print("ghostrepo footprint: another footprint of this checkout is running; "
+                                        "waiting for it to end", file=sys.stderr))
     try:
-        return _footprint(a, repo, snap)
+        snap = _snapshot_dir(repo)
+        try:
+            return _footprint(a, repo, snap)
+        finally:
+            shutil.rmtree(snap, ignore_errors=True)
     finally:
-        shutil.rmtree(snap, ignore_errors=True)
+        if lock is not None:
+            os.close(lock)
         for sig, h in old.items():
             signal.signal(sig, h)
 
@@ -442,19 +452,24 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
         copies[rp] = copy
     tmp = tempfile.mkdtemp(prefix="ghost_fp_")
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
-    # what C code or another program reads (a library that opens files itself, a shell script)
-    # shows in no hook, only in access times; those of the files the run did not read are set back
-    # after it, in the owner's checkout
+    # what C code or another program reads or lists (a library that opens files itself, a shell
+    # script) shows in no hook, only in access times; those of the files the run did not read are
+    # set back after it, in the owner's checkout. A git that the tests start there reads no file
+    # for that: it has looked at the checkout before (settle_git), and is told to leave the change
+    # times that setting them moves alone (git_env; its git is made after the walk, which then does
+    # not take it for one of the checkout's files where the temporary directory is in it)
+    settle_git(repo, os.environ)
     reads = AtimeReads(repo, UNWALKED)
     try:
         rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
-                             {"GHOST_TRACE_OUT": trace_out, "GHOST_OPEN_LOG": open_log})
+                             {"GHOST_TRACE_OUT": trace_out, "GHOST_OPEN_LOG": open_log,
+                              **git_env(os.environ, os.path.join(tmp, "bin"))})
     finally:
         reads.log(open_log)
     if not reads.ok:
-        print("ghostrepo footprint: reading a file here may leave its access time as it was (a noatime or read-only "
-              "mount, another user's file): what the tests read from C code or another program may be missing "
-              "from the world", file=sys.stderr)
+        print("ghostrepo footprint: reading a file or listing a directory here may leave its access time as it was "
+              "(a noatime, nodiratime or read-only mount, another user's file): what the tests read or listed from "
+              "C code or another program may be missing from the world", file=sys.stderr)
     executed = TaskEnv.trace_lines(trace_out)
     records = TaskEnv.open_records(open_log)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -535,7 +550,7 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
-    # "atime": whether the world has what the tests read whatever read it (AtimeReads.ok)
+    # "atime": whether the world has what the tests read or listed whatever did (AtimeReads.ok)
     print(json.dumps({"tests_passed": len(res["passed"]), "tests_failed": len(res["failed"]) + len(res["errors"]),
                       "files": len(lines), "disclosed_bytes": disclosed, "repo_bytes": total_bytes,
                       "disclosed_frac": round(disclosed / max(1, total_bytes), 4), "atime": reads.ok}))
