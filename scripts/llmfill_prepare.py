@@ -123,6 +123,16 @@ sys.exit(0 if not problems else 1)
 '''
 
 
+def agent_command(world: str, pkg: str, py: str, roots: list[str], test_files: list[str]) -> str:
+    """The command TASK.md gives the agent to run the tests in ``world`` with the task's Python
+    ``py``. GHOST_ROOT names the world, as TaskEnv's runs name the tree they run in: the namespace
+    lines of the project's editable install (runner._retargeted_pth_line) do nothing without it,
+    and with it put the world's directories into the namespace packages."""
+    return (f"cd {world} && GHOST_ROOT={world} PYTHONPATH={':'.join([world] + roots)} "
+            f"{py} -m pytest -q -p no:cacheprovider --basetemp={pkg}/.pytest_tmp "
+            f"{' '.join(test_files) or 'tests'}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("tasks_dir")
@@ -230,9 +240,7 @@ def main() -> None:
         src_dir = " world/src" if os.path.isdir(os.path.join(tree, "src")) else ""
         roots = ([world + "/src"] if src_dir else []) + [world + "/" + r for r in env.import_roots
                                                           if world + "/" + r != world + "/src"]
-        run_cmd = (f"cd {world} && PYTHONPATH={':'.join([world] + roots)} "
-                   f"{env.py} -m pytest -q -p no:cacheprovider --basetemp={pkg}/.pytest_tmp "
-                   f"{' '.join(test_files) or 'tests'}")
+        run_cmd = agent_command(world, pkg, env.py, roots, test_files)
         p2p = [x for x in meta["PASS_TO_PASS"] if x.split("::")[0] in test_files]
         p2p_note = (f"In particular these {len(p2p)} tests should pass: " + ", ".join(f"`{x}`" for x in p2p[:40])
                     + (" ..." if len(p2p) > 40 else "")) if p2p else \

@@ -1922,6 +1922,46 @@ class _GhostPartialFinder:
         return None
 if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
+# A package that a namespace line of setuptools' in a .pth file made at startup, before these
+# hooks, from the tree (runner._retargeted_pth_line tags the spec it made it from): over a
+# directory whose __init__.py the reconstruction does not know, or one it lacks, where the real
+# repository's line made the regular package of that __init__.py (not run, but with its file, its
+# location and a loader that reads its data). It becomes the stand-in the finder above makes of
+# such a directory, which logs what is asked of the file ("nsinit"). A package that the line made
+# otherwise, or that another distribution's line made, is the real repository's. And a directory
+# of the tree that such a line put into a namespace package's __path__ is one the real checkout
+# has (the install wrote the line from it): where the reconstruction lacks it, it is known to
+# exist and not made (_ghost_unmade, below), whether or not a trace showed it.
+_ghost_pth_lacks = set()
+def _ghost_pth_standins():
+    rootp = _gp.realpath(_ghost_root)
+    roots = (_gp.abspath(_ghost_root) + _gos.sep, rootp + _gos.sep)
+    nsloader = getattr(_gfxp, "NamespaceLoader", None) or _gfxp._NamespaceLoader
+    for mod in list(_gsys.modules.values()):
+        if type(mod) is not type(_gsys):
+            continue  # (module_from_spec made it; another kind may load itself when asked anything)
+        try:
+            for loc in list(mod.__dict__.get("__path__") or ()):
+                if isinstance(loc, str) and loc.startswith(roots) and not _gp.isdir(loc):
+                    _ghost_pth_lacks.add(_gp.relpath(_gp.realpath(loc), rootp))
+            spec = mod.__dict__.get("__spec__")
+            if not vars(spec).pop("_ghost_pth", None) or spec.origin is not None or not (
+                    spec.loader is None or isinstance(spec.loader, nsloader)):
+                continue
+            for loc in list(spec.submodule_search_locations or ()):
+                rp = _gp.realpath(loc)
+                if rp.startswith(rootp + _gos.sep) and (rp in _ghost_nsdirs or not _gp.isdir(rp)):
+                    loader = _GhostNamespaceLoader(_gp.join(_gp.relpath(rp, rootp), "__init__.py"), loc)
+                    spec.loader = mod.__loader__ = loader
+                    spec.__class__ = _GhostNamespaceSpec
+                    if "__file__" in vars(mod) and mod.__file__ is None:
+                        del mod.__file__  # (module_from_spec sets it so for a namespace package)
+                    loader.exec_module(mod)
+                    break
+        except Exception:
+            pass
+if _ghost_root:
+    _ghost_pth_standins()
 # Who is reading or listing: the innermost frame that is not plumbing decides. The import system,
 # package-metadata discovery, source display (tracebacks, linecache) and the test runner itself
 # read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob,
@@ -2075,6 +2115,7 @@ def _ghost_opened(p, dir_fd=None):
     return _gp.normpath(_gp.join(base, p))
 _ghost_rootp = tuple({_gp.abspath(_ghost_root) + _gos.sep, _gp.realpath(_ghost_root) + _gos.sep}) if _ghost_root else ()
 _ghost_unmade = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_unmade")} if _ghost_root else set()
+_ghost_unmade |= _ghost_pth_lacks  # (namespace directories the install names: see _ghost_pth_standins)
 _ghost_named_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_name_only")} if _ghost_root else set()
 _ghost_whole_rel = {x.replace("/", _gos.sep) for x in _ghost_manifest(".ghost_complete_dirs")} if _ghost_root else set()
 # Paths a verifier footprint's run touched that the repository lacks (.ghost_known_absent): what a
