@@ -29,7 +29,14 @@ results/heldout_report.txt):
 - trace_f0: coverage 5.8% (0%); the validated pipeline keeps 12 one-trace environments and accepts
   4 of 69 wrong patches in them (keeps 1, accepts 1 of 4).
 - the whole-repository control: 0 silent errors in 1,241 verdicts (0 in 995).
-- the one silent error: sunpy/sunpy-soar-24, fp_gold, candidate 4b6c8524 (a false reject).
+- the one silent error: sunpy/sunpy-soar-24, fp_gold, candidate 4b6c8524 (a false reject). Its
+  required test, test_download_path, searches ESA's Solar Orbiter archive and downloads a file over
+  the network (Fido.search, Fido.fetch). It passed in the real run and in the candidate's runs of
+  the control and the other footprint regimes, and failed in this one run, whose output the run did
+  not keep. Replayed with the frozen harness (the task's inputs, the same draws, fp_gold and fp_both),
+  the run gave the real verdict. Not reproduced: most likely a failed download, so a test that
+  depends on the network, not a hole of the harness (like the held-out run's one false accept, a
+  flaky test; results/heldout_causes.md, F).
 
 Outputs, with the paths of this machine replaced by OUT_DEVFROZEN, TASKS_DEVFROZEN, GHOST_WORK and
 UV_CACHE:
