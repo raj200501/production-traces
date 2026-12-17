@@ -340,7 +340,10 @@ def test_the_audit_builds_every_regime_with_the_install_outputs_whole(tmp_path, 
         assert not listed or "tools" not in complete_dirs(dst), name  # made by the submodule's, not whole
         if name == "control_full":
             assert complete_dirs(dst) == tree_dirs(TRACKED) | OUTPUT_DIRS
-    assert len(FakeEnv.seen) == 17 * 5  # base, gold and three candidates in each regime
+    # base, gold and three candidates in each regime, and each run a regime made again (a candidate
+    # whose verdict there differs from its real one, nothing logged: dyn_run.RECHECK more runs)
+    again = sum(len(x) for x in res["rechecks"].values())
+    assert len(FakeEnv.seen) == 17 * 5 + again * dyn_run.RECHECK
     assert all(s["differ"] == [] for s in FakeEnv.seen)  # and the copies they ran in
 
 

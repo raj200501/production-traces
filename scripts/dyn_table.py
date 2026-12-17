@@ -3,7 +3,10 @@
 Columns: how much Python source the regime discloses (median over tasks), what a grader that never
 abstains gets wrong (strict false rejects and false accepts, task-clustered 95% intervals), how many
 environments a pipeline without ground truth would keep and how often those accept a wrong patch,
-and the abstaining grader: the share of candidates it gives a verdict and its silent errors.
+and the abstaining grader: the share of candidates it gives a verdict and its silent errors. In results
+that count them, the wrong verdicts that proved draws when dyn_run made them again (analyze_dyn's
+nondeterministic ground truth and draws of the reconstruction: given, but no silent errors) follow the
+silent errors, and the tasks left out for a footprint that could not see native reads the task count.
 
 Usage: python scripts/dyn_table.py RESULTS_JSON [REGIME ...]
 """
@@ -44,12 +47,21 @@ def main() -> None:
         # apart have no n_answered: every candidate run they left unanswered was an abstention
         given = r.get("n_answered", r["n_graded"] - r["n_abstained"])
         silent = r["n_silent_FR"] + r["n_silent_FA"]
+        # verdicts given that are no silent errors (draws), beside the silent errors
+        apart = [f"+{k} {what}" for key, what in (("reconstruction_draw", "draws of the reconstruction"),
+                                                  ("nondeterministic", "nondeterministic"))
+                 for k in [r.get(f"n_{key}_FR", 0) + r.get(f"n_{key}_FA", 0)] if k]
+        drawn = f" ({', '.join(apart)})" if apart else ""
+        blind = r.get("n_excluded_atime_footprint", 0)
+        tasks = f"{r['n_tasks']}" + (f" (+{blind} left out: footprint blind to native reads)" if blind else "")
         kept = f"{r['validated_envs']}/{r['n_tasks']}, {ci(r['validated_FA'])}"
-        print(f"| `{n}` | {r['n_tasks']} | {pct(r['disclosure_py_median'], 1)} | {ci(r['strict_FR'])} | "
-              f"{ci(r['strict_FA'])} | {kept} | {ci(r['abstain_coverage'])} | **{silent}** / {given:,} |")
+        print(f"| `{n}` | {tasks} | {pct(r['disclosure_py_median'], 1)} | {ci(r['strict_FR'])} | "
+              f"{ci(r['strict_FA'])} | {kept} | {ci(r['abstain_coverage'])} | **{silent}**{drawn} / {given:,} |")
     print()
+    unsettled = res.get("n_candidates_real_unsettled")
     print(f"{res['n_done']} tasks graded, {res['n_candidates']} candidate patches "
-          f"({res['n_candidates_real_pass']} pass in the real repository).")
+          f"({res['n_candidates_real_pass']} pass in the real repository"
+          + (f"; {unsettled} more left out, their real verdict unsettled when made again" if unsettled else "") + ").")
 
 
 if __name__ == "__main__":

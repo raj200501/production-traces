@@ -23,7 +23,14 @@ the exact interval, each task one trial; it is out of the tasks given at least o
 report prints with it, as it prints how many of a regime's graded tasks have a verdict (a task with
 none adds nothing to a silent-error rate or its interval). A task with a degenerate footprint (dyn_run's
 footprint_degenerate) is left out of the regimes built from that footprint, as analyze_dyn leaves it
-out, and counted.
+out, and counted; so, in results that record it, is one whose footprint could not see what C code or
+another program read (footprint_atime False). In results of a dyn_run that made quiet disagreements
+again (its rechecks), a wrong verdict that most runs of the reconstruction did not give, while most of
+them gave the verdict most real runs gave, is a draw: a verdict, but no silent error, counted apart as
+nondeterministic ground truth if the real verdict varied too, or as a draw of the reconstruction if
+only its own did (and no run of it made again logged a main-tier record), each printed next to the
+silent errors; and a candidate whose real runs did not mostly give the verdict of the one graded has
+no real verdict, like one whose real run was stopped (analyze_dyn.excused, analyze_dyn.real_unsettled).
 
 Before the measures it accounts for every task: those of the task list (``--tasks``) with no result
 in OUT_DIR (not run, still running, or lost) or with the record of a task process that died before
@@ -78,9 +85,21 @@ def degenerate(done: list[dict]) -> dict[str, int]:
     return out
 
 
+def blind(done: list[dict]) -> dict[str, int]:
+    """Per regime, the tasks left out because a footprint it is built from could not see what C code
+    or another program read (dyn_run's footprint_atime False), as analyze_dyn.main counts them."""
+    out: dict[str, int] = {}
+    for name in A.REGIME_ORDER:
+        n = sum(1 for t in done if name in t["regimes"] and A.left_out(name, t) == "atime")
+        if n:
+            out[name] = n
+    return out
+
+
 def graded(done: list[dict]) -> dict[str, list]:
     """Per regime, the (task, regime, counts) triples analyze_dyn.main grades, with its exclusions
-    (``degenerate`` counts those of degenerate footprints)."""
+    (``degenerate`` counts those of degenerate footprints, ``blind`` those of footprints that could
+    not see native reads)."""
     out: dict[str, list] = {}
     for name in A.REGIME_ORDER:
         per = []
@@ -92,16 +111,17 @@ def graded(done: list[dict]) -> dict[str, list]:
                 reg = dict(reg, _source=name.split("_")[1])
             elif name == "control_full":
                 reg = dict(reg, _complete=True)
-            per.append((t, reg, A.grade(t, reg)))
+            per.append((t, reg, A.grade(t, reg, name)))
         if per:
             out[name] = per
     return out
 
 
-def left_out(done: list[dict]) -> list[list[str]]:
-    """The (task, regime) pairs analyze_dyn leaves out: regimes built from a degenerate footprint."""
+def left_out(done: list[dict], why: str = "degenerate") -> list[list[str]]:
+    """The (task, regime) pairs analyze_dyn leaves out for ``why`` (``analyze_dyn.left_out``): regimes
+    built from a degenerate footprint, or ("atime") from one that could not see native reads."""
     return [[t["instance_id"], name] for t in done for name in A.REGIME_ORDER
-            if name in t["regimes"] and A.left_out(name, t)]
+            if name in t["regimes"] and A.left_out(name, t) == why]
 
 
 def leak_runs(done: list[dict]) -> dict[str, int]:
@@ -207,12 +227,23 @@ def silent(per: list) -> dict:
     tasks = {t["instance_id"] for t, _, c in per if c["abst_FN"] + c["abst_FP"]}
     answered = {t["instance_id"] for t, _, c in per if c["abst_P"] + c["abst_N"]}
     pairs = per_task(per, lambda c: c["abst_FN"] + c["abst_FP"], lambda c: c["abst_P"] + c["abst_N"])
-    return {"silent": k, "verdicts": n, "rate": A.boot_ci(pairs), "silent_FR": sum(c["abst_FN"] for _, _, c in per),
-            "silent_FA": sum(c["abst_FP"] for _, _, c in per), "tasks_with_silent": sorted(tasks),
-            # the share of tasks with a silent error is out of the tasks given a verdict
-            "task_rate": A.exact_ci(len(tasks), len(answered)), "tasks_answered": len(answered),
-            # graded candidate runs stopped by the timeout or the storm guard: no verdict
-            "stopped": sum(c["stop_P"] + c["stop_N"] for _, _, c in per)}
+    out = {"silent": k, "verdicts": n, "rate": A.boot_ci(pairs), "silent_FR": sum(c["abst_FN"] for _, _, c in per),
+           "silent_FA": sum(c["abst_FP"] for _, _, c in per), "tasks_with_silent": sorted(tasks),
+           # the share of tasks with a silent error is out of the tasks given a verdict
+           "task_rate": A.exact_ci(len(tasks), len(answered)), "tasks_answered": len(answered),
+           # graded candidate runs stopped by the timeout or the storm guard: no verdict
+           "stopped": sum(c["stop_P"] + c["stop_N"] for _, _, c in per)}
+    if A.rechecked(t for t, _, _ in per):
+        # wrong verdicts that proved draws when dyn_run made both runs again, verdicts given but no
+        # silent errors: nondeterministic ground truth (the real verdict varied) and draws of the
+        # reconstruction (only its own did)
+        for kind, key in (("nondet", "nondeterministic"), ("draw", "reconstruction_draw")):
+            out[f"{key}_FR"] = sum(c[f"abst_{kind}_FN"] for _, _, c in per)
+            out[f"{key}_FA"] = sum(c[f"abst_{kind}_FP"] for _, _, c in per)
+            out[key] = out[f"{key}_FR"] + out[f"{key}_FA"]
+            out[f"tasks_with_{key}"] = sorted({t["instance_id"] for t, _, c in per
+                                              if c[f"abst_{kind}_FN"] + c[f"abst_{kind}_FP"]})
+    return out
 
 
 def report(out_dir: str, task_list: str | None = None) -> dict:
@@ -259,10 +290,27 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
         "silent_all_reconstructions": silent(recon),
         "silent_control_full": silent(regs.get("control_full", [])),
     }
+    if A.rechecked(done):
+        # drawn, but their real runs made again did not mostly give the verdict of the one graded: no
+        # real verdict either, with every verdict of their real runs (results written before dyn_run
+        # made them again have none; one whose real run was also stopped or read the real checkout is
+        # listed above)
+        r["tasks"]["candidates_real_unsettled"] = [[t["instance_id"], c["hash"], A.real_verdicts(t, c)]
+                                                   for t in done for c in t["candidates"]
+                                                   if not A.real_stopped(t, c) and not A.real_leaked(c)
+                                                   and A.real_unsettled(t, c)]
+    if A.atime_recorded(done):
+        # per regime, the tasks whose regime was built from a footprint that could not see what C
+        # code or another program read: left out too (results written before dyn_run recorded it
+        # have none)
+        r["tasks"]["excluded_atime_footprint"] = blind(done)
+        r["excluded_atime"] = left_out(done, "atime")
     for name in PRIMARY:
         per = regs.get(name, [])
         g = {"n_tasks": len(per), "silent": silent(per),
              "n_excluded_degenerate_footprint": r["tasks"]["excluded_degenerate_footprint"].get(name, 0)}
+        if "excluded_atime" in r:
+            g["n_excluded_atime_footprint"] = r["tasks"]["excluded_atime_footprint"].get(name, 0)
         # 2. coverage: the share of candidate verdicts the abstaining grader gives
         g["coverage"] = A.boot_ci([(c["abst_P"] + c["abst_N"], c["strict_P"] + c["strict_N"]) for _, _, c in per])
         g["answered"] = sum(c["abst_P"] + c["abst_N"] for _, _, c in per)
@@ -286,6 +334,13 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
 
 def fmt(x) -> str:
     return f"{x[0]:.4f} [{x[1]:.4f}, {x[2]:.4f}]"
+
+
+def excused(s: dict) -> str:
+    """The wrong verdicts ``silent`` did not count, for the line of its silent errors ("" if none)."""
+    n = [f"{s[k]} {what}" for k, what in (("reconstruction_draw", "draws of the reconstruction"),
+                                          ("nondeterministic", "nondeterministic")) if s.get(k)]
+    return f" (and {', '.join(n)})" if n else ""
 
 
 def main() -> None:
@@ -338,6 +393,10 @@ def main() -> None:
               f"{len(rs)} more left out, their real run was stopped by the timeout or the storm guard before every "
               f"required test had an outcome" + (f": {rs}" if rs else "")
               + (f"; {len(rl)} more left out, their real run read the real checkout: {rl}" if rl else "") + ")")
+        if "candidates_real_unsettled" in tk:
+            ru = tk["candidates_real_unsettled"]
+            print(f"   {len(ru)} more left out, their real runs made again did not mostly give the verdict of the one "
+                  f"graded (nondeterministic ground truth; every real verdict)" + (f": {ru}" if ru else ""))
         if tk["candidates_rc_unrecorded"]:
             print(f"RC OF THE REAL RUN NOT RECORDED for {tk['candidates_rc_unrecorded']} of the {tk['candidates_drawn']} "
                   f"candidates (dyn_run.py did not record it): whether their real run was stopped is not known, and "
@@ -345,6 +404,10 @@ def main() -> None:
         print(f"interpreters: {tk['interpreters']}")
         ex = r["excluded_degenerate"]
         print(f"left out (degenerate footprint): {len(ex)} task-regimes {ex}")
+        if "excluded_atime" in r:
+            ex = r["excluded_atime"]
+            print(f"left out (a footprint that could not see what C code or another program read): {len(ex)} "
+                  f"task-regimes {ex}")
         lk = r["leak_runs"]
         print(f"runs that touched the real checkout: {sum(lk.values())}"
               + (f" (each logged a leak; the abstaining grader gives them no verdict) {lk}: {r['leak_list']}"
@@ -357,14 +420,29 @@ def main() -> None:
               f"(FR {s['silent_FR']}, FA {s['silent_FA']}) rate {fmt(s['rate'])}; "
               f"tasks with any {len(s['tasks_with_silent'])} of the {s['tasks_answered']} given a verdict "
               f"{fmt(s['task_rate'])}")
+        if "nondeterministic" in s:
+            print(f"   not counted: {s['reconstruction_draw']} wrong verdicts of a reconstruction whose runs, made "
+                  f"again, mostly gave the real verdict, which held (draws of the reconstruction; FR "
+                  f"{s['reconstruction_draw_FR']}, FA {s['reconstruction_draw_FA']}) in tasks "
+                  f"{s['tasks_with_reconstruction_draw']}")
+            print(f"   not counted: {s['nondeterministic']} wrong verdicts whose real verdict varied when dyn_run made "
+                  f"both runs again, the two mostly giving the same one (nondeterministic ground truth; FR "
+                  f"{s['nondeterministic_FR']}, FA {s['nondeterministic_FA']}) in tasks "
+                  f"{s['tasks_with_nondeterministic']}")
+        # the control's and each primary regime's wrong verdicts not counted (draws of the
+        # reconstruction, nondeterministic ground truth) follow their silent errors, where there are any
         c = r["silent_control_full"]
-        print(f"   control_full (the full repository): {c['silent']}/{c['verdicts']}")
+        print(f"   control_full (the full repository): {c['silent']}/{c['verdicts']}{excused(c)}")
         for name in PRIMARY:
             g = r[name]
             s = g["silent"]
+            nd = excused(s)
             left_out = (f" ({g['n_excluded_degenerate_footprint']} more left out: a degenerate footprint)"
                         if g["n_excluded_degenerate_footprint"] else "")
-            print(f"   {name}: {s['silent']}/{s['verdicts']} {fmt(s['rate'])} over the {s['tasks_answered']} of "
+            if g.get("n_excluded_atime_footprint"):
+                left_out += (f" ({g['n_excluded_atime_footprint']} more left out: a footprint that could not see "
+                             f"native reads)")
+            print(f"   {name}: {s['silent']}/{s['verdicts']}{nd} {fmt(s['rate'])} over the {s['tasks_answered']} of "
                   f"{g['n_tasks']} graded tasks given a verdict{left_out}; "
                   f"tasks with any {len(s['tasks_with_silent'])} of {s['tasks_answered']} {fmt(s['task_rate'])}")
         for name in PRIMARY:

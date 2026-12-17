@@ -5,7 +5,9 @@ changed and the false rejects / false accepts under each run, plus gold/base ver
 the candidate runs each stopped by the timeout or the storm guard before every required test had
 an outcome (a strict reject). A candidate whose real run was stopped that way, or read the real
 checkout, in either has no real verdict there and is not compared (counted). Also shows the
-interpreters the compared tasks ran on, and warns when they differ.
+interpreters the compared tasks ran on, and warns when they differ, or when a task's two environments
+hold other distributions (dyn_run's ``dists``: another resolution of its dependencies, another pytest
+say, can change a verdict by itself).
 
 Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
 """
@@ -32,6 +34,18 @@ def load(d: str) -> dict[str, dict]:
     return out
 
 
+def other_dists(A: dict, B: dict, common: list) -> dict[str, list[str]]:
+    """The compared tasks whose environments in the two runs hold other distributions, with what only
+    one of them held ("a name==version" or "b name==version"). Results written before dyn_run recorded
+    them (``dists``) are not compared."""
+    out = {}
+    for i in common:
+        da, db = set(A[i].get("dists") or ()), set(B[i].get("dists") or ())
+        if da and db and da != db:
+            out[i] = sorted("a " + d for d in da - db) + sorted("b " + d for d in db - da)
+    return out
+
+
 def verdict(run: dict, req: list[str]) -> bool:
     """The strict verdict, as analyze_dyn gives it: every required test passed, and a patch the
     reconstruction refused (patchfail) fails, as does a run stopped before every required test had
@@ -50,6 +64,10 @@ def main() -> None:
     pys = [interpreters([run[i] for i in common]) for run in (A, B)]
     print(f"interpreters: a {pys[0]}, b {pys[1]}")
     warn_mixed_interpreters(dict(Counter(pys[0]) + Counter(pys[1])), "the compared tasks")
+    dists = other_dists(A, B, common)
+    if dists:
+        print(f"WARNING: {len(dists)} of the compared tasks ran in environments that hold other distributions "
+              f"(what only a or b held): {dists}", file=sys.stderr)
     rows: dict[str, dict] = defaultdict(lambda: defaultdict(int))
     for iid in common:
         ta, tb = A[iid], B[iid]
