@@ -13,7 +13,8 @@ A silent error is a verdict that differs from the real repository's in a run tha
 main-tier signal. A patch the reconstruction cannot take (patchfail) is rejected by the strict and
 validated graders and gets no verdict from the abstaining one; so is a patch whose run was stopped
 by the timeout or the storm guard before every required test had an outcome. A candidate whose run
-in the real checkout was stopped that way has no real verdict, so no measure grades it. Every rate
+in the real checkout was stopped that way has no real verdict, so no measure grades it, nor one whose
+real run read the real checkout while it ran in a copy of it (dyn_run's ``real_leak``). Every rate
 carries the audit's task-clustered interval (analyze_dyn.boot_ci): the smallest interval that holds
 both the percentile bootstrap over tasks and the exact interval with each task as one trial. The
 verdicts of a task are not independent trials, and the pooled measure counts each candidate once
@@ -29,7 +30,8 @@ in OUT_DIR (not run, still running, or lost) or with the record of a task proces
 the task finished (stage ``worker_died``: no result, and the same dyn_run command runs the task
 again), and results of tasks the list does not hold; every task attempted, graded, left out as the
 protocol allows (did not install, did not reproduce, a real base or gold run the harness stopped:
-dyn_run's ``real_stopped``), not finished (``worker_died``), or not covered by the protocol (a
+dyn_run's ``real_stopped``, or one that read the real checkout: its ``real_leak``, listed only when
+there is one), not finished (``worker_died``), or not covered by the protocol (a
 harness error, a test patch the real checkout could not take); the candidates without a real
 verdict, and those whose record holds no rc
 of their real run (whether it was stopped is then unknown, and they are graded); and the runs it does
@@ -65,7 +67,8 @@ PRIMARY = ("fp_both_funcs", "trace_f0")
 def degenerate(done: list[dict]) -> dict[str, int]:
     """Per regime, the tasks left out because a footprint it is built from is degenerate (dyn_run's
     footprint_degenerate: the traced run was stopped or killed, or lost a required test's status,
-    or its tests ran with nothing traced), as analyze_dyn.main counts them."""
+    or read the real checkout, or its tests ran with nothing traced), as analyze_dyn.main counts
+    them."""
     out: dict[str, int] = {}
     for name in A.REGIME_ORDER:
         n = sum(1 for t in done if name in t["regimes"]
@@ -124,14 +127,16 @@ WORKER_DIED = "worker_died"
 
 def outcomes(tasks: list[dict]) -> dict[str, list[str]]:
     """Every task attempted, by what became of it. The protocol leaves out a task that did not
-    install, one whose environment does not reproduce it, and one whose real base or gold run the
+    install, one whose environment does not reproduce it, one whose real base or gold run the
     harness stopped (dyn_run's ``real_stopped``: such a run gives no verdict, whatever its tests
-    showed before the stop); a harness error, a test patch the real checkout could not take, or any
-    other state is not among its exclusions. A task whose process died before it finished
+    showed before the stop), and one whose real base or gold run read the real checkout while it ran
+    in a copy of it (dyn_run's ``real_leak``: what it ran or read there is not the tree under test,
+    so it gives no verdict either); a harness error, a test patch the real checkout could not take,
+    or any other state is not among its exclusions. A task whose process died before it finished
     (``worker_died``, whose record also holds the error that ended it) has no result yet: the same
     command runs it again."""
     out: dict[str, list[str]] = {k: [] for k in ("done", "not_installed", "not_reproduced", "real_stopped",
-                                                  WORKER_DIED, "errors", "test_patch_failed", "other")}
+                                                  "real_leak", WORKER_DIED, "errors", "test_patch_failed", "other")}
     for t in tasks:
         if t.get("stage") == "done":
             k = "done"
@@ -145,6 +150,8 @@ def outcomes(tasks: list[dict]) -> dict[str, list[str]]:
             k = "test_patch_failed"
         elif t.get("real_stopped"):
             k = "real_stopped"
+        elif t.get("real_leak"):
+            k = "real_leak"
         elif t.get("valid") is False:
             k = "not_reproduced"
         else:
@@ -232,6 +239,10 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
                   # every required test had an outcome: the same
                   "candidates_real_stopped": [[t["instance_id"], c["hash"], c["rc"]] for t in done
                                               for c in t["candidates"] if A.real_stopped(t, c)],
+                  # drawn, but the real run read the real checkout while it ran in a copy of it (with
+                  # how many leak records): the same
+                  "candidates_real_leak": [[t["instance_id"], c["hash"], c["real_leak"]] for t in done
+                                           for c in t["candidates"] if A.real_leaked(c) and not A.real_stopped(t, c)],
                   # of all drawn, those whose record holds no rc of their real run: graded, since
                   # whether that run was stopped is not known
                   "candidates_drawn": sum(len(t["candidates"]) for t in done),
@@ -310,7 +321,9 @@ def main() -> None:
         print(f"tasks: {tk['done']} graded of {tk['attempted']} attempted; left out as the protocol allows: "
               f"{len(tk['not_installed'])} did not install {tk['not_installed']}, "
               f"{len(tk['not_reproduced'])} did not reproduce {tk['not_reproduced']}, "
-              f"{len(tk['real_stopped'])} whose real base or gold run the harness stopped {tk['real_stopped']}")
+              f"{len(tk['real_stopped'])} whose real base or gold run the harness stopped {tk['real_stopped']}"
+              + (f", {len(tk['real_leak'])} whose real base or gold run read the real checkout {tk['real_leak']}"
+                 if tk["real_leak"] else ""))
         if tk[WORKER_DIED]:
             print(f"NOT FINISHED: {len(tk[WORKER_DIED])} whose process died before the task finished (stage "
                   f"{WORKER_DIED}; the same command runs them again) {tk[WORKER_DIED]}")
@@ -319,11 +332,12 @@ def main() -> None:
             ("other", "in another state")) if tk[k]]
         if outside:
             print("NOT COVERED BY THE PROTOCOL: " + "; ".join(outside))
-        rs = tk["candidates_real_stopped"]
+        rs, rl = tk["candidates_real_stopped"], tk["candidates_real_leak"]
         print(f"candidates: {tk['candidates']} candidate patches ({tk['candidates_real_pass']} pass in the real "
               f"repository; {tk['candidates_not_applied']} more left out, the real checkout could not take them; "
               f"{len(rs)} more left out, their real run was stopped by the timeout or the storm guard before every "
-              f"required test had an outcome" + (f": {rs})" if rs else ")"))
+              f"required test had an outcome" + (f": {rs}" if rs else "")
+              + (f"; {len(rl)} more left out, their real run read the real checkout: {rl}" if rl else "") + ")")
         if tk["candidates_rc_unrecorded"]:
             print(f"RC OF THE REAL RUN NOT RECORDED for {tk['candidates_rc_unrecorded']} of the {tk['candidates_drawn']} "
                   f"candidates (dyn_run.py did not record it): whether their real run was stopped is not known, and "

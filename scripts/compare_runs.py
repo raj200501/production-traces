@@ -3,9 +3,9 @@
 For every task finished in both runs and every regime in both, counts candidates whose verdict
 changed and the false rejects / false accepts under each run, plus gold/base verdict changes, and
 the candidate runs each stopped by the timeout or the storm guard before every required test had
-an outcome (a strict reject). A candidate whose real run was stopped that way in either has no real
-verdict there and is not compared (counted). Also shows the interpreters the compared tasks ran
-on, and warns when they differ.
+an outcome (a strict reject). A candidate whose real run was stopped that way, or read the real
+checkout, in either has no real verdict there and is not compared (counted). Also shows the
+interpreters the compared tasks ran on, and warns when they differ.
 
 Usage: python scripts/compare_runs.py OUT_A OUT_B [--json OUT]
 """
@@ -19,7 +19,7 @@ import sys
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from analyze_dyn import interpreters, passed, real_stopped, stopped, warn_mixed_interpreters  # noqa: E402
+from analyze_dyn import interpreters, passed, real_leaked, real_stopped, stopped, warn_mixed_interpreters  # noqa: E402
 
 
 def load(d: str) -> dict[str, dict]:
@@ -58,12 +58,16 @@ def main() -> None:
             continue
         req_a = ta["REQ_F2P"] + ta["REQ_P2P"]
         req_b = tb["REQ_F2P"] + tb["REQ_P2P"]
-        # a candidate whose real run was stopped has no real verdict to compare with
-        cut = {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_stopped(t, c)}
+        # a candidate whose real run was stopped, or read the real checkout, has no real verdict to
+        # compare with
+        halted = {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_stopped(t, c)}
+        cut = halted | {c["hash"] for t in (ta, tb) for c in t["candidates"] if real_leaked(c)}
         real = {c["hash"]: c["real"] for c in tb["candidates"] if c["hash"] not in cut}
         real_a = {c["hash"]: c["real"] for c in ta["candidates"] if c["hash"] not in cut}
         rows["_"]["tasks"] += 1
-        rows["_"]["real_run_stopped"] += len(cut)
+        rows["_"]["real_run_stopped"] += len(halted)
+        if cut - halted:
+            rows["_"]["real_run_leak"] += len(cut - halted)
         rows["_"]["real_verdict_changed"] += sum(real[h] != real_a[h] for h in real)
         for name in sorted(set(ta["regimes"]) & set(tb["regimes"])):
             ra, rb = ta["regimes"][name]["runs"], tb["regimes"][name]["runs"]
@@ -91,7 +95,9 @@ def main() -> None:
                 r["stop_b"] += stopped(rb[h], req_b)
     print(f"tasks compared: {rows['_']['tasks']}  (real verdicts changed: {rows['_']['real_verdict_changed']},"
           f" candidate sets differ: {rows['_']['candidate_sets_differ']}, candidates not compared, their real run"
-          f" stopped: {rows['_']['real_run_stopped']})")
+          f" stopped: {rows['_']['real_run_stopped']}"
+          + (f", their real run read the real checkout: {rows['_']['real_run_leak']}" if rows["_"]["real_run_leak"]
+             else "") + ")")
     print(f"{'regime':18s} {'tasks':>5s} {'cands':>5s} {'flip':>5s} {'FR a→b':>10s} {'FA a→b':>8s} {'gold±':>6s} {'base±':>6s} "
           f"{'leak_b':>6s} {'stop a→b':>9s}")
     for name, r in sorted(rows.items()):

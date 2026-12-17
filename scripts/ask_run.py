@@ -13,8 +13,10 @@ timeout or the storm guard before every required test had an outcome that logged
 (``stopped``; one that logged a main signal abstains as any other does). A label whose run in the
 real checkout was stopped that way has no ground truth: it is left out, as one the checkout cannot
 take is (``real_stopped`` lists such labels, as dyn_run.py's does a task's stopped real base or gold
-run, and ``real_stopped_rc`` gives each one's rc). It stops when every candidate has a verdict, when
-a round discloses nothing new, or after MAX_ROUNDS.
+run, and ``real_stopped_rc`` gives each one's rc). So does a label whose real run read the real
+checkout while it ran in a copy of it (``real_leak``: each such label, with a few of its ``leak``
+records). It stops when every candidate has a verdict, when a round discloses nothing new, or after
+MAX_ROUNDS.
 
 Starting worlds: ``empty`` (only what every regime has whole: the verifier, the binary files and
 what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and ``stitch_all`` (all
@@ -45,8 +47,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import REPOS  # noqa: E402
 from dyn_run import (attempt, finished, git_apply, install_outputs, is_text_file, is_verifier,  # noqa: E402
-                     patch_paths, pick_sources, read_lines, restore_from, supervise, task_id, tp_skip,
-                     union_worlds, world_part, write_regime, write_result)
+                     leak_records, patch_paths, pick_sources, read_lines, restore_from, supervise, task_id,
+                     tp_skip, union_worlds, world_part, write_regime, write_result)
 
 from analyze_dyn import stopped  # noqa: E402
 from ghostrepo.ask import Oracle, blocks_verdict, disclose, drop_answered, map_hits, requests_from_run  # noqa: E402
@@ -156,6 +158,9 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     # stopped by the timeout or the storm guard before every required test had an outcome: none either
     # (labels, as dyn_run lists them; the rc of each run beside them)
     res["real_stopped"], res["real_stopped_rc"] = [], {}
+    # a run that read the real checkout while it ran in a copy of it (a leak) ran or read there what
+    # is not the patched copy: none either (each label, with a few of its leak records)
+    res["real_leak"] = {}
     for lab, patch in list(patches.items()):
         r = run(tree, patch, "git", timeout)
         if not r["applied"]:
@@ -165,6 +170,10 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
         if stopped(r, REQ):
             res["real_stopped"].append(lab)
             res["real_stopped_rc"][lab] = r["rc"]
+            del patches[lab]
+            continue
+        if r["hits"].get("leak"):
+            res["real_leak"][lab] = leak_records(r)
             del patches[lab]
             continue
         real[lab] = verdict(r["status"])

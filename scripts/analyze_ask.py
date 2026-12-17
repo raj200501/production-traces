@@ -82,9 +82,11 @@ def summarize(results: list[dict]) -> dict:
         }
     out["real_disagrees_with_audit"] = [r["instance_id"] for r in results if r.get("real_agrees_with_audit", 1.0) < 1.0]
     # labels without ground truth, left out of every start: the real checkout could not take the
-    # patch, or its run there was stopped before every required test had an outcome
+    # patch, its run there was stopped before every required test had an outcome, or it read the
+    # real checkout while it ran in a copy of it
     out["real_not_applied"] = sum(len(r.get("not_applied", [])) for r in results)
     out["real_stopped"] = sum(len(r.get("real_stopped", [])) for r in results)
+    out["real_leak"] = sum(len(r.get("real_leak", {})) for r in results)
     return out
 
 

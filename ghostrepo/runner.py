@@ -918,6 +918,31 @@ def _retargeted_pth_line(line: str, rel_of, name: str) -> Optional[str]:
     return "import os;os.environ.get('GHOST_ROOT') and exec(%r)" % code
 
 
+def _finder_mapping(src: str) -> dict[str, str]:
+    """The ``MAPPING`` of a setuptools editable finder (``__editable___*_finder.py``, the source
+    ``src``): the path of every package or module the finder resolves, by its name, as the finder
+    reads it ({} if it holds no such literal). Its other strings are no import roots: ``NAMESPACES``
+    names the directories of the namespace packages below the project's packages (a directory with
+    no ``__init__.py``, ``google/cloud/datastore_v1/proto``), and a placeholder names no path."""
+    try:
+        body = ast.parse(src).body
+    except (SyntaxError, ValueError):
+        return {}
+    for node in body:
+        # MAPPING = {...}, or MAPPING: dict[str, str] = {...} (newer setuptools)
+        targets = (node.targets if isinstance(node, ast.Assign)
+                   else [node.target] if isinstance(node, ast.AnnAssign) else [])
+        if any(isinstance(t, ast.Name) and t.id == "MAPPING" for t in targets) and node.value is not None:
+            try:
+                m = ast.literal_eval(node.value)
+            except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                return {}
+            if not isinstance(m, dict):
+                return {}
+            return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, str)}
+    return {}
+
+
 class TaskEnv:
     def __init__(self, work: str, repo_git: str, base_commit: str):
         self.work = work
@@ -1043,9 +1068,16 @@ class TaskEnv:
         project's modules to the real checkout. In a reconstruction that lacks a module, Python
         would fall back to it and silently load the real code. The directories those hooks pointed
         at (relative to the checkout) are kept in ``import_roots`` and put on the path of every
-        run, in whatever tree it runs. A line that names the checkout in code (setuptools'
-        namespace packages, ``*-nspkg.pth``) is made to name the tree a run runs in instead
-        (``_retargeted_pth_line``). Returns the hook files and lines removed or rewritten."""
+        run, in whatever tree it runs: a path line's directory, and of a finder's mapping
+        (``_finder_mapping``) the directory that holds each top-level package or module. Not the
+        directory above a dotted name (a namespace package of setuptools', ``google.cloud``), which
+        the import reaches through its top-level package, nor one above a directory the finder
+        maps under another name: on the path, what that directory holds would be top-level names
+        that the real install does not make (a package ``types`` in ``google/cloud/datastore_v1``
+        hid the standard library's, and every run failed at startup). A line that names the
+        checkout in code (setuptools' namespace packages, ``*-nspkg.pth``) is made to name the tree
+        a run runs in instead (``_retargeted_pth_line``). Returns the hook files and lines removed
+        or rewritten."""
         tree = os.path.realpath(self.tree)
         roots: set[str] = set()
         removed: list[str] = []
@@ -1061,10 +1093,12 @@ class TaskEnv:
                 fp = os.path.join(sp, fn)
                 if fn.startswith("__editable__") and fn.endswith("_finder.py"):
                     src = open(fp, encoding="utf-8", errors="replace").read()
-                    for m in re.finditer(r"""['"](/[^'"]+)['"]""", src):
-                        rel = under(m.group(1))
-                        if rel is not None:  # a mapped package or module: its parent goes on the path
-                            roots.add(os.path.dirname(rel) if rel != "." else ".")
+                    for name, path in _finder_mapping(src).items():
+                        rel = under(path) if os.path.isabs(path) else None
+                        # a top-level package or module, under its own name (a module's path may
+                        # lack its suffix): the directory that holds it goes on the path
+                        if rel is not None and "." not in name and os.path.basename(rel).split(".")[0] == name:
+                            roots.add(os.path.dirname(rel))
                     os.remove(fp)
                     removed.append(fn)
                 elif fn.endswith(".pth"):

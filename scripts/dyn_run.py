@@ -4,8 +4,8 @@ reconstructions of it built from what traces witnessed or what a verifier execut
 Per task:
   1. check out the base commit, install dependencies into a venv, uninstall the project;
   2. validate the real environment: the gold patch passes the FAIL_TO_PASS tests, the base fails
-     them (a run the harness stopped shows neither), and candidate verdicts are compared with the
-     recorded nebius outcomes;
+     them (a run the harness stopped shows neither, nor does one that read the real checkout while
+     it ran in a copy of it), and candidate verdicts are compared with the recorded nebius outcomes;
   3. record the verifier footprint (lines executed + files opened) of the base and gold runs;
   4. build one environment per disclosure regime and grade base, gold and every candidate in it.
 
@@ -121,6 +121,12 @@ def restore_from(dst: str, ref: str, paths: set[str]) -> None:
         if os.path.lexists(s):
             os.makedirs(os.path.dirname(d) or dst, exist_ok=True)
             shutil.copy2(s, d, follow_symlinks=False)
+
+
+def leak_records(r: dict) -> list[str]:
+    """What a run (``TaskEnv.run_tests``' result) read of the real checkout while it ran in a copy
+    of it: a few of its ``leak`` records (none kept if the run logged too many others first)."""
+    return [x for x in r.get("hit_lines", ()) if x.startswith("leak ")][:5]
 
 
 def classify(tail: str) -> list[str]:
@@ -609,7 +615,14 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     stopped = [lab for lab, r in (("base", rb), ("gold", rg)) if not isinstance(r["rc"], int)]
     if stopped:
         res["real_stopped"] = stopped
-    res["valid"] = bool(discrim) and rg["applied"] and not stopped  # what was applied of a gold patch proves nothing
+    # Nor does one that read the real checkout (a "leak" record: every run runs in a copy of it, and
+    # GHOST_FORBID names it): what it ran or read there was not the tree under test (the unpatched
+    # code, for one), so its verdict is not the tree's. What it read is recorded.
+    leaked = {lab: leak_records(r) for lab, r in (("base", rb), ("gold", rg)) if r["hits"].get("leak")}
+    if leaked:
+        res["real_leak"] = leaked
+    res["valid"] = (bool(discrim) and rg["applied"]  # what was applied of a gold patch proves nothing
+                    and not stopped and not leaked)
     if not res["valid"]:
         res["gold_tail"] = rg["tail"][-2500:]
         res["install_log"] = "\n".join(env.log)[-2000:]
@@ -661,6 +674,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
             # rc as the regime runs record it: an int, or "timeout"/"storm" for a run the harness
             # stopped (no verdict: its statuses are what ran before the stop)
             "real": verdict(r["status"]), "secs": r["secs"], "rc": r["rc"], "hits": r["hits"],
+            # how many leak records the real run logged: one that read the real checkout ran or read
+            # there what is not the patched copy, so its verdict is not the patch's, and the candidate
+            # has no ground truth (analyze_dyn leaves it out, as one whose real run was stopped)
+            "real_leak": r["hits"].get("leak", 0),
             "failed": [t for t in REQ if r["status"].get(t) != "PASSED"][:50],
             "patch_files": sorted(patch_paths(u["patch"]))[:20],
         })
@@ -689,6 +706,12 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         # not run its tests through: either way what it executed is not what the tests need.
         failed = (not isinstance(r["rc"], int) or r["rc"] < 0
                   or any(t in plain["status"] and t not in r["status"] for t in REQ))
+        # A run that read the real checkout (a leak) ran or read there what its trace and its open
+        # log, which see only the tree it runs in, do not show: what it discloses is not what the
+        # tests need of the tree either. What it read is recorded.
+        leaked = bool(r["hits"].get("leak"))
+        if leaked:
+            res.setdefault("footprint_leak", {})[label] = leak_records(r)
         executed = env.trace_lines(trace_out)
         # every process's opens, directory listings and stat probes under the root, the files it
         # read and the directories it listed whatever did, and the paths it touched that the tree
@@ -753,13 +776,14 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 "traced_files": len(executed),
                 "ran_tests": any(r["status"].get(t) in ("PASSED", "FAILED") for t in REQ),
                 "failed": failed,
+                "leaked": leaked,
             }
     res["footprint_check"] = {k: [v["verdict_matches_real"], v["traced_files"]] for k, v in footprints.items()}
     # a run whose tests ran but whose tracer saw nothing (e.g. another tracer took over) discloses
     # nothing but the files it opened, and a failed one (above) everything it opened whole: such a
-    # footprint says nothing about what the tests need
+    # footprint says nothing about what the tests need, nor does one whose run leaked (above)
     res["footprint_degenerate"] = sorted(k for k, v in footprints.items()
-                                         if v["failed"] or (v["ran_tests"] and not v["traced_files"]))
+                                         if v["failed"] or v["leaked"] or (v["ran_tests"] and not v["traced_files"]))
     # keep the footprints next to the result (small): what an owner would have to disclose
     with gzip.open(os.path.join(out_dir, f"{iid}.fp.pkl.gz"), "wb") as fh:
         pickle.dump({k: {kk: vv for kk, vv in v.items() if kk in ("lines", "withheld", "lengths", "files", "whole") + TREE_FACTS}
