@@ -1696,9 +1696,10 @@ def _ghost_getattr(modname, where, pkgdir, unsure=None):
         raise AttributeError("module " + repr(modname) + " has no attribute " + repr(name))
     return __getattr__
 class _GhostPartialLoader:
-    def __init__(self, inner, where):
+    def __init__(self, inner, where, source=None):
         self._inner = inner
         self._where = where
+        self._source = source  # its reader, where the inner loader serves no source (_GhostRewrittenSource)
     def create_module(self, spec):
         return self._inner.create_module(spec)
     def exec_module(self, module):
@@ -1709,10 +1710,12 @@ class _GhostPartialLoader:
         origin = getattr(module, "__file__", None) or ""
         pkgdir = _gp.dirname(origin) if origin.endswith("__init__.py") else None
         d["__getattr__"] = _ghost_getattr(module.__name__, self._where, pkgdir)
+        src = self._inner if self._source is None else self._source
+        fix = getattr(self._source, "fix", None)
         facts = _ghost_facts.get(self._where)
         if facts:
             try:
-                code, stale, unsure = _ghost_facts_code(self._inner.get_source(module.__name__), facts, origin)
+                code, stale, unsure = _ghost_facts_code(src.get_source(module.__name__), facts, origin, fix)
             except Exception as ex:  # never silently: the module's facts could not be enforced
                 _ghost_note("hookfail", "facts " + self._where + " " + type(ex).__name__)
             else:
@@ -1725,7 +1728,7 @@ class _GhostPartialLoader:
                 for n in stale:  # their last binding is hidden: a lookup is logged as undefined
                     d.pop(n, None)
                 return None
-        code = _ghost_lost_code(self._inner, module.__name__, origin, self._where)
+        code = _ghost_lost_code(src, module.__name__, origin, self._where, fix)
         if code is not None:  # stand-ins for definitions the build gave up: see _gx_lost_sigs
             exec(code, d)
             return None
@@ -1737,7 +1740,7 @@ class _GhostPartialLoader:
         _ghost_note("datagap", self._where)
         return self._inner.get_code(fullname)
     def __getattr__(self, name):
-        if name in ("_inner", "_where"):  # a copy or an unpickled loader has no state yet: no recursion
+        if name in ("_inner", "_where", "_source"):  # a copy or an unpickled loader has no state yet: no recursion
             raise AttributeError(name)
         return getattr(self._inner, name)
 # exec_module is a frame between a module's code and the import system: filed under the import
@@ -3800,11 +3803,12 @@ def _gx_lost_sigs(A, tree):
         f.decorator_list.append(A.fix_missing_locations(A.copy_location(call, f)))
         n += 1
     return n
-def _ghost_lost_code(loader, name, filename, where):
+def _ghost_lost_code(loader, name, filename, where, fix=None):
     # The code of a partial module without static facts that holds such a stand-in, compiled as
     # the import compiles it but with __ghost_sig__ (_gx_lost_sigs); None for any other module, or
     # one that does not compile, which the loader runs (or fails on) itself. Its bytes are looked
-    # at first: decoding them imports tokenize.
+    # at first: decoding them imports tokenize. ``fix``: what the import would do to the tree as
+    # well (_GhostRewrittenSource.fix).
     try:
         data = loader.get_data(filename)
         if not isinstance(data, bytes) or b"__ghost_gap_at__(__file__, " not in data:
@@ -3822,6 +3826,8 @@ def _ghost_lost_code(loader, name, filename, where):
             return None
         if not _gx_lost_sigs(A, tree):
             return None
+        if fix is not None:
+            fix(tree)
         try:
             return compile(tree, filename, "exec", dont_inherit=True)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -3862,7 +3868,8 @@ def _gx_classes(A, facts, defs, patched, path, mod_unsure, cls_unsure, star):
             path, L, bases, kws, _gx_folded(scopes, key), L in effects, "__subclasshook__" in f.get("names", {}))
         out.setdefault(parent, {})[L] = A.parse(src).body[0]
     return out
-def _ghost_facts_code(src, facts, filename):
+def _ghost_facts_code(src, facts, filename, fix=None):
+    # ``fix``: what the import would do to the tree as well (_GhostRewrittenSource.fix)
     import ast as A
     import __future__ as F
     tree = A.parse(src, filename)
@@ -3937,6 +3944,8 @@ def _ghost_facts_code(src, facts, filename):
         else:
             tree.body.append(st)
     A.fix_missing_locations(tree)
+    if fix is not None:
+        fix(tree)
     flags = 0
     for name in facts.get("future", ()):
         feat = getattr(F, name, None)
@@ -4113,16 +4122,21 @@ def _ghost_patch_numba(mod):
             _ghost_note("hookfail", "numba " + type(ex).__name__)
         return self
     fi.from_function = classmethod(_ghost_like(from_function, orig))
-_ghost_quote = None
+_ghost_quote = _ghost_raised = None
 def _ghost_quoted(exc):
     # (see _ghost_patch_runner) logs the gaps whose filler an exception pytest reports quotes, or
-    # its causes and contexts, or what a doctest failure (exc_info, failures) or a group holds: in
-    # its message (a SyntaxError's line, its notes too), as the reconstruction's line that holds the
-    # text, or in a line of its traceback. None for one the filler raised: it was logged when raised.
-    global _ghost_quote
+    # its causes and contexts, or what a doctest failure (exc_info, failures; got, the example's
+    # output, where it shows another exception than the one documented) or a group holds: in its
+    # message (a SyntaxError's line, its notes too), as the reconstruction's line that holds the
+    # text, or in a line of its traceback. None for one the filler raised (or that a doctest's
+    # output shows it raised): it was logged when raised.
+    global _ghost_quote, _ghost_raised
+    if not _ghost_data:  # no file known in part: no filler anywhere
+        return
     if _ghost_quote is None:
         import re
         _ghost_quote = re.compile(r"(?:__GhostGap__|__ghost_[a-z]+__)\((\d+)\)")
+        _ghost_raised = re.compile(r"(?m)^(?:\w+\.)*__GhostGap__(?::|$)")  # a traceback's last line
     texts = {}
     def lines(p):
         if p not in texts:
@@ -4150,8 +4164,10 @@ def _ghost_quoted(exc):
                 x = getattr(e, a, None)
                 if isinstance(x, (tuple, list)):
                     todo += x
-            t, notes = getattr(e, "text", None), getattr(e, "__notes__", None)
-            msg = "\n".join([str(e)] + [s for s in [t] + (notes if isinstance(notes, list) else [])
+            t, notes, got = getattr(e, "text", None), getattr(e, "__notes__", None), getattr(e, "got", None)
+            if isinstance(got, str) and _ghost_raised.search(got):
+                return
+            msg = "\n".join([str(e)] + [s for s in [t, got] + (notes if isinstance(notes, list) else [])
                                         if isinstance(s, str)])
         except (Exception, __GhostGap__):
             pass
@@ -4198,26 +4214,82 @@ def _ghost_patch_runner(mod):
     mod.check_interactive_exception = _ghost_like(check_interactive_exception, orig)
 def _ghost_patch_rewrite(mod):
     # pytest's assertion rewriter finds and loads the modules it rewrites itself, from ahead of the
-    # finder below, which never sees them: python_files = *.py has it rewrite every module the run
-    # imports, numba's among them. A module patched on import gets the patching loader there too
-    # (before pytest 5 the rewriter is a finder and loader of the old protocol: find_module).
+    # finders below, which never see them: python_files = *.py has it rewrite every module the run
+    # imports, numba's among them and the reconstruction's own (so are a module named on the
+    # command line, a plugin and a module registered for rewriting). What those finders do with the
+    # module an import finds is done there too: the directories a top-level import searched are
+    # noted, a module patched on import gets the patching loader, and a partial module the partial
+    # loader, around the rewriter's (_GhostRewrittenSource). Before pytest 5 the rewriter is a
+    # finder and loader of the old protocol (find_module), which compiles the module when it finds
+    # it: a partial module is left to the finders below, its asserts not rewritten.
     hook = mod.AssertionRewritingHook
     if hasattr(hook, "find_spec"):
         orig = hook.find_spec
         def find_spec(self, name, path=None, target=None):
             spec = orig(self, name, path, target)
+            if spec is None or spec.loader is not self:
+                return spec
+            where = _ghost_rewriter_found(spec, path)
+            if where is not None:
+                spec.loader = _GhostPartialLoader(self, where, _GhostRewrittenSource(self, mod, spec))
             patch = _ghost_patches.get(name)
-            if patch is not None and spec is not None and spec.loader is self:
-                spec.loader = _GhostPatchLoader(self, patch)
+            if patch is not None:
+                spec.loader = _GhostPatchLoader(spec.loader, patch)
             return spec
         hook.find_spec = _ghost_like(find_spec, orig)
     else:
         orig_find = hook.find_module
         def find_module(self, name, path=None):
             loader = orig_find(self, name, path)
+            if loader is not self:
+                return loader
+            co = getattr(self, "modules", {}).get(name, (None,))[0]  # what it compiled, to load next
+            if co is not None:
+                import importlib.util
+                if _ghost_rewriter_found(importlib.util.spec_from_file_location(name, co.co_filename), path):
+                    self.modules.pop(name, None)
+                    return None
             patch = _ghost_patches.get(name)
-            return _GhostPatchOldLoader(self, patch) if patch is not None and loader is self else loader
+            return loader if patch is None else _GhostPatchOldLoader(self, patch)
         hook.find_module = _ghost_like(find_module, orig_find)
+def _ghost_rewriter_found(spec, path):
+    # (see _ghost_patch_rewrite) notes the directories a top-level import that pytest's rewriter
+    # found ``spec`` for searched, as the partial finder does; the partial module it found, if any
+    try:
+        if path is None and _ghost_nsdirs:
+            _ghost_paths_reached(spec, True)
+        o = spec.origin
+        if o and _gp.realpath(o) in _ghost_partial:
+            return _gp.relpath(o, _ghost_root)
+    except Exception:
+        pass
+    return None
+class _GhostRewrittenSource:
+    # The partial loader's reader of a module pytest's rewriter loads, which serves no source: the
+    # module's file. The code the partial loader compiles itself (static facts, the stand-ins'
+    # signatures) is what the rewriter would load: its asserts rewritten, and the module one the
+    # rewriter loaded (register_assert_rewrite asks it, and its resource reader looks it up).
+    def __init__(self, hook, mod, spec):
+        self._hook = hook
+        self._mod = mod  # _pytest.assertion.rewrite
+        self._name = spec.name
+        self._path = spec.origin
+    def _file(self):
+        import importlib.machinery
+        return importlib.machinery.SourceFileLoader(self._name, self._path)
+    def get_source(self, name):
+        return self._file().get_source(name)
+    def get_data(self, path):
+        return self._file().get_data(path)
+    def fix(self, tree):
+        f = self._file()
+        self._mod.rewrite_asserts(tree, f.get_data(f.path), f.path, self._hook.config)
+        done = self._hook._rewritten_names
+        if isinstance(done, dict):  # pytest 7 on: the module's file, by name
+            import pathlib
+            done[f.name] = pathlib.Path(f.path)
+        else:
+            done.add(f.name)
 class _GhostPatchOldLoader:
     # _GhostPatchLoader for a loader of the old protocol (load_module): pytest's rewriter before 5
     def __init__(self, inner, patch):
@@ -4278,7 +4350,7 @@ class _GhostPatchFinder:
         finally:
             cls._busy.discard(name)
         return None
-if _ghost_data:
+if _ghost_data or _ghost_nsdirs:  # (the namespace stand-ins: what pytest's rewriter imports searched)
     for _gname, _gpatch in _ghost_patches.items():
         if _gname in _gsys.modules:
             _gpatch(_gsys.modules[_gname])

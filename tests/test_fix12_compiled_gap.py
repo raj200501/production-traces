@@ -150,7 +150,10 @@ def test_a_doctest_failing_on_a_compile_error_that_quotes_the_filler_logs_the_ga
     out, recs = _run(py, root, log, env, tb, "--doctest-modules", "pkg/k.py")
     assert "FAILED pkg/k.py::pkg.k.safe_scale" in out, out
     assert tb == "--tb=line" or "__GhostGap__(6)" not in out, out
-    assert _main(recs) == ["gap pkg/k.py:6"], (recs, out)
+    # named on the command line, the module is collected as a test module too: pytest looks up its
+    # pytestmark, setup_module and the like, which a hidden line of a partial module without static
+    # facts may bind (logged as undefined; see test_fix12_compiled_gap_review.py)
+    assert [r for r in _main(recs) if not r.startswith("undef pkg/k.py.")] == ["gap pkg/k.py:6"], (recs, out)
 
 
 def test_an_exception_the_filler_raised_or_one_that_quotes_none_adds_no_record(tmp_path, py):
@@ -280,4 +283,6 @@ def test_a_real_njit_function_holding_the_filler_logs_the_gap(tmp_path, numba_py
     out, recs = _run(numba_py, root, log, env, "test_j.py::" + test)
     assert ("FAILED" if test == "test_scale" else "PASSED") + " test_j.py::" + test in out, out
     assert "__GhostGap__(6)" not in out, out
-    assert _main(recs) == ["gap pkg/k.py:6"], (recs, out)
+    # y, which the hidden line binds, is a global of the reconstruction's code, looked up in the
+    # partial module as running it would (with the default python_files too)
+    assert _main(recs) == ["undef pkg/k.py:y", "gap pkg/k.py:6"], (recs, out)
