@@ -1812,7 +1812,12 @@ def _ghost_ns_removed(args):
         try:
             _g_lstat(a)
         except OSError:
-            _ghost_note("nsinit", _gp.relpath(n, _gp.realpath(_ghost_root)))
+            g = ("nsinit", _gp.relpath(n, _gp.realpath(_ghost_root)))
+            noted = globals().get("_ghost_probes_noted")  # (once, with the use of it: _ghost_use_gap)
+            if noted is None or g not in noted:
+                _ghost_note(*g)
+                if noted is not None:
+                    noted.add(g)
         _ghost_ns_gone.add(n)
     except Exception:
         pass
@@ -2046,6 +2051,8 @@ _ghost_tool_parts = tuple(x.replace("/", _gos.sep) for x in (
 _ghost_pdb = _gp.join(_gp.dirname(_gos.__file__), "pdb.py")
 _ghost_imp = _gp.join(_gp.dirname(_gos.__file__), "imp.py")
 _ghost_pkgutil = _gp.join(_gp.dirname(_gos.__file__), "pkgutil.py")
+_ghost_tempfile = _gp.join(_gp.dirname(_gos.__file__), "tempfile.py")  # (the standard library's, not a module so named)
+_ghost_importlib = _gp.join(_gp.dirname(_gos.__file__), "importlib", "__init__.py")  # (import_module, reload)
 _ghost_pypath_parts = tuple(x.replace("/", _gos.sep) for x in ("/_pytest/_py/", "/py/_path/", "/py/_error.py"))
 _ghost_neutral_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/os.py", "/posixpath.py", "/ntpath.py", "/genericpath.py", "/pathlib.py", "/pathlib/", "/glob.py",
@@ -2063,26 +2070,39 @@ _ghost_load_reads = ("get_data", "get_source", "open_resource")
 # SourceFileLoader's load_module, imp.load_source), the program or a tool (pytest's importlib
 # import mode, which reads its test modules so). The import system's own steps in between act for
 # them, and so does imp (but its find_module, which looks for a module as the import system does).
+# But the import system's own finders make no spec for a file that is not there (a FileFinder lists
+# the directory first): a missing file read under _find_and_load (missing: the caller says so) was
+# named by a finder someone else put on sys.meta_path, the program's (a plugin finder that maps a
+# name to its file) or a library's acting for it, and is read for whoever imported it.
 _ghost_load_steps = ("get_code", "exec_module", "load_module")
 _ghost_by_name = ("_find_and_load", "_find_and_load_unlocked")
-def _ghost_by_importer():
+def _ghost_by_importer(missing=False):
     try:
         f = _gsys._getframe(1)
     except Exception:
         return False
     rootp = _gp.realpath(_ghost_root) + _gos.sep if _ghost_root else None
     load = False  # (past a module's code being read to run it)
+    past = False  # (past the import that read a missing file, up to whoever imported it)
     while f is not None:
         fn = f.f_code.co_filename
+        if past and (fn.startswith(("<frozen importlib", "<frozen zipimport")) or fn == _ghost_importlib):
+            f = f.f_back
+            continue
+        past = False
         if fn == _ghost_here:
             if load:
                 return True  # (a loader of these hooks: the partial loader's get_code, for runpy)
         elif fn.startswith("<frozen "):
             if fn.startswith(("<frozen importlib", "<frozen zipimport")):
                 n = f.f_code.co_name
-                if f.f_code is _ghost_partial_exec or (load and n in _ghost_by_name):
+                if f.f_code is _ghost_partial_exec:
                     return True
-                if n in _ghost_load_steps:
+                if load and n in _ghost_by_name:
+                    if not missing:
+                        return True
+                    load, past = False, True
+                elif n in _ghost_load_steps:
                     load = True
                 elif not load and n not in _ghost_load_reads:
                     return True
@@ -2848,7 +2868,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
         while f is not None:
             c = f.f_code
             fn = c.co_filename
-            if fn.endswith(_gos.sep + "tempfile.py"):
+            if fn == _ghost_tempfile:
                 return None
             if not (fn.startswith("<frozen ") or any(x in fn for x in _ghost_neutral_parts)):
                 break
@@ -2869,7 +2889,9 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             f = f.f_back
         return itself, up
     def _ghost_use_gap(a):
-        # a (an absolute path) is missing where a use needs it: what is logged, once
+        # a (an absolute path) is missing where a use needs it: what is logged, once. A gap by
+        # itself (below a directory whose entries are unknown, a stand-in's __init__.py) whoever
+        # uses it, as for a probe of it (_ghost_used logs the same path gap for a Python's uses)
         rel = _ghost_rel(a)
         gap = None if rel is None else _ghost_absent(rel)
         if gap is None or gap[0] == "nofile":
@@ -2877,13 +2899,34 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             r = _ghost_rel(rp) if rp != a else None
             if r is not None:
                 gap = _ghost_absent(r) or gap
-        if not gap or gap[0] != "nofile":
-            return  # (a gap by itself is logged as such: _ghost_used)
-        if _ghost_may_hold(gap[1]):
-            gap = ("datagap", gap[1])
-        if gap not in _ghost_probes_noted and not _ghost_by_importer():
-            _ghost_probes_noted.add(gap)
-            _ghost_note(*gap)
+        if not gap or gap in _ghost_probes_noted:
+            return
+        if gap[0] == "nofile":
+            if _ghost_may_hold(gap[1]):
+                gap = ("datagap", gap[1])
+            if gap in _ghost_probes_noted or _ghost_by_importer():
+                return
+        _ghost_probes_noted.add(gap)
+        _ghost_note(*gap)
+    def _ghost_rmdir(a):
+        # rmdir of a (an absolute path; a directory here: os.rmdir, a shell's rmdir) removes it only
+        # if it is empty, which is what a listing of it finds (_ghost_list_check): a directory that
+        # may hold more in the real repository than here is a gap, a path gap where it is known to
+        # exist and the reconstruction does not make it (as _ghost_used logs). Not where this
+        # process made it where nothing was (unless a process of the run may have moved there what
+        # the reconstruction lacks), nor below shutil.rmtree, which removes what it holds first
+        rp = _gp.realpath(a)
+        rel = _ghost_rel(rp)
+        if rel is None or _ghost_in_rmtree() or (_ghost_made_here(rp) and not _ghost_absent_off()):
+            return
+        if rel in _ghost_unmade:
+            if ("pathgap", rel) not in _ghost_probes_noted:
+                _ghost_probes_noted.add(("pathgap", rel))
+                _ghost_note("pathgap", rel)
+            return
+        check = globals().get("_ghost_list_check")
+        if check is not None:
+            check(rp)
     def _ghost_use(ev, spots, args, f):
         # the uses the event ev makes (spots: as _ghost_uses has them) of the paths in its args, made
         # by the frame f
@@ -2910,6 +2953,8 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 _ghost_use_gap(up)
             elif how != "put" and ctx[0] and not (_gp.exists(a) if follow else _gp.lexists(a)):
                 _ghost_use_gap(a)
+            elif ev == "os.rmdir" and _gp.isdir(a) and not _gp.islink(a) and not _gosn.listdir(a):
+                _ghost_rmdir(a)  # (one that holds something here fails, as there)
     def _ghost_open_use(p, mode, flags, f):
         # an open of p to write it (the open event's mode and flags): made if missing and kept if
         # there (O_CREAT), made only where nothing is (O_EXCL), made anew (O_TRUNC), or neither (it
@@ -3051,6 +3096,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
         # unless path itself is a gap already. A read of what the real repository may hold there
         # would read it there: a data gap, as a probe or a listing of it is (_ghost_probed,
         # _ghost_list_check; a directory opened to list it too), unless a tool reads its own file
+        # (not the import system: what it reads missing a finder of someone else's named)
         if gap is None or gap[0] == "nofile":
             rp = _gp.realpath(path)
             r = _ghost_rel(rp) if rp != path else None
@@ -3058,7 +3104,7 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 gap = _ghost_absent(r) or gap
         if not gap:
             return
-        if gap[0] == "nofile" and _ghost_may_hold(gap[1]) and not _ghost_by_importer():
+        if gap[0] == "nofile" and _ghost_may_hold(gap[1]) and not _ghost_by_importer(True):
             gap = ("datagap", gap[1])
         _ghost_note(*gap)
     _ghost_track_open_at()
@@ -3203,6 +3249,30 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             return r
     for _gn in ("stat", "lstat", "access", "readlink"):  # (readlink: a probe of a link)
         _ghost_wrap_os(_gn, _GhostProbe)
+    # zipimport.zipimporter looks for the archive its path names through posix.stat, which the
+    # wrappers above do not see: an archive missing here that the program (or a library for it)
+    # makes one of is probed. Not by the import system's path hooks, which make one for each entry
+    # of sys.path, nor by pkgutil.get_importer, which does the same for runpy (it reads the file
+    # itself next: a read) and for pkgutil's walks of the path
+    try:
+        import zipimport as _gzi
+        _g_zi_init = _gzi.zipimporter.__init__
+        def _ghost_zi_init(self, path, *a, **k):
+            try:
+                return _g_zi_init(self, path, *a, **k)
+            except _gzi.ZipImportError:
+                try:  # (no frame calls it when the interpreter asks whether its script is an archive)
+                    c = _gsys._getframe(1).f_code.co_filename
+                    if not (c.startswith("<frozen ") or c == _ghost_pkgutil):
+                        _g_stat(path)
+                except (FileNotFoundError, NotADirectoryError):
+                    _ghost_probed(path, {})
+                except Exception:
+                    pass
+                raise
+        _gzi.zipimporter.__init__ = _ghost_zi_init
+    except Exception:
+        pass
     if _gsys.version_info < (3, 10):
         # importlib.resources.is_resource asks the package's loader, which stats through posix
         import _frozen_importlib_external as _gfx
@@ -5166,7 +5236,7 @@ _GHOST_SH_SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh"))
 _GHOST_SH_WRAPPERS = {
     "nohup": ((), 0), "setsid": ((), 0), "exec": (("-a",), 0), "command": ((), 0), "builtin": ((), 0),
     "nice": (("-n", "--adjustment"), 0), "time": (("-f", "--format", "-o", "--output"), 0),
-    "timeout": (("-s", "--signal", "-k", "--kill-after"), 1), "chrt": ((), 1), "taskset": ((), 1),
+    "timeout": (("-s", "--signal", "-k", "--kill-after"), 1), "chrt": ((), 1), "taskset": ((), 1), "busybox": ((), 0),
     "stdbuf": (("-i", "-o", "-e", "--input", "--output", "--error"), 0),
     "ionice": (("-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"), 0),
     "xargs": (("-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args", "-P",
@@ -5780,9 +5850,38 @@ def _ghost_sh_simple(words, env, sv, cwd, depth):
                 if env is not None:
                     env.pop(v, None)
         return env, cwd
-    if name == "cd":
-        t = argv[1] if len(argv) > 1 else "~"
-        if t is None and len(words) > i + 1 and _ghost_sh_fresh(words[i + 1][1], sv):
+    if name in ("cd", "pushd", "popd"):
+        # cd's operand is past its options (-L, -P, -e, -@, --). pushd goes there too and keeps
+        # where it was for popd to go back to (" dirs": the directories it left, last first; None
+        # if not known), and pushd alone swaps the two; with -n they change only that list, and
+        # one of its entries by number (+1, -0) is not followed here
+        k = 1
+        while (k < len(argv) and argv[k] is not None and argv[k][:1] == "-" and argv[k] != "-"
+               and not argv[k][1:].isdigit()):
+            k += 1
+            if argv[k - 1] == "--":
+                break
+        t = argv[k] if k < len(argv) else "~"
+        back = sv.get(" dirs", ())
+        if name != "cd":
+            if "-n" in argv[1:k]:
+                sv[" dirs"] = None
+                return env, cwd
+            if t is not None and t[:1] in ("+", "-") and t[1:].isdigit():
+                sv[" dirs"], t = None, None
+            elif name == "popd" or k == len(argv):
+                if back == ():
+                    return env, cwd  # (nothing to go back to: it fails)
+                sv[" dirs"] = None if back is None else back[:-1] + ((cwd,) if name == "pushd" else ())
+                if back is not None:
+                    if env is not None:
+                        env = dict(env)
+                        env["OLDPWD"], env["PWD"] = cwd, back[-1]
+                    return env, back[-1]
+                t = None
+            else:
+                sv[" dirs"] = None if back is None else back + (cwd,)
+        if t is None and len(words) > i + k and _ghost_sh_fresh(words[i + k][1], sv):
             if cwd is not None:
                 sv[" known"] = cwd  # (where it was: a way back that is not known leads there)
             if env is not None:
@@ -5810,6 +5909,7 @@ def _ghost_sh_simple(words, env, sv, cwd, depth):
         if cwd is None and not _gp.isabs(t):
             return env, None  # (below a directory made anew)
         d = _gp.normpath(_gp.join(cwd or _gos.sep, t))
+        _ghost_sh_use(d, "self")  # (it fails here where d is missing, and may not there)
         if env is not None:
             env = dict(env)
             env["OLDPWD"], env["PWD"] = cwd, d
@@ -6072,15 +6172,21 @@ def _ghost_ext_missing(args, cwd):
 # The tests of test, [ and [[ that probe the file their operand names (not -t: a descriptor)
 _GHOST_TEST_FILES = frozenset(("-a", "-b", "-c", "-d", "-e", "-f", "-g", "-h", "-k", "-p", "-r", "-s", "-u", "-w",
                                "-x", "-G", "-L", "-N", "-O", "-S"))
+# ls's long options that take a value (its short ones: -I, -T, -w)
+_GHOST_LS_VALUED = ("--block-size", "--format", "--hide", "--ignore", "--indicator-style", "--quoting-style", "--sort",
+                    "--tabsize", "--time", "--time-style", "--width")
 def _ghost_ext_probes(b, args):
     # the words of the program b (a basename: test, [ and [[ the shell's own too) with the words
     # args that name paths it probes: the operand of a file test (-a only where an expression
-    # starts: elsewhere it is "and"), both of -nt, -ot and -ef, and stat's operands
+    # starts: elsewhere it is "and"), both of -nt, -ot and -ef, stat's operands and ls -d's
     if b == "stat":
         return _ghost_opts(args, "c", ("--format", "--printf", "--cached"))[2]
     if b in ("readlink", "realpath"):  # (a link's target, or what is there: but with -m)
         o, v, ops = _ghost_opts(args, "", ("--relative-to", "--relative-base"))
         return [] if "-m" in o or "--canonicalize-missing" in o else ops
+    if b in ("ls", "dir", "vdir"):  # (with -d, what is there: not what a directory holds)
+        o, v, ops = _ghost_opts(args, "ITw", _GHOST_LS_VALUED)
+        return ops if "-d" in o or "--directory" in o else []
     if b not in ("test", "[", "[["):
         return []
     if b != "test" and args and args[-1] == ("]" if b == "[" else "]]"):
@@ -6112,9 +6218,9 @@ def _ghost_ext_removes(b, args, cwd):
             continue
 def _ghost_sh_srcdst(b, args):
     # mv's, cp's and ln's words: (their options, the sources, where they go, whether that is a
-    # directory they go into: True with -t, several sources, a last "/" or ln's one operand, False
-    # with -T, None: as it is then; whether what is at a new name is kept: ln without -f, mv and cp
-    # with -n)
+    # directory they go into: True with -t, several sources or ln's one operand, False with -T,
+    # None: as it is then; whether what is at a new name is kept: ln without -f, mv and cp with
+    # -n). A last "/" makes no directory of what is not one: mv d/ o/ renames d to o there
     o, v, ops = _ghost_opts(args, "tS", ("--target-directory", "--suffix"))
     keep = ("-f" not in o and "--force" not in o) if b == "ln" else ("-n" in o or "--no-clobber" in o)
     into = (v.get("-t", []) + v.get("--target-directory", []))[-1:]
@@ -6123,8 +6229,7 @@ def _ghost_sh_srcdst(b, args):
     if b == "ln" and len(ops) == 1:
         return o, ops, ".", True, keep
     flat = "-T" in o or "--no-target-directory" in o
-    into = len(ops) > 2 or (len(ops) == 2 and (ops[-1] or "").endswith("/"))
-    return o, ops[:-1], (ops[-1] if ops else None), (False if flat else (True if into else None)), keep
+    return o, ops[:-1], (ops[-1] if ops else None), (False if flat else (True if len(ops) > 2 else None)), keep
 def _ghost_sh_there(p, isdir=False):
     # whether p is there (a directory, with isdir) when a command of the line runs, as the commands
     # before it leave it; None if one may have changed the tree in ways not followed here
@@ -6136,6 +6241,31 @@ def _ghost_sh_there(p, isdir=False):
 def _ghost_sh_isdir(p):
     # whether p is a directory when a command of the line runs, as the commands before it leave it
     return bool(_ghost_sh_there(p, True))
+def _ghost_sh_removes(p, rmdir):
+    # whether rm without -r, or unlink (rmdir: rmdir), removes p (an absolute normalized path) when
+    # it runs, as the commands before it in the line leave it, in the real repository as here: what
+    # is there and not a directory (a link to one is not), or for rmdir a directory that holds
+    # nothing. Not what is missing here, which the real repository may hold (a directory rm leaves
+    # there, a full one rmdir leaves: a use of it is logged, _ghost_ext_uses), nor a name a trace
+    # showed only by name (it may be a directory there)
+    q, how = _ghost_sh_then(p)
+    if how not in (None, "made") or not (how == "made" or _gp.lexists(q)):
+        return False
+    if _gp.lexists(q) and _ghost_rel(q) in _ghost_named_rel:
+        return False
+    full = _gp.isdir(q) and not _gp.islink(q)
+    if not rmdir:
+        return not (full or (how == "made" and _ghost_sh_isdir(p)))
+    if not (full or _ghost_sh_isdir(p)):
+        return False
+    me = _gsh_thread.get_ident()
+    if any(e[0] in ("to", "mv", "made") and e[1].startswith(p + _gos.sep) for e in _ghost_sh_evs.get(me, ())):
+        return False  # (a command before it put something in it)
+    try:
+        names = _gosn.listdir(q) if full else []
+    except OSError:
+        return False
+    return len(names) <= 4096 and all(_ghost_sh_there(_gp.join(p, n)) is False for n in names)
 def _ghost_ext_changed(b, args):
     # the names chmod, chown and chgrp change: their operands past the mode or the owner (none
     # with --reference); chmod's mode may look like an option (-x)
@@ -6178,6 +6308,15 @@ def _ghost_ext_uses(b, args, cwd):
         o, v, ops = _ghost_opts(args)
         if not ("-f" in o or "--force" in o):
             spots = [(x, "self") for x in ops]
+        if b == "rmdir" or (b == "rm" and ("-d" in o or "--dir" in o)
+                            and not ("-r" in o or "-R" in o or "--recursive" in o)):
+            # (a directory there is removed only if it is empty: _ghost_rmdir; with -p, the ones
+            # above it in the name too)
+            up = b == "rmdir" and ("-p" in o or "--parents" in o)
+            for x in ops:
+                while x and len(x) <= 4096 and "\0" not in x:
+                    _ghost_sh_rmdir(_gp.normpath(_gp.join(cwd, x)))
+                    x = _gp.dirname(x.rstrip(_gos.sep)) if up else None
     elif b == "tee":
         o, v, ops = _ghost_opts(args)
         spots = [(x, "made" if "-a" in o or "--append" in o else "put") for x in ops]
@@ -6196,6 +6335,20 @@ def _ghost_ext_uses(b, args, cwd):
     for x, how in spots:
         if x and len(x) <= 4096 and "\0" not in x:
             _ghost_sh_use(_gp.normpath(_gp.join(cwd, x)), how)
+def _ghost_sh_rmdir(p):
+    # rmdir of p (an absolute normalized path) by a program of the line, of a directory that is
+    # empty as the commands before it leave it (_ghost_sh_removes: one that holds something fails,
+    # as there), and here before the line ran (_ghost_rmdir: one that may hold more in the real
+    # repository is a gap); not of one the line made where nothing is here
+    check = globals().get("_ghost_rmdir")
+    if check is None or not _ghost_in_ghost:
+        return
+    try:
+        q, how = _ghost_sh_then(p)
+        if how in (None, "made") and _gp.isdir(q) and not _gp.islink(q) and _ghost_sh_removes(p, True):
+            check(q)
+    except Exception:
+        pass
 def _ghost_sh_use(p, how):
     # a use of p (an absolute normalized path) by a program of the line, as the commands before it
     # leave the tree: "self" (p must be there), "made" (p is made, or added to: the directory above
@@ -6265,6 +6418,11 @@ def _ghost_sh_changes(b, args, cwd):
             old = at(x)
             t = _ghost_sh_there(new) if keep else False
             ok = (_ghost_sh_there(_gp.dirname(new), True), sym or _ghost_sh_there(old), None if t is None else not t)
+            if not into and dst.endswith("/"):
+                # (a name that ends in "/" and is no directory takes only a directory, where nothing
+                # is: mv d o/ and cp -r d o/ make o; ln, and a file, fail)
+                t = _ghost_sh_there(new)
+                ok += (b != "ln" and _ghost_sh_there(old, True) and (None if t is None else not t),)
             if False in ok:
                 continue  # (it fails here, or keeps what is there: so it does there, or a gap is logged)
             if None in ok:
@@ -6285,7 +6443,7 @@ def _ghost_sh_changes(b, args, cwd):
             _ghost_sh_note("lost")
         elif b in ("mkdir", "touch", "truncate", "tee"):
             _ghost_sh_note("made", p, b == "mkdir")
-        elif b == "rmdir" or deep or _gp.islink(p) or not _gp.isdir(p):
+        elif deep or _ghost_sh_removes(p, b == "rmdir"):
             _ghost_sh_note("gone", p)  # (rm of a directory, without -r, leaves it there)
     return True
 def _ghost_ext_lists(dirs, deep, cwd, sized=False):
@@ -6468,9 +6626,7 @@ def _ghost_ext_words(b, args, cwd, env=None):
             return refs, [], [], False, False, False
         return none
     if b in ("ls", "dir", "vdir"):
-        o, v, ops = _ghost_opts(args, "ITw", ("--block-size", "--format", "--hide", "--ignore", "--indicator-style",
-                                               "--quoting-style", "--sort", "--tabsize", "--time", "--time-style",
-                                               "--width"))
+        o, v, ops = _ghost_opts(args, "ITw", _GHOST_LS_VALUED)
         sized = (any(x in o for x in ("-l", "-s", "-S", "-g", "-n", "-o", "--size", "--dired"))
                  or any(x in ("long", "verbose", "size") for k in ("--format", "--sort") for x in v.get(k, ())))
         ops = ops or ["."]

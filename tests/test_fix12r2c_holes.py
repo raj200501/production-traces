@@ -171,9 +171,10 @@ def test_a_shell_programs_use_of_a_missing_path_is_a_gap_as_a_pythons_is(tmp_pat
     # mkdir without -p, rm without -f, rmdir, mv's source and where it puts it (a directory there
     # takes it in), ln's (and a hard link's) names, chmod, touch -c, a file added to with >> or
     # opened with <>, and one written in a directory missing here (>& too): where the real
-    # repository may hold the path, a data gap. Quiet: what the line itself removed or made first
-    # (rm -f x; mkdir x), what it writes anew (>, >& a file), mkdir -p, rm -f, and a test of what a
-    # command before it made
+    # repository may hold the path, a data gap. Quiet: what it writes anew (>, >& a file), mkdir
+    # -p, rm -f, and a test of what a command before it made. (rm -f x1; mkdir x1 was quiet, as if
+    # rm -f had removed x1: a directory there it leaves, and mkdir x1 fails there. It is a gap since
+    # the next round: test_a_removal_without_r_of_what_is_missing_here_leaves_it_as_the_line_found_it)
     root, log, env = _setup(tmp_path)
     hits = _run(py, root, env, log,
                 "import subprocess\n"
@@ -186,7 +187,7 @@ def test_a_shell_programs_use_of_a_missing_path_is_a_gap_as_a_pythons_is(tmp_pat
                 "subprocess.run(['rm', 'stale2'])\n")
     assert sorted(hits) == sorted(["datagap build", "datagap stale", "datagap edir", "datagap olddir",
                                    "datagap newdir", "datagap hard1", "datagap hard2", "datagap LINK", "datagap run.sh",
-                                   "datagap stamp", "datagap app.log", "datagap t1", "datagap rw.txt",
+                                   "datagap stamp", "datagap app.log", "datagap x1", "datagap t1", "datagap rw.txt",
                                    "datagap nodir", "datagap stale2"]), hits
 
 
@@ -263,3 +264,159 @@ def test_a_probe_outside_the_tree_is_asked_again_once_the_run_links_it_into_the_
                 "    link(d)\n"
                 "    assert not os.path.exists(os.path.join(d, name + '.csv'))\n")
     assert hits == ["datagap data/a.csv", "datagap data/b.csv", "datagap data/c.csv"], hits
+
+
+# The holes the review of the round above left (each test fails on 499e641): a shell's rm -f of a
+# path missing here was taken as removing it, and rmdir as removing a directory however full; a
+# destination that ends in "/" as a directory to go into; a use of a path below a directory known
+# in part, or of a stand-in's __init__.py, by a shell's program logged nothing; cd and pushd into a
+# directory missing here were no use of it (and pushd, cd's options, kept the words where they were);
+# a module file a finder of the program's named, and an archive a zipimporter looks for, logged
+# "nofile" or nothing; ls -d was no probe; any module named tempfile.py passed for the standard
+# library's; and rmdir of a directory that may hold more in the real repository was no gap.
+
+
+def _line(tmp_path, py, line, **world):
+    # the records of one shell line, run in a reconstruction of its own
+    sub = tmp_path / ("t%d" % len(list(tmp_path.iterdir())))
+    sub.mkdir()
+    root, log, env = _setup(sub, **world)
+    return _run(py, root, env, log, "import subprocess\nsubprocess.run(['bash', '-c', %r], capture_output=True)\n" % line)
+
+
+def test_a_removal_without_r_of_what_is_missing_here_leaves_it_as_the_line_found_it(tmp_path, py):
+    # rm -f of a name missing here removes it in the real repository only where it is no directory
+    # there (rm leaves a directory): what a command after it finds is what the real repository
+    # holds, a data gap where that may be something (docs, docs2, docs3/conf.py; d1, which the
+    # line made as a directory, stays one). What rm removes here (keep.txt), and rm -r, removes in
+    # both
+    root, log, env = _setup(tmp_path)
+    hits = _run(py, root, env, log,
+                "import subprocess\n"
+                "for line in ('rm -f docs; test -d docs', 'rm -f docs2/; ls docs2', 'rm -f docs3; cat docs3/conf.py',\n"
+                "             'mkdir -p d1 && rm -f d1; test -f d1/x', 'rm -f keep.txt; test -f keep.txt',\n"
+                "             'rm -rf docs4; test -d docs4 || ls docs4/a'):\n"
+                "    subprocess.run(['bash', '-c', line], capture_output=True)\n")
+    assert hits == ["datagap docs", "datagap docs2", "datagap docs3/conf.py", "datagap d1/x"], hits
+
+
+def test_a_destination_that_ends_in_a_slash_and_is_no_directory_is_the_new_name_of_a_directory(tmp_path, py):
+    # mv d/ o/ and cp -r d/ o/ make o of d where o is missing (GNU: the "/" asks for a directory,
+    # and d is one): a test of o/table.csv after it finds what the real repository holds at
+    # data/table.csv (data/ is known in part), not o/table.csv missing under a root known whole.
+    # A file, or ln, goes to no such name: the command fails, and data stays as it was
+    world = {"complete_dirs": {".", "pkg"}}
+    assert _line(tmp_path, py, "mv data/ out/ && test -f out/table.csv", **world) == [
+        "nofile out", "datagap data/table.csv"]
+    assert _line(tmp_path, py, "mv data o2/ && cat o2/table.csv", **world) == ["nofile o2", "datagap data/table.csv"]
+    assert _line(tmp_path, py, "cp -r data/ c1/ && test -f c1/table.csv", **world) == [
+        "nofile c1", "dirgap data", "datagap data/table.csv"]
+    assert _line(tmp_path, py, "mv data/known.txt o3/; ls data", **world) == ["nofile o3", "dirgap data"]
+    assert _line(tmp_path, py, "ln -s data l1/; test -f l1/table.csv", **world) == ["nofile l1", "nofile l1/table.csv"]
+
+
+def test_a_shell_programs_use_of_a_path_gap_or_a_stand_ins_init_is_logged_as_a_pythons_is(tmp_path, py):
+    # below a directory known to exist whose entries are unknown (docs, docs2, docs3), a shell's
+    # mkdir, rm and >> log the path gap a Python's os.mkdir, os.remove and append do; the
+    # __init__.py of a stand-in (a package whose own is unknown) used by a Python's append, exclusive
+    # create or chmod, or by a shell's rm or >>, logs "nsinit" as a probe of it does: once, with
+    # its removal
+    from ghostrepo.ghost import write_unknown_inits
+    root, log, env = _setup(tmp_path, open_dirs={"docs", "docs2", "docs3"})
+    for n in range(3, 9):
+        (root / ("pkg%d" % n)).mkdir()
+        (root / ("pkg%d" % n) / "m.py").write_text("X = 1\n")
+    write_unknown_inits(str(root))
+    hits = _run(py, root, env, log,
+                "import os, subprocess\n"
+                "for line in ('mkdir docs/x', 'rm docs2/old.txt', 'echo x >> docs3/log', 'rm pkg7/__init__.py',\n"
+                "             'echo >> pkg8/__init__.py'):\n"
+                "    subprocess.run(['bash', '-c', line], capture_output=True)\n"
+                "open('pkg4/__init__.py', 'a').close()\n"
+                "open('pkg5/__init__.py', 'x').close()\n"
+                "for f, a in ((os.chmod, ('pkg6/__init__.py', 0o644)), (os.path.exists, ('pkg3/__init__.py',)),\n"
+                "             (os.remove, ('pkg3/__init__.py',))):\n"
+                "    try:\n        f(*a)\n    except OSError:\n        pass\n")
+    assert hits == ["pathgap docs", "pathgap docs2", "pathgap docs3", "nsinit pkg7", "nsinit pkg8", "nsinit pkg4",
+                    "nsinit pkg5", "nsinit pkg6", "nsinit pkg3"], hits
+
+
+def test_cd_and_pushd_into_a_directory_missing_here_is_a_use_of_it(tmp_path, py):
+    # cd fails here where the real repository may hold the directory (the line goes on another way
+    # there: || exit 3), whatever its options; pushd too, and the words after pushd and popd are
+    # taken where they go (cat core.py after pushd .. reads ./core.py, which the real repository
+    # may hold, not pkg/core.py here)
+    root, log, env = _setup(tmp_path)
+    hits = _run(py, root, env, log,
+                "import subprocess\n"
+                "for line in ('if cd docs4; then :; fi', 'cd docs5 || exit 3', 'pushd docs6', 'cd -- docs7',\n"
+                "             'cd -P docs8 && ls', 'cd -- data && cat keep.txt',\n"
+                "             'cd pkg && pushd .. >/dev/null && cat core.py',\n"
+                "             'pushd pkg >/dev/null && popd >/dev/null && cat core2.py'):\n"
+                "    subprocess.run(['bash', '-c', line], capture_output=True)\n")
+    assert hits == ["datagap docs4", "datagap docs5", "datagap docs6", "datagap docs7", "datagap docs8",
+                    "datagap docs8", "datagap data/keep.txt", "datagap core.py", "datagap core2.py"], hits
+
+
+def test_a_module_a_finder_of_the_programs_names_and_an_archive_a_zipimporter_looks_for_are_data_gaps(tmp_path, py):
+    # a finder the program puts on sys.meta_path names a plugin's file by the module's name: the
+    # real repository may hold plugins/plugin_x.py, and the import fails here ("nofile" was
+    # logged, as for the import system's own look); a zipimporter of dist/pkg.zip finds no archive
+    # (nothing was logged). Quiet: the import system's path hooks for an archive on sys.path, and
+    # the interpreter's own look at its script; runpy.run_path logs its read once
+    root, log, env = _setup(tmp_path)
+    r = subprocess.run([py, "-c", "print(1)"], cwd=root, env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    hits = _run(py, root, env, log,
+                GAPS +
+                "import importlib, importlib.util, runpy, zipimport\n"
+                "class Finder:\n"
+                "    def find_spec(self, name, path=None, target=None):\n"
+                "        if name.startswith('plugin_'):\n"
+                "            return importlib.util.spec_from_file_location(name, os.path.join('plugins', name + '.py'))\n"
+                "sys.meta_path.insert(0, Finder())\n"
+                "gap('plugins/plugin_x.py', importlib.import_module, 'plugin_x')\n"
+                "try:\n    gap('dist/pkg.zip', zipimport.zipimporter, 'dist/pkg.zip')\n"
+                "except zipimport.ZipImportError:\n    pass\n"
+                "gap('tools/build.py', runpy.run_path, 'tools/build.py')\n"
+                "sys.path.insert(0, 'dist/other.zip')\n"
+                "try:\n    importlib.import_module('zmod')\nexcept ImportError:\n    pass\n")
+    assert hits == ["datagap plugins/plugin_x.py", "datagap dist/pkg.zip", "datagap tools/build.py"], hits
+
+
+def test_a_module_of_the_repository_named_tempfile_is_not_the_standard_librarys(tmp_path, py):
+    # the standard library's tempfile picks a name of its own wherever it makes a file (quiet), but
+    # a module of the repository that happens to be named tempfile.py is the program: its append to
+    # a log the real repository may hold is a data gap, as any other module's is
+    root, log, env = _setup(tmp_path)
+    (root / "mylib").mkdir()
+    (root / "mylib" / "__init__.py").write_text("")
+    for n in ("tempfile", "tmpf"):
+        (root / "mylib" / (n + ".py")).write_text("def use(p):\n    open(p, 'a').close()\n")
+    hits = _run(py, root, env, log,
+                "import os, sys, tempfile\n"
+                "sys.path.insert(0, '.')\n"
+                "from mylib import tempfile as tf, tmpf\n"
+                "tmpf.use('app1.log')\n"
+                "tf.use('app2.log')\n"
+                "os.close(tempfile.mkstemp(dir='data')[0])\n"
+                "tempfile.mkdtemp(dir='data')\n")
+    assert hits == ["datagap app1.log", "datagap app2.log"], hits
+
+
+def test_ls_d_is_a_probe_and_rmdir_of_a_directory_that_may_hold_more_there_is_a_gap(tmp_path, py):
+    # ls -d (and ls -ld) asks what is there, as stat does; busybox runs rm as rm. rmdir removes a
+    # directory only if it is empty, which a listing finds: one that is empty here (data, after its
+    # one known file is removed, by a Python or a shell) may hold more there, a gap; one that holds
+    # something here fails there too (quiet), and so does what the line made empty itself
+    root, log, env = _setup(tmp_path)
+    hits = _run(py, root, env, log,
+                "import os, subprocess\n"
+                "for line in ('ls -d A28', 'ls -ld A29', 'ls -d keep.txt pkg', 'busybox rm f2', 'rmdir data',\n"
+                "             'rm -d data', 'mkdir -p e2; rmdir e2'):\n"
+                "    subprocess.run(['bash', '-c', line], capture_output=True)\n"
+                "os.remove('data/known.txt')\n"
+                "os.rmdir('data')\n")
+    assert hits == ["datagap A28", "datagap A29", "datagap f2", "dirgap data"], hits
+    assert _line(tmp_path, py, "rm data/known.txt; rmdir data") == ["dirgap data"]
+    assert _line(tmp_path, py, "rmdir docs; test -d docs", open_dirs={"docs"}) == ["pathgap docs"]
