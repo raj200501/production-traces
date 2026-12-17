@@ -1,0 +1,35 @@
+# Held-out validation: the run
+
+Harness: frozen at 77d100a (results/heldout_freeze.txt), run from an archive of 26720dd, the commit
+that records the freeze; the archive's files matched the record's hashes before anything was
+extracted.
+
+Inputs: extracted once, at the start (2026-12-17 03:03:25 to 03:03:37 UTC), with the frozen
+extractor: 115 tasks, 4,893 trajectories, in 116 files (order.json and one file per task). Their
+list of sha256 hashes hashes to bb7cc97aec3720b29751afc74aca0347cb4bf8d1b60a29d88e90f5c579b59f1a.
+order.json lists the tasks of results/heldout_tasks.json, in its order.
+
+Run: python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2, from
+2026-12-17 03:03:37 to 08:19:35 UTC, exit code 0, in one launch (no restart, no result that did not
+parse). Free disk space, logged every minute, never fell below 31,345 MiB.
+
+Re-run rules (results/heldout_protocol.md, Running): none applied, so every task ran once.
+- 5 tasks did not install, and 10 did not reproduce. No install log among them shows a request to a
+  package index or a download that failed, or a full disk (a search for network errors matched one
+  line, "line 503" in a Python traceback). The 5 installs failed on the task itself:
+  BlueBrain/atlas-densities-25: no set of dependencies satisfies its requirements (both resolutions);
+  jd/tenacity-164: its setup.cfg does not parse ("error in setup command");
+  linkml/linkml-1772: its build takes its version from git, and the checkout has no .git;
+  robotpy/robotpy-cppheaderparser-44: its build reads a version.py the checkout does not have;
+  scikit-hep/hist-247: no set of dependencies satisfies its requirements, and a pybind11 extension
+  does not compile.
+- Free disk space never fell below 1 GiB.
+
+Outputs, with the paths of this machine replaced by OUT_HELDOUT, GHOST_WORK and UV_CACHE:
+- results/heldout_report.txt and .json: python scripts/heldout_report.py OUT_HELDOUT/ --tasks
+  results/heldout_tasks.json (the protocol's measures)
+- results/heldout_fidelity.json: python scripts/analyze_dyn.py OUT_HELDOUT/ (every regime)
+- results/heldout_table.md: python scripts/dyn_table.py on it
+- results/heldout_silent.txt: python scripts/dyn_silent.py OUT_HELDOUT/ (every silent error, every
+  stopped run, every run that touched the real checkout)
+- results/figures/heldout_fidelity.png

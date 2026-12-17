@@ -1,0 +1,1100 @@
+{
+ "out_dir": "OUT_HELDOUT",
+ "task_list": {
+  "path": "results/heldout_tasks.json",
+  "listed": 115,
+  "no_result": [],
+  "died": [],
+  "not_listed": []
+ },
+ "results_found": 115,
+ "tasks": {
+  "attempted": 115,
+  "done": 100,
+  "stages": {
+   "done": 100,
+   "install": 5,
+   "validated": 10
+  },
+  "not_installed": [
+   "BlueBrain__atlas-densities-25",
+   "jd__tenacity-164",
+   "linkml__linkml-1772",
+   "robotpy__robotpy-cppheaderparser-44",
+   "scikit-hep__hist-247"
+  ],
+  "not_reproduced": [
+   "alephdata__followthemoney-871",
+   "asottile__setup-cfg-fmt-48",
+   "clarketm__wait-for-it-26",
+   "googleapis__python-datastore-115",
+   "googleapis__python-spanner-316",
+   "mahmoud__boltons-205",
+   "mozilla__bleach-434",
+   "python-cmd2__cmd2-1069",
+   "python__cherry-picker-110",
+   "urllib3__urllib3-1692"
+  ],
+  "real_stopped": [],
+  "worker_died": [],
+  "errors": [],
+  "test_patch_failed": [],
+  "other": [],
+  "candidates": 1016,
+  "candidates_real_pass": 476,
+  "interpreters": {
+   "3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]": 100
+  },
+  "candidates_not_applied": 2,
+  "candidates_real_stopped": [
+   [
+    "PyCQA__pyflakes-745",
+    "fc13fc31aa324baccaad86c12fd62c4a",
+    "timeout"
+   ],
+   [
+    "pedrokiefer__aiostomp-17",
+    "ccc7d438d85d7548af81519251947f2e",
+    "timeout"
+   ]
+  ],
+  "candidates_drawn": 1018,
+  "candidates_rc_unrecorded": 0,
+  "candidates_rc_unrecorded_list": [],
+  "excluded_degenerate_footprint": {}
+ },
+ "excluded_degenerate": [],
+ "leak_runs": {
+  "control_full": 10,
+  "fp_base": 10,
+  "fp_base+trace_f0": 10,
+  "fp_base_files": 10,
+  "fp_base_funcs": 10,
+  "fp_both": 10,
+  "fp_both_funcs": 10,
+  "fp_both_funcs_nofacts": 10,
+  "fp_gold": 10,
+  "fp_gold_files": 10,
+  "stitch_all": 10,
+  "stitch_files": 10,
+  "trace_f0": 10,
+  "trace_f0_facts": 10,
+  "trace_f0_files": 10,
+  "trace_f1": 10,
+  "trace_s0": 10
+ },
+ "leak_list": [
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "control_full",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_files",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f0_facts",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_f1",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "trace_s0",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_all",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "stitch_files",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base+trace_f0",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_funcs",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_both_funcs_nofacts",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_base_files",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "base"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "gold"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "10b02482f504843c7435d85364c52fbe"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "10e5122eceb55277690f370b7f31faf9"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "11756e1f0f359608b7fec3d3b7d2b128"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "840ba1055f4a5c894e9165baca0d1e41"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "e25578e4f9d3adf81fd880f832da5202"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "e5ab17539fc641029495000bdf1e2d00"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "f4b4aa4af8bb34bee5a52c24a0a95673"
+  ],
+  [
+   "googleapis__python-bigquery-66",
+   "fp_gold_files",
+   "f5da6f9202cf93381e5ccef623903bb6"
+  ]
+ ],
+ "stopped_runs": {
+  "fp_base": 14,
+  "fp_gold": 14,
+  "fp_both": 14,
+  "fp_base+trace_f0": 14,
+  "fp_base_funcs": 25,
+  "fp_both_funcs": 25,
+  "fp_both_funcs_nofacts": 25
+ },
+ "silent_all_reconstructions": {
+  "silent": 86,
+  "verdicts": 5848,
+  "rate": [
+   0.014705882352941176,
+   0.0009519921533185503,
+   0.06328630009075857
+  ],
+  "silent_FR": 85,
+  "silent_FA": 1,
+  "tasks_with_silent": [
+   "PMEAL__porespy-809",
+   "PyCQA__flake8-1726",
+   "benmoran56__esper-81",
+   "geopandas__geopandas-1336",
+   "ilevkivskyi__com2ann-21",
+   "keleshev__schema-247",
+   "planetlabs__planet-client-python-768"
+  ],
+  "task_rate": [
+   0.07216494845360824,
+   0.02950516545735962,
+   0.14304845576806904
+  ],
+  "tasks_answered": 97,
+  "stopped": 131
+ },
+ "silent_control_full": {
+  "silent": 0,
+  "verdicts": 995,
+  "rate": [
+   0.0,
+   0.0,
+   0.03694198703519287
+  ],
+  "silent_FR": 0,
+  "silent_FA": 0,
+  "tasks_with_silent": [],
+  "task_rate": [
+   0.0,
+   0.0,
+   0.03694198703519287
+  ],
+  "tasks_answered": 98,
+  "stopped": 0
+ },
+ "fp_both_funcs": {
+  "n_tasks": 100,
+  "silent": {
+   "silent": 10,
+   "verdicts": 816,
+   "rate": [
+    0.012254901960784314,
+    0.0,
+    0.06413149676659348
+   ],
+   "silent_FR": 10,
+   "silent_FA": 0,
+   "tasks_with_silent": [
+    "PMEAL__porespy-809",
+    "geopandas__geopandas-1336"
+   ],
+   "task_rate": [
+    0.023255813953488372,
+    0.002828900509723313,
+    0.08149444952261245
+   ],
+   "tasks_answered": 86,
+   "stopped": 25
+  },
+  "n_excluded_degenerate_footprint": 0,
+  "coverage": [
+   0.8031496062992126,
+   0.711659506975039,
+   0.8759393984139661
+  ],
+  "answered": 816,
+  "graded": 1016,
+  "strict_FR": [
+   0.12394957983193278,
+   0.06172839506172839,
+   0.20491293086876652
+  ],
+  "strict_FR_counts": [
+   59,
+   476
+  ],
+  "validated_envs": 90,
+  "validated_FA_counts": [
+   0,
+   486
+  ],
+  "validated_FA": [
+   0.0,
+   0.0,
+   0.04015891961577464
+  ],
+  "validated_tasks_with_FA": 0,
+  "refused": 1,
+  "stopped": 25
+ },
+ "trace_f0": {
+  "n_tasks": 100,
+  "silent": {
+   "silent": 0,
+   "verdicts": 0,
+   "rate": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "silent_FR": 0,
+   "silent_FA": 0,
+   "tasks_with_silent": [],
+   "task_rate": [
+    NaN,
+    NaN,
+    NaN
+   ],
+   "tasks_answered": 0,
+   "stopped": 0
+  },
+  "n_excluded_degenerate_footprint": 0,
+  "coverage": [
+   0.0,
+   0.0,
+   0.03621669264517641
+  ],
+  "answered": 0,
+  "graded": 1016,
+  "strict_FR": [
+   1.0,
+   0.9637833073548235,
+   1.0
+  ],
+  "strict_FR_counts": [
+   476,
+   476
+  ],
+  "validated_envs": 1,
+  "validated_FA_counts": [
+   1,
+   4
+  ],
+  "validated_FA": [
+   0.25,
+   1.8811553154727464e-07,
+   0.9942654688666533
+  ],
+  "validated_tasks_with_FA": 1,
+  "refused": 1,
+  "stopped": 0
+ }
+}
