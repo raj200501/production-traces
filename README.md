@@ -982,7 +982,12 @@ dataset records as failing: 7 had logged a main-tier record, and the other 3 (in
 `fp_base_files` and `fp_gold_files`) were rejects that the analysis had counted as right verdicts.
 That candidate's run in the real checkout also lasted 120 seconds, as long as the timeout, and gave
 no test outcome; the audit did not record the rc of a candidate's real run (none of the 1,224
-records holds one), so the analysis still grades the candidate as failing.
+records holds one), so the analysis still grades the candidate as failing. `dyn_extract.py` keeps a
+task's trajectories in the dataset's order from `148c096` on; before, it kept the order its queries
+and worker processes happened to give, and `dyn_run.py` draws a task's trace sources by their
+position and its candidates after them, so an extraction now of the audit's tasks can draw other
+sources and candidates in some tasks than the audit did (each task's trajectories are the same; on
+the 17 tasks of the smoke run, the order differs in 1).
 
 ```
 pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment,
@@ -1012,6 +1017,11 @@ python scripts/analyze_ask.py ASK_OUT/ ask_results.json
 # red team: each repro prints the real run, the reconstruction's run and the signals it logged
 for f in redteam/*/*.py; do python "$f"; done
 python scripts/redteam_classbody_prevalence.py TASKS/ results/redteam_classbody_prevalence.json
+
+# held-out validation (results/heldout_protocol.md; the frozen harness: results/heldout_freeze.txt)
+python scripts/dyn_extract.py eligible.json TASKS_HELDOUT/ --ids results/heldout_tasks.json
+python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2
+python scripts/heldout_report.py OUT_HELDOUT/ --tasks results/heldout_tasks.json
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json

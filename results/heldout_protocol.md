@@ -17,6 +17,13 @@ the audit's own rule (`scripts/dyn_extract.py`'s `choose`). That gives 115 tasks
 repositories. They are the eligible tasks that ranked below the audit's: most have fewer distinct
 agent patches (2 to 6 passing and 2 to 6 failing, against 6 and 6 for most audit tasks).
 
+The static study, before this protocol (2026-12-09 and 2026-12-10), parsed the trajectories of
+every task of `results/instances.json` whose repository it fetched (1,372 tasks), these 115 among
+them: it compared the lines their agents witnessed with the base commit and with what the gold and
+test patches change (`scripts/static_metrics.py`), and its numbers (`results/static_summary.json`)
+count them. It built, ran and graded nothing. The freeze record (`results/heldout_freeze.txt`)
+lists what else touched held-out data before the run.
+
 Tasks are extracted with `python scripts/dyn_extract.py ELIGIBLE TASKS_HELDOUT/ --ids
 results/heldout_tasks.json` and graded with the audit's command:
 `python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT/ --workers 4 --timeout-scale 2`.
@@ -50,6 +57,29 @@ run starts. Between freezing and reporting, no change is used for the held-out n
 `scripts/dyn_extract.py`, `scripts/dyn_run.py`), or to those that compute what is reported
 (`scripts/analyze_dyn.py`, `scripts/dyn_silent.py`, `scripts/heldout_report.py`).
 
+## Running
+
+The run starts with no `OUT_HELDOUT/`. `TASKS_HELDOUT/` is extracted once, when the run starts, and
+the hashes of its files are kept beside it; every later start of the run uses it as it is, after
+checking them. `scripts/dyn_extract.py` keeps a task's trajectories in the dataset's order, so an
+extraction of the same tasks again gives the same files. A run started again after it stopped first
+deletes each result that does not parse (a file written just before the machine stops can come back
+empty, and `dyn_run.py` takes any file there for a result), then runs the same command, which keeps
+the other results and runs every task with none.
+
+Fixed in advance, for failures of the machine rather than of the harness:
+
+- A task left out because an install failed (stage `install`, or not reproducing after a reinstall
+  that failed), whose install log in its result shows that a request to a package index or a
+  download failed (refused, reset, timed out or answered with an HTTP error) or that the disk was
+  full (`No space left on device`), is run once more, its result deleted first, after the run. The
+  second result stands.
+- The free disk space is logged every minute while the run lasts. If it falls below 1 GiB, every
+  task that was running then (from its result's time and duration) is run once more, its result
+  deleted first, once space is freed after the run. The second result stands.
+
+The results list every task run more than once, with the reason, and its first result.
+
 ## What is reported
 
 The same analysis as the audit's (`scripts/analyze_dyn.py`, `scripts/dyn_silent.py`), for every
@@ -71,18 +101,24 @@ its session ends; the interpreter can then wait at exit for a thread a test left
 by its record. Stopped runs are counted apart from the abstentions on a main-tier record; coverage
 (2) is the share of graded candidate runs given a verdict, so a stopped run lowers it.
 
-Every rate carries the audit's task-clustered interval (`boot_ci` in `scripts/analyze_dyn.py`): the
-smallest interval that holds two 95% intervals. One is the percentile bootstrap that resamples tasks
-whole, 2,000 times with seed 0 (for the pooled rate, a task with every regime it was graded in).
-The other is the exact (Clopper-Pearson) interval with each task as one trial and the rate times the
-number of tasks as the events. The share of tasks with a silent error carries the exact interval,
-each task one trial.
+Every rate the report gives (`scripts/heldout_report.py`: the four measures, and each regime's
+silent-error rate) carries the audit's task-clustered interval (`boot_ci` in
+`scripts/analyze_dyn.py`): the smallest interval that holds two 95% intervals. One is the percentile
+bootstrap that resamples tasks whole, 2,000 times with seed 0 (for the pooled rate, a task with
+every regime it was graded in). The other is the exact (Clopper-Pearson) interval with each task as
+one trial and the rate times the number of tasks as the events. The share of tasks with a silent
+error carries the exact interval, each task one trial, out of the tasks given a verdict, whose
+number the report gives. The other numbers of `scripts/analyze_dyn.py` are given as in the audit:
+its other rates carry the same interval, its selection-effect statistics a bootstrap that resamples
+tasks (`boot_stat`), and its shares of tasks whose environment is valid, of the tests kept and of
+the repository disclosed none.
 
 The report also lists each regime the analysis leaves out of a task (one built from a degenerate
 footprint), each run that touched the real checkout, the candidate runs that were stopped (per
 regime), the candidates whose real run was stopped, the candidates whose record holds no rc of their
-real run, the tasks whose real base or gold run was stopped, the tasks whose process died, and the
-listed tasks with no result.
+real run, the tasks whose real base or gold run was stopped, the tasks whose process died, the
+listed tasks with no result, and the results of tasks the list does not hold, which it does not
+grade.
 
 Every silent error is listed and its cause investigated. A hole found here may be fixed afterwards,
 but the held-out numbers stay those of the frozen harness; any re-run after a fix is reported
@@ -108,10 +144,10 @@ been run since. Reviews of the grading code changed what is reported as follows.
 - The silent-error rates (1) and the validated pipeline's false accepts (4) carry the audit's
   task-clustered interval, and the pooled rate resamples a task with every regime it was graded in.
   Before, they carried an exact interval that took every verdict as an independent trial.
-- The task-clustered interval, which every rate now carries, holds the exact interval with each task
-  as one trial and the rate times the number of tasks as the events, as well as the percentile
-  bootstrap's. Before, it was the bootstrap's alone, or the exact one when no task had an event or
-  every unit was one. The bootstrap had zero width when every task had the same rate, and it
+- The task-clustered interval, which every rate of the report now carries, holds the exact interval
+  with each task as one trial and the rate times the number of tasks as the events, as well as the
+  percentile bootstrap's. Before, it was the bootstrap's alone, or the exact one when no task had
+  an event or every unit was one. The bootstrap had zero width when every task had the same rate, and it
   narrowed when an event was found: on the audit's results, `trace_f0`'s 6 silent errors in 85
   verdicts, all in one of the 8 tasks with a verdict, had 0 to 21%, where no silent error in those
   tasks gives 0 to 37%. They now have 0 to 46%.
@@ -344,4 +380,22 @@ been run since. Reviews of the grading code changed what is reported as follows.
   may not take place where the line was too, scopes a `case` in a subshell, and takes no repository
   to be missing after a program that ran earlier in the line; `find -exec rm` reads nothing, and a
   loop over plain words reads only those words (before, each of these logged nothing where the
-  real run can differ, or logged where it cannot).
+  real run can differ, or logged where it cannot). On the 17 development tasks of the smoke run,
+  the harness at `924183a` gives the same verdict as at `e532eb4` in each of the 4,046 runs of the
+  regimes (17 regimes, each with 204 candidates and the tasks' base and gold runs), with the same
+  kinds of main-tier record; the test outcomes differ in 2 runs, of one candidate's retry test
+  (failed in `fp_base` and `fp_gold` at `e532eb4`, passed at `924183a`, as in the control; the
+  candidate fails either way). The abstaining grader gives the same 1,273 verdicts in the
+  reconstructions at both commits, none of them a silent error. `ghostrepo/`, `scripts/dyn_run.py`
+  and `scripts/common.py` are the same at the freeze as at `924183a`.
+- The report grades only the tasks of the list it is given (`--tasks`) and lists the results of any
+  other task as not graded (before, it graded them with the listed ones); it gives the number of
+  tasks given a verdict that each share of tasks with a silent error is out of, and lists by name
+  each run that touched the real checkout and each candidate whose record holds no rc of its real
+  run (before, it counted them); and `scripts/dyn_silent.py` names the run of each such touch it
+  lists (`148c096`). `scripts/dyn_extract.py` keeps a task's trajectories in the dataset's order, by
+  file and then by row (`148c096`). Before, it kept the order its queries and worker processes
+  happened to give, which two extractions of the same tasks need not share, and `dyn_run.py` draws
+  the trace sources by their position and the candidates after them. On the 17 tasks of the smoke
+  run, two extractions now give the same files, holding the same trajectories as the extraction the
+  smoke runs used, in another order in 1 task.
