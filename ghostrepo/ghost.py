@@ -59,8 +59,12 @@ DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated
 # the line it stands at (``def __ghost_fn_n__``, a parameter ``__ghost_pn__``). Group 1 is the
 # ``__file__``, the line group 2 or 3. The hooks log a quote that an exception pytest reports holds
 # (_ghost_quoted), the runner one the output shows (runner.lost_records). A stub module is no
-# filler: its import logs, and a read of it is a read of data.
-FILLER_QUOTE = r"(?:__GhostGap__|__ghost_[a-z_]+__)\((__file__,\s*)?(\d+)\)|__ghost_(?:fn_|p)(\d+)__"
+# filler: its import logs, and a read of it is a read of data. A hook's name is words joined by
+# single underscores, and so is the name here: a name of any letters and underscores would run on
+# through the names after it where nothing parts them (``__ghost___ghost_...``), tried from each
+# of them to the end of the run, a time that grows with the square of the run's length, in a
+# message or an output that can be long.
+FILLER_QUOTE = r"(?:__GhostGap__|__ghost_[a-z]+(?:_[a-z]+)*__)\((__file__,\s*)?(\d+)\)|__ghost_(?:fn_|p)(\d+)__"
 
 
 def _unterminated_string(ex: tokenize.TokenError) -> bool:
@@ -4297,7 +4301,11 @@ def _ghost_quoted(exc):
         import re
         _ghost_quote = re.compile(_ghost_fillers)
         _ghost_raised = re.compile(r"(?m)^(?:\w+\.)*__GhostGap__(?::|$)")  # a traceback's last line
-        _ghost_refs = re.compile(r'File "([^"\n]+)", line (\d+)|([^\s"\'()<>\[\]]+\.py):(\d+)')
+        # a linter's path starts a word (one found from inside a word is found from its start):
+        # tried from inside words too, it would be tried from each character of a long word (a
+        # literal's repr, a blob) to the word's end, a time that grows with the square of the
+        # word's length, here in pytest's report
+        _ghost_refs = re.compile(r'File "([^"\n]+)", line (\d+)|(?<![^\s"\'()<>\[\]])([^\s"\'()<>\[\]]+\.py):(\d+)')
     texts = {}
     def lines(p):
         if p not in texts:
