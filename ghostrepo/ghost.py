@@ -2018,11 +2018,12 @@ def _ghost_by_importer():
 # may be a directory: changelog.d, conda.recipe), is a gap wherever it is probed, read, listed, run
 # or used otherwise ("pathgap"), and so is the __init__.py of a package that the stand-ins above
 # import as a namespace ("nsinit"). Any other missing path may be missing from the real repository
-# too: programs probe for optional files all the time ("nofile", the lowest tier). But a program
-# that reads one (opens it to read, runs it) where the real repository may hold it would read there
-# what the reconstruction does not know, as from a file it has in part: that read is a data gap
-# (_ghost_may_hold). Tests are copied whole; caches and package metadata are not the
-# reconstruction's to know.
+# too: programs look for optional files all the time ("nofile", the lowest tier). But a program
+# that probes one (os.path.exists, a library looking for its configuration file) or reads one
+# (opens it to read, runs it) where the real repository may hold it would find there what the
+# reconstruction does not know, and go another way, as with a file it has in part: that probe or
+# read is a data gap (_ghost_may_hold). Tests are copied whole; caches and package metadata are not
+# the reconstruction's to know.
 _g_stat, _g_lstat, _g_access = _gos.stat, _gos.lstat, _gos.access  # unwrapped (see below)
 class _GhostOsFunc:
     # A function of os that the hooks wrap (the probes below; a footprint's os.stat): an object, not
@@ -2361,11 +2362,11 @@ def _ghost_absent(rel):
         return None
     return "nofile", rel
 # The paths under the root this process removed (os.remove of a file, shutil.rmtree of a directory,
-# as the call found them), each with the directory it was removed from: missing afterwards in the
-# real repository too, whatever it held there, as long as nothing is there again (a move, a link
-# or a copy, by this process or another, may have put there what the reconstruction lacks) and the
-# directory above it is the same one. A directory removed otherwise may not be empty there, and
-# the call fail.
+# as the call found them), or a program it ran (rm, unlink: _ghost_ext_removes), each with the
+# directory it was removed from: missing afterwards in the real repository too, whatever it held
+# there, as long as nothing is there again (a move, a link or a copy, by this process or another,
+# may have put there what the reconstruction lacks) and the directory above it is the same one. A
+# directory removed otherwise may not be empty there, and the call fail.
 _ghost_gone = {}
 def _ghost_still_gone(r):
     try:
@@ -2379,7 +2380,7 @@ def _ghost_still_gone(r):
         return False
     return (st.st_dev, st.st_ino) == _ghost_gone[r]
 def _ghost_may_hold(rel):
-    # whether the real repository may hold rel, a missing path whose probe is no gap ("nofile"): not
+    # whether the real repository may hold rel, a missing path that is no gap by itself ("nofile"): not
     # if this process or the patch removed it or what is above it, nor if the deepest path above it
     # that is here is a directory the reconstruction has whole or a regular file
     # (_ghost_known_absent), nor if it is at or below a path the verifier footprint's run found
@@ -2818,9 +2819,9 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
         # A read of path (absolute) where nothing is, or a link to nothing; gap: what
         # _ghost_absent says of path itself (None outside the tree). Where the path leads through
         # the links on it decides (a link a run made, in the tree or outside it, to a file there),
-        # unless path itself is a gap already. A read, not a probe, of what the real repository
-        # may hold there would read it there: a data gap (a directory opened to list it is a
-        # listing, and a tool's own file is not data)
+        # unless path itself is a gap already. A read of what the real repository may hold there
+        # would read it there: a data gap, as a probe of it is (_ghost_probed; a directory opened
+        # to list it is a listing, and a tool's own file is not data)
         if gap is None or gap[0] == "nofile":
             rp = _gp.realpath(path)
             r = _ghost_rel(rp) if rp != path else None
@@ -2869,6 +2870,20 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
         if len(_ghost_probes_done) >= 4096:
             _ghost_probes_done.clear()
         _ghost_probes_done.add(a)
+    # A probe decides what the program does as a read does, whoever makes it: the program's own code,
+    # or a library that looks on its behalf (a plotting library for a configuration file in the
+    # working directory, a compiler for its own, a test plugin for coverage's, pkgutil for a .pkg
+    # file), all of which are the program here (_ghost_by_importer). So a probe that finds missing a
+    # path the real repository may hold is a data gap, as such a read is (_ghost_missing_read), and
+    # where the path leads through the links on it decides. Quiet are the tools that probe for their
+    # own ends, where the harness gives the answer or it decides nothing a verdict rests on: the
+    # import system, the test runner (its configuration and conftest files, which every regime has
+    # whole: VERIFIER_FILES in cli.py, HARNESS in scripts/dyn_run.py), coverage measuring, source
+    # display and package metadata; and so are these hooks' own probes. Module files are the module
+    # machinery's, whoever looks for one (imp.find_module does for pytest before 5): a missing .py
+    # or .pyc logs nothing here, a compiled module no more than "nofile".
+    import _imp as _gimp
+    _ghost_ext_mods = tuple(_gimp.extension_suffixes())
     def _ghost_probed(p, k):
         try:
             if isinstance(p, int) or k.get("dir_fd") is not None:
@@ -2885,8 +2900,8 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
             if a in _ghost_probes_done:
                 return
             rel = _ghost_rel(a)
-            gap = rel is not None and _ghost_absent(rel)
-            if not gap or gap in _ghost_probes_noted:
+            gap = _ghost_absent(rel) if rel is not None else None
+            if gap is None and a.endswith((".py", ".pyc")) or gap and gap[0] != "nofile" and gap in _ghost_probes_noted:
                 _ghost_probes_settle(a, rel)
                 return
             f = _gsys._getframe(2)  # who called the wrapper, past the path libraries (frozen in 3.11+)
@@ -2895,9 +2910,24 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 f = f.f_back
             if f is None or f.f_code.co_filename == _ghost_here or _ghost_pytest_aside(f):
                 return  # these hooks probing (a submodule's file, a manifest), or pytest looking aside
-            if gap[0] != "nofile" or not _ghost_by_importer():
+            if gap is None or gap[0] == "nofile":
+                rp = _gp.realpath(a)
+                r = _ghost_rel(rp) if rp != a else None
+                if r is not None:
+                    gap = _ghost_absent(r) or gap
+                if gap is None:
+                    _ghost_probes_settle(a, rel)
+                    return
+                if gap[0] == "nofile":
+                    if _ghost_by_importer():
+                        return  # a tool's own probe
+                    if _ghost_may_hold(gap[1]) and not gap[1].endswith(_ghost_ext_mods):
+                        gap = ("datagap", gap[1])
+            if gap not in _ghost_probes_noted:
                 _ghost_probes_noted.add(gap)
                 _ghost_note(*gap)
+            # (missing at or below a footprint's known_absent may be held once the run is tainted)
+            if gap[0] != "nofile" or not _ghost_at_absent(gap[1]) or _ghost_absent_off():
                 _ghost_probes_settle(a, rel)
         except Exception:
             pass
@@ -5228,6 +5258,7 @@ def _ghost_sh_simple(words, env, sv, cwd, depth):
                 sv[a] = None  # (what it reads)
         return env, cwd
     if name in _GHOST_SH_QUIET:
+        _ghost_ext_missing(_ghost_ext_probes(name, argv[1:]), cwd)  # ([ -f x ]: what it probes)
         return env, cwd
     if argv and argv[0] is None:
         vals0 = _ghost_sh_each(words[i][1], env, sv)
@@ -5435,9 +5466,10 @@ def _ghost_ext_reads(args, cwd, tree=True, up=False):
             _ghost_note("datagap", r if r is not None else a)
 def _ghost_ext_missing(args, cwd):
     # words that a program other than a Python with these hooks opens as files to read (cat's and
-    # diff's operands, a shell's script, what < gives it, make's makefile: _ghost_ext_opened): one
-    # missing here is read where the real repository may hold it, as a Python's open of it is
-    # (_ghost_missing_read), a data gap. Only in a reconstruction
+    # diff's operands, a shell's script, what < gives it, make's makefile: _ghost_ext_opened) or
+    # probes (test -f, stat: _ghost_ext_probes): one missing here is read or probed where the real
+    # repository may hold it, as a Python's open or os.stat of it is (_ghost_missing_read,
+    # _ghost_probed), a data gap. Only in a reconstruction
     read = globals().get("_ghost_missing_read")
     if read is None or not _ghost_in_ghost:
         return
@@ -5451,6 +5483,44 @@ def _ghost_ext_missing(args, cwd):
             p = _gp.normpath(p)
             r = _ghost_rel(p)
             read(p, None if r is None else _ghost_absent(r), False)
+        except Exception:
+            continue
+# The tests of test, [ and [[ that probe the file their operand names (not -t: a descriptor)
+_GHOST_TEST_FILES = frozenset(("-a", "-b", "-c", "-d", "-e", "-f", "-g", "-h", "-k", "-p", "-r", "-s", "-u", "-w",
+                               "-x", "-G", "-L", "-N", "-O", "-S"))
+def _ghost_ext_probes(b, args):
+    # the words of the program b (a basename: test, [ and [[ the shell's own too) with the words
+    # args that name paths it probes: the operand of a file test (-a only where an expression
+    # starts: elsewhere it is "and"), both of -nt, -ot and -ef, and stat's operands
+    if b == "stat":
+        return _ghost_opts(args, "c", ("--format", "--printf", "--cached"))[2]
+    if b not in ("test", "[", "[["):
+        return []
+    if b != "test" and args and args[-1] == ("]" if b == "[" else "]]"):
+        args = args[:-1]
+    out = []
+    for j, a in enumerate(args):
+        if j + 1 < len(args) and a in _GHOST_TEST_FILES and (
+                a != "-a" or j == 0 or args[j - 1] in ("!", "(", "-a", "-o", "&&", "||")):
+            out.append(args[j + 1])
+        elif 0 < j < len(args) - 1 and a in ("-nt", "-ot", "-ef"):
+            out += [args[j - 1], args[j + 1]]
+    return out
+def _ghost_ext_removes(b, args, cwd):
+    # what the program b (a basename) removes by the names its words args give: rm's operands (a
+    # directory whole with -r) and unlink's, noted as what this process removes is (_ghost_gone):
+    # missing afterwards in the real repository too
+    gone = globals().get("_ghost_removing")
+    if gone is None or cwd is None or b not in ("rm", "unlink"):
+        return
+    o, v, ops = _ghost_opts(args)
+    deep = b == "rm" and ("-r" in o or "-R" in o or "--recursive" in o)
+    for a in ops:
+        if not a or len(a) > 4096 or "\0" in a:
+            continue
+        try:
+            p = _gp.normpath(a if _gp.isabs(a) else _gp.join(cwd, a))
+            gone((p,), deep and _gp.isdir(p) and not _gp.islink(p))
         except Exception:
             continue
 def _ghost_ext_lists(dirs, deep, cwd, sized=False):
@@ -6168,6 +6238,8 @@ def _ghost_run_argv(argv, raw, env, cwd, depth):
         words = [prog] + [a if a is not None else "?" for a in argv[i + 1:]]
         if _ghost_python_child(prog, words, env, cwd, lambda: _ghost_sh_blind(env)):
             return i == 0
+        _ghost_ext_missing(_ghost_ext_probes(b, argv[i + 1:]), cwd)  # (test -f, stat: what they probe)
+        _ghost_ext_removes(b, argv[i + 1:], cwd)
         if b in _GHOST_SH_QUIET:
             return False  # (echo, test: words, not what a file holds)
         try:

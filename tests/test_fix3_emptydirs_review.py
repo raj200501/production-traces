@@ -240,8 +240,10 @@ THEMES = {"pkg/__init__.py": "import os\nHERE = os.path.dirname(__file__)\n"
 
 def test_a_directory_whose_known_files_are_given_whole_is_not_unmade(tmp_path, py):
     # fp_*_files: no lines, the footprint's files whole (copied after the build), its tree facts
+    # (what its run probed and found missing too: a probe of it is no gap, test_fix12r2_probes)
     whole = {"pkg/__init__.py", "pkg/themes/basic/theme.yml"}
-    world = dict(EMPTY, dirs_exist={"pkg", "pkg/themes", "pkg/themes/basic", "pkg/themes/other"})
+    world = dict(EMPTY, dirs_exist={"pkg", "pkg/themes", "pkg/themes/basic", "pkg/themes/other"},
+                 known_absent={"pkg/themes/basic/custom.css"})
     real, dst, g = _regime(tmp_path, world, real=THEMES, whole=whole)
     # as the same knowledge in lines makes it; one with nothing known below it is still unmade
     assert g.unmade == {"pkg/themes/other"}, g.unmade

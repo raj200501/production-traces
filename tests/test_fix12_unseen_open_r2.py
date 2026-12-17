@@ -42,7 +42,7 @@ def test_a_read_through_py_path_is_the_calling_codes_read(tmp_path, py):
                 "fails(py.path.local('NOTICE').readlines)\n"
                 "LocalPath('data').listdir()\n")
     assert set(hits) == {"datagap LICENSE-MIT", "datagap AUTHORS", "datagap NOTICE", "dirgap data"}, hits
-    # as a test does it, under pytest: a probe of it is no gap, a read is
+    # as a test does it, under pytest: a probe of it is a gap, as a read is (test_fix12r2_probes)
     os.remove(log)
     (root / "tests").mkdir()
     (root / "tests" / "test_lic.py").write_text(
@@ -53,7 +53,7 @@ def test_a_read_through_py_path_is_the_calling_codes_read(tmp_path, py):
                        env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     hits = log.read_text().split("\n")[:-1]
-    assert _main(hits) == {"datagap COPYING"} and "nofile COPYING" in hits, hits
+    assert hits == ["datagap COPYING", "datagap COPYING"], hits
 
 
 def test_a_library_module_named_pdb_is_not_the_debugger(tmp_path, py):
@@ -133,8 +133,8 @@ def test_a_removed_path_that_a_move_fills_again_may_hold_what_the_reconstruction
                 "os.makedirs('out')\n"
                 "shutil.rmtree('out')\n"
                 "missing(open, 'out/x.json')\n")
-    # (makedirs probes build first)
-    assert hits == ["nofile build", "datagap build/x.json", "nofile keep.txt", "nofile out/x.json"], hits
+    # (makedirs probes build first: the real repository may hold it, test_fix12r2_probes)
+    assert hits == ["datagap build", "datagap build/x.json", "nofile keep.txt", "nofile out/x.json"], hits
 
 
 def test_a_read_through_a_link_or_for_reading_and_writing_is_a_read(tmp_path, py):

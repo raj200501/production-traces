@@ -189,7 +189,7 @@ def test_what_a_def_given_up_says_of_itself_is_a_gap(tmp_path, py, facts):
     ("os.path.exists('changelog.d')", []),
     ("os.listdir('changelog.d')", ["dirgap changelog.d"]),
     ("open('changelog.d').read()", ["datagap changelog.d"]),
-    ("os.path.exists('pkg/missing.txt')", ["nofile pkg/missing.txt"]),
+    ("os.path.exists('pkg/missing.txt')", ["datagap pkg/missing.txt"]),  # (test_fix12r2_probes)
 ])
 def test_a_path_below_a_dotted_name_known_only_to_exist_is_a_gap(tmp_path, py, code, hits):
     # an ls showed changelog.d and nothing in it: no name without a dot is known only to exist

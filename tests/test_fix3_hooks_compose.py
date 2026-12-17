@@ -506,7 +506,7 @@ def counted(rel):
     return absent(rel)
 sc._ghost_absent = counted
 for _ in range(50):
-    os.path.exists("nope.cfg")                          # missing under the root: noted once
+    os.path.exists("nope.cfg")                          # missing under the root: a gap, noted once
     os.path.exists(os.path.join(os.getcwd(), "nope.cfg"))
     os.path.exists("/nonexistent-dir/x.cfg")            # outside the root
     os.path.exists("pkg/templates/a.txt")               # under a directory the run may make
@@ -522,4 +522,4 @@ def test_a_path_probed_again_and_again_is_classified_once(tmp_path, py):
     # every probe asks again
     w = _world(tmp_path, {"pkg/__init__.py": ""}, exists={"pkg/templates"})
     assert _run(py, w["ghost"], PROBES) == {"nope.cfg": 1, "pkg/templates/a.txt": 51}
-    assert _hits(tmp_path) == ["nofile nope.cfg", "pathgap pkg/templates"]
+    assert _hits(tmp_path) == ["datagap nope.cfg", "pathgap pkg/templates"]

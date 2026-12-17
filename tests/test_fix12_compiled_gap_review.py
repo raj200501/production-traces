@@ -43,7 +43,9 @@ def _ghost(tmp_path, real, hidden, library=None, files=None, stale=None, facts=F
         lines[p].update((stale or {}).get(p, {}))
         lengths[p] = len(rl)
     fx = {p: scope_facts(src) for p, src in real.items()} if facts else None
-    GhostRepo.from_world(lines, lengths, set(lines), dirs_exist=set(dirs), facts=fx).write(str(root))
+    # (numba's configuration file known missing, as in that _setup)
+    GhostRepo.from_world(lines, lengths, set(lines), dirs_exist=set(dirs), facts=fx,
+                         known_absent={".numba_config.yaml"}).write(str(root))
     if dirs:
         write_unknown_inits(str(root))
     library = library or {}

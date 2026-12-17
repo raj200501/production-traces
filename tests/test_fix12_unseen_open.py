@@ -2,11 +2,11 @@
 repository lacks it too. In the held-out task keleshev__schema-247 (regime trace_f0_files) a test
 opened LICENSE-MIT, a file at the root that no trace showed: the open failed, the hooks logged only
 "nofile" (the lowest tier), and the grader gave a verdict, a silent false reject in 6 runs. A read
-of such a path is a data gap now (main tier). A probe or a listing of it stays "nofile", as does a
-read of a path known to be missing from the real repository too (a footprint's known_absent, below
-a directory known whole or a regular file, what the patch or the run removed); and the owner's
-answer to the request such a data gap makes, that the checkout has nothing there, is recorded as
-known absent, so that disclosure ends it."""
+of such a path is a data gap now (main tier), and so is a probe of it (test_fix12r2_probes). A
+listing of it stays "nofile", as does a read of a path known to be missing from the real repository
+too (a footprint's known_absent, below a directory known whole or a regular file, what the patch or
+the run removed); and the owner's answer to the request such a data gap makes, that the checkout
+has nothing there, is recorded as known absent, so that disclosure ends it."""
 
 import json
 import os
@@ -80,9 +80,9 @@ def test_reading_a_file_no_trace_showed_is_a_main_tier_gap_however_it_is_read(tm
     assert all(h.split()[0] in SIGNAL_MAIN for h in hits)
 
 
-def test_probing_or_listing_it_stays_any_tier(tmp_path, py):
-    # (b) the same paths probed, listed, opened as a directory to list it, or written: "nofile" at
-    # most; then read, the gap (as above), so the hooks were watching
+def test_probing_it_is_a_gap_too_but_listing_it_stays_any_tier(tmp_path, py):
+    # (b) the same paths probed: a data gap too, once for each path (test_fix12r2_probes); listed,
+    # or opened as a directory to list it: "nofile"; written: nothing. Then read, the gap (as above)
     root, log, env = _setup(tmp_path)
     hits = _run(py, root, env, log,
                 "import os, pathlib\n" + MISSING +
@@ -94,9 +94,8 @@ def test_probing_or_listing_it_stays_any_tier(tmp_path, py):
                 "missing(os.open, 'docs', os.O_RDONLY | os.O_DIRECTORY)\n"
                 "with open('new.txt', 'w') as fh:\n    fh.write('x')\n"
                 "missing(open, 'LICENSE-MIT')\n")
-    assert hits[-1] == "datagap LICENSE-MIT" and "datagap LICENSE-MIT" not in hits[:-1], hits
-    assert {h.split()[0] for h in hits[:-1]} == {"nofile"}, hits
-    assert set(hits[:-1]) == {"nofile LICENSE-MIT", "nofile data/table.csv", "nofile docs"}, hits
+    assert hits == ["datagap LICENSE-MIT", "datagap data/table.csv", "datagap docs", "nofile docs",
+                    "nofile docs", "nofile docs", "datagap LICENSE-MIT"], hits
 
 
 def test_reading_a_path_known_missing_from_the_real_repository_too_logs_no_gap(tmp_path, py):
