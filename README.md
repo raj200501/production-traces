@@ -28,7 +28,12 @@ on 93% of candidate patches), but the completions recite the repository from mem
 worse where they recall less; a private repository offers nothing to recall. A ghost repo built from
 the same trace answers only 7% of those candidates, but it says why it abstains, and the owner can
 answer by disclosing code: given the verifier footprint (a median 43% of the Python source,
-plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
+plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts. Frozen and run on 100
+repositories that played no part in its development, it answered 80% of their candidates from the
+footprint, with 10 silent errors in 816 verdicts. Over all its reconstructions it made 86 silent
+errors in 5,848 verdicts there, against 1 in 8,861 on the development tasks with the same frozen
+code: the new repositories found five holes the development tasks never reached. A grader that
+abstains is only as sound as its last audit against repositories it has not seen.
 
 ## Findings
 
@@ -76,6 +81,21 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
    itself); since then they do, except for the cases listed under [Known holes](docs/soundness.md#soundness-contract).
    They are still a disclosure, at a median 52% of the size of the source they describe
    ([details](docs/method.md#3-static-facts-what-hidden-lines-change-without-running)).
+6. **On repositories it had never seen, the frozen grader met holes the development tasks never
+   reached.** The harness was frozen (`77d100a`) and run on one task from each of 115 repositories
+   outside the audit, under a [protocol](results/heldout_protocol.md) committed before the run. Of
+   100 graded tasks (1,016 candidate patches), the whole-repository control made no silent error in
+   995 verdicts, and the verifier footprint with static facts (`fp_both_funcs`) answered 80% of the
+   candidates with 10 silent errors in 816 verdicts. Over all 16 reconstruction regimes the grader
+   made 86 silent errors in 5,848 verdicts (1.5%: 85 false rejects and one false accept, in 7 of 97
+   tasks), where the same frozen code made 1 in 8,861 on the development tasks (104 graded; the one
+   was a test that downloads a file, [run](results/devfrozen_run.txt)). Each one has a traced cause:
+   five holes in the harness (witnessed code built into a scope not its own, `__init__.py` files
+   known only to exist built empty, a file no trace showed, a data file read from C that the
+   footprint did not see, a gap that numba compiled) and one flaky test. From one failed trace
+   (`trace_f0`) the grader answered none of the candidates, and with static facts its 20 verdicts
+   were all the same crash, caused by the first hole. ([causes](results/heldout_causes.md),
+   [every regime](results/heldout_table.md))
 
 ## What this gives a trace-to-environment pipeline
 
@@ -86,8 +106,9 @@ plus static facts) it answers 82%, with 8 silent errors in 1,009 verdicts.
   the run, from the test output. A run that leaves witnessed code therefore usually says
   what it needed: a file and line, a module or a name. A run that logged none of these gets the real
   repository's verdict under three stated assumptions. The assumptions leak, and the harness has
-  known bugs ([Known holes](docs/soundness.md#soundness-contract)); the audit counts what they cost: 118 silent
-  errors in 8,458 verdicts, all false rejects.
+  known bugs ([Known holes](docs/soundness.md#soundness-contract)); the audits count what they cost: on
+  the development tasks, 118 silent errors in 8,458 verdicts, all false rejects, before the fixes
+  they led to, and 1 in 8,861 after; on 100 held-out repositories, 86 in 5,848.
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; a directory's entries,
@@ -119,7 +140,11 @@ static facts, and the rebuilt reconstruction gives every test the real repositor
 * [Reward fidelity on the development tasks](docs/dev-audit.md): every regime's numbers on the
   audit's 102 graded tasks.
 * [Held-out validation](results/heldout_protocol.md): the protocol and task list, fixed before the
-  run, and the [freeze record](results/heldout_freeze.txt) of the harness it ran.
+  run, and the [freeze record](results/heldout_freeze.txt) of the harness it ran; the
+  [run](results/heldout_run.txt), its [report](results/heldout_report.txt) and
+  [table](results/heldout_table.md), and the [cause of each silent error](results/heldout_causes.md).
+  The same frozen harness on the development tasks: [run](results/devfrozen_run.txt),
+  [table](results/devfrozen_table.md).
 * [Soundness contract](docs/soundness.md): what a run that logged nothing guarantees, under which
   assumptions, and the known holes.
 * [Self-audit log](docs/self-audit.md): every flaw the reviews found, how, and its fix.
@@ -142,7 +167,9 @@ static facts, and the rebuilt reconstruction gives every test the real repositor
 * The audit's check for a missing module of the repository used the real repository's file list
   ([Reward-fidelity audit](docs/method.md#5-reward-fidelity-audit)); a grader that lacks it would have made
   30 more silent errors here.
-* The self-audit log shows that every round of auditing so far has found something. The red team
+* The self-audit log shows that every round of auditing so far has found something, and so did the
+  held-out run: five holes that no development task reached
+  ([causes](results/heldout_causes.md)). The red team
   attacked two surfaces, class bodies and the file system (the import system only through
   file-system probes). Introspection of hidden text, control flow around gaps, patch application and
   process boundaries were not attacked, and the audit itself found silent errors in the first
