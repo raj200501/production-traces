@@ -240,8 +240,10 @@ THEMES = {"pkg/__init__.py": "import os\nHERE = os.path.dirname(__file__)\n"
 
 def test_a_directory_whose_known_files_are_given_whole_is_not_unmade(tmp_path, py):
     # fp_*_files: no lines, the footprint's files whole (copied after the build), its tree facts
+    # (what its run probed and found missing too: a probe of it is no gap, test_fix12r2_probes)
     whole = {"pkg/__init__.py", "pkg/themes/basic/theme.yml"}
-    world = dict(EMPTY, dirs_exist={"pkg", "pkg/themes", "pkg/themes/basic", "pkg/themes/other"})
+    world = dict(EMPTY, dirs_exist={"pkg", "pkg/themes", "pkg/themes/basic", "pkg/themes/other"},
+                 known_absent={"pkg/themes/basic/custom.css"})
     real, dst, g = _regime(tmp_path, world, real=THEMES, whole=whole)
     # as the same knowledge in lines makes it; one with nothing known below it is still unmade
     assert g.unmade == {"pkg/themes/other"}, g.unmade
@@ -301,9 +303,10 @@ TRY = ("import os, shutil\n"
     ("os.rmdir('plugins')", "OSError", "done", ["pathgap plugins"]),
     ("os.removedirs('plugins')", "OSError", "done", ["pathgap plugins"]),
     ("os.mkdir('other'); os.rename('other', 'plugins')", "OSError", "done", ["pathgap plugins"]),
-    # what it held moves with it: below the new name nothing is unknown any more
+    # what it held moves with it: below the new name nothing is unknown any more, but a probe
+    # there finds missing what the real directory may hold (a data gap: test_fix12r2_probes_review)
     ("os.rename('plugins', 'moved'); print(os.path.exists(os.path.join('moved', '__init__.py')))",
-     "True", "False", ["pathgap plugins"]),
+     "True", "False", ["datagap moved/__init__.py", "pathgap plugins"]),
     # rmtree removes what it holds first, in the real tree too
     ("shutil.rmtree('plugins')", "done", "done", []),
 ], ids=["rmdir", "removedirs", "rename onto it", "rename it", "rmtree"])

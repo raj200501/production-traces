@@ -66,7 +66,9 @@ from ghostrepo.scope import scope_facts
 
 WORK = os.path.abspath(os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn")))
 TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
-HARNESS = {"pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py"}
+# (as cli.VERIFIER_FILES: conftest.py and every configuration file pytest looks for)
+HARNESS = {"pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg", "pyproject.toml",
+           "conftest.py"}
 MAX_PASS = 6
 MAX_FAIL = 6
 # how many more times a quiet disagreement's two runs are made (--recheck; 0: none)

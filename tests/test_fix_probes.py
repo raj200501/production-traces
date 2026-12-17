@@ -96,8 +96,10 @@ def test_pytest_deciding_how_to_import_a_test_module_in_such_a_package_is_logged
     assert "nsinit pkg" in log.read_text().split("\n")
 
 
-def test_unknown_paths_are_any_tier_and_the_hooks_own_probes_are_not_logged(tmp_path, py):
-    # pkg/__init__.py is partial: a missing attribute makes the hooks probe for a submodule
+def test_unknown_paths_and_the_hooks_own_probes(tmp_path, py):
+    # pkg/__init__.py is partial: a missing attribute makes the hooks probe for a submodule, which
+    # logs nothing. An unknown path probed or listed is a data gap (test_fix12r2_probes,
+    # test_fix12r2_probes_review)
     root, log, env = _setup(tmp_path, {"pkg/__init__.py": {1: "A = 1"}}, {"pkg/__init__.py": 3})
     outside = tmp_path / "elsewhere" / "x.cfg"
     hits, _ = _run(py, root, env, log,
@@ -109,7 +111,7 @@ def test_unknown_paths_are_any_tier_and_the_hooks_own_probes_are_not_logged(tmp_
                    "assert getattr(pkg, 'helpers', None) is None\n"
                    "for name in ('elsewhere_top.sub', 'pkg.nothere'):\n"
                    "    try:\n        __import__(name)\n    except ImportError:\n        pass\n")
-    assert hits == ["nofile pkg/data/a.csv", "nofile pkg/data", "undef pkg/__init__.py.helpers",
+    assert hits == ["datagap pkg/data/a.csv", "datagap pkg/data", "undef pkg/__init__.py.helpers",
                     "nomodule pkg.nothere"]
 
 
@@ -135,7 +137,8 @@ def test_the_wrapped_stat_family_answers_exactly_as_the_real_one(tmp_path, py):
     plain = subprocess.run([py, "-c", "import shutil; print(shutil.rmtree.avoids_symlink_attacks)"],
                            capture_output=True, text=True, check=True).stdout
     assert out == plain
-    assert hits == ["nofile nothere", "nofile data.txt/x"]
+    # (below a regular file: missing from the real repository too)
+    assert hits == ["datagap nothere", "nofile data.txt/x"]
 
 
 @pytest.mark.parametrize("code, logged", [

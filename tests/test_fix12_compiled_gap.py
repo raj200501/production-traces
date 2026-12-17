@@ -79,7 +79,9 @@ def _setup(tmp_path, srcs, hidden, library, files=None):
         rl = src.split("\n")[:-1]
         lines[p] = {k: t for k, t in enumerate(rl, 1) if k not in hidden.get(p, ())}
         lengths[p] = len(rl)
-    GhostRepo.from_world(lines, lengths, set(lines)).write(str(root))
+    # (numba looks for its configuration file in the working directory: known missing, as a
+    # footprint's run finds it, so that its probe is no gap, test_fix12r2_probes)
+    GhostRepo.from_world(lines, lengths, set(lines), known_absent={".numba_config.yaml"}).write(str(root))
     for p, text in list(library.items()) + list((files or {}).items()):
         f = (lib if p in library else root) / p
         f.parent.mkdir(parents=True, exist_ok=True)

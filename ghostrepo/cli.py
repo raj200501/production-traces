@@ -51,7 +51,11 @@ from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_record
                      python_text, unresolved)
 
 VERIFIER_DIRS = ("tests", "test", "testing")
-VERIFIER_FILES = ("conftest.py", "pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
+# the test runner's own files, given whole: conftest.py, and every configuration file pytest looks
+# for in each directory from the tests up (pytest 8 for .pytest.ini too, 9 for pytest.toml and
+# .pytest.toml)
+VERIFIER_FILES = ("conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini",
+                  "setup.cfg", "pyproject.toml")
 
 
 def is_verifier(path: str) -> bool:

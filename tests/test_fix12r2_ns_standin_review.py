@@ -9,9 +9,12 @@ that held only data (templates beside the real __init__.py that defines a name),
 known), imported as a plain namespace package with nothing logged, and so did the top-level src
 imported as a package (an import root, never a stand-in). Each such directory is now listed apart
 (.ghost_nsimport), unless the reconstruction knows it has no __init__.py: importing it is logged as
-a stand-in's import is, and so is what is asked of it then. A probe of its __init__.py is not (a
-walk for packages would log every data directory), nor its place on sys.path (src is an import
-root). A footprint's run records each directory of a namespace package it imported that lacks the
+a stand-in's import is, and so is what is asked of it then. A probe of its __init__.py is no
+stand-in's import (a walk for packages probes every data directory), nor is its place on sys.path
+(src is an import root). Since the probes fix (6cb3b90) the program's own probe of an __init__.py
+the reconstruction does not know to be missing is a data gap, as any probe of a path the real
+repository may hold is (the real directory may have one: a walk for packages would find it there);
+pytest's own probes of it are a tool's, and quiet. A footprint's run records each directory of a namespace package it imported that lacks the
 file, so its regimes import such a package with nothing logged; it now does so also when the run
 ends without exit handlers (os._exit), as a forked child or a timed-out run does."""
 
@@ -140,6 +143,11 @@ def test_src_as_an_import_root_is_no_stand_in(tmp_path, py):
     dst = _regime(tmp_path, SRC_LAYOUT, _world(_seen(SRC_LAYOUT)))
     r, hits = _run(py, tmp_path, dst, script)
     assert r.returncode == 0 and r.stdout.split() == ["1", "False"], r.stderr
+    # the program's own probe of src/__init__.py, which the reconstruction does not know to be
+    # missing, is a data gap since the probes fix (6cb3b90); src as an import root is no stand-in
+    assert _main(hits) == ["datagap src/__init__.py"], hits
+    r, hits = _run(py, tmp_path, dst, script.replace(", os.path.isfile(os.path.join('src', '__init__.py'))", ""))
+    assert r.returncode == 0 and r.stdout.split() == ["1"], r.stderr
     assert _main(hits) == [], hits
 
 
@@ -177,9 +185,10 @@ PROBE = ("import os\n"
 
 def test_a_data_directory_logs_its_import_not_a_probe_of_its_init(tmp_path, py):
     """A walk for packages (setuptools' find_packages) probes the __init__.py of every directory:
-    one that holds no Python file is no stand-in for that, as a missing Python file the
-    reconstruction does not know of is none. Imported, it is one: the reconstruction does not know
-    that the real pkg/templates has no __init__.py."""
+    one that holds no Python file is no stand-in for that. Since the probes fix (6cb3b90) the probe
+    is a data gap where the reconstruction does not know the file to be missing (the real
+    directory may have one, and the walk would find it there). Imported, the directory is a
+    stand-in: the reconstruction does not know that the real pkg/templates has no __init__.py."""
     real = tmp_path / "real"
     _write(real, DATA)
     r, _ = _run(py, tmp_path, real, PROBE)
@@ -187,19 +196,23 @@ def test_a_data_directory_logs_its_import_not_a_probe_of_its_init(tmp_path, py):
     dst = _regime(tmp_path, DATA, _world(_seen(DATA)))
     r, hits = _run(py, tmp_path, dst, PROBE)
     assert r.returncode == 0 and r.stdout.strip() == "['pkg']", r.stderr
-    assert _main(hits) == [], hits
+    assert _main(hits) == ["datagap pkg/templates/__init__.py"], hits  # not nsinit: no import
     r, hits = _run(py, tmp_path, dst, NS_ASK)
     assert r.returncode == 0 and r.stdout.split() == ["None", "False"], r.stderr
-    # on 42e3537: nothing logged
-    assert _main(hits) == ["nsinit pkg/templates"], hits
+    # on 42e3537: nothing logged (NS_ASK probes the __init__.py too, after the import)
+    assert _main(hits) == ["datagap pkg/templates/__init__.py", "nsinit pkg/templates"], hits
 
 
 def test_the_control_lists_no_directory(tmp_path, py):
-    """The control has every file: a directory without an __init__.py has none."""
+    """The control has every file: a directory without an __init__.py has none. Built as dyn_run
+    builds control_full, every directory of it complete (so a probe of the missing
+    pkg/templates/__init__.py is no data gap either)."""
     real = tmp_path / "real"
     _write(real, DATA)
     dst = tmp_path / "control"
-    dyn_run.write_regime(str(dst), str(real), _world(_seen(DATA)), set(), [], [], complete=True)
+    dirs = dyn_run.tree_dirs(DATA)
+    dyn_run.write_regime(str(dst), str(real), _world(_seen(DATA), dirs_exist=dirs, complete_dirs=dirs), set(), [], [],
+                         complete=True)
     r, hits = _run(py, tmp_path, dst, NS_ASK)
     assert r.returncode == 0 and r.stdout.split() == ["None", "False"], r.stderr
     assert _main(hits) == [], hits
@@ -215,8 +228,8 @@ def test_a_data_directory_whose_init_the_patch_removes_is_no_stand_in_after_it(t
     patch = _git_patch(tmp_path, TEMPLATES, change)
     dst = _templates_regime(tmp_path)
     r, hits = _run(py, tmp_path, dst, NS_ASK)
-    # on 42e3537: nothing logged
-    assert _main(hits) == ["nsinit pkg/templates"], hits
+    # on 42e3537: nothing logged (the probe after the import: a data gap since 6cb3b90)
+    assert _main(hits) == ["datagap pkg/templates/__init__.py", "nsinit pkg/templates"], hits
     apply_patch_edits(str(dst), patch)
     r, hits = _run(py, tmp_path, dst, NS_ASK)
     assert r.returncode == 0 and r.stdout.split() == ["None", "False"], r.stderr

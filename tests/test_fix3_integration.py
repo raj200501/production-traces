@@ -207,7 +207,8 @@ def test_rmtree_and_a_listing_through_a_descriptor_of_a_directory_known_whole_ar
               "print(sorted(f for _, _, fs, _ in os.fwalk('pkg') for f in fs), os.path.exists('data'))\n")
     r, hits = _run(py, tmp_path, ghost, script)
     assert r.stdout.strip() == "['__init__.py'] False", r.stderr
-    assert _main(hits) == [], hits
+    # (os.makedirs probes build first: the real repository may hold it, test_fix12r2_probes)
+    assert _main(hits) == ["datagap build"], hits
 
 
 def test_the_footprint_records_a_listing_through_a_descriptor(tmp_path, py):
