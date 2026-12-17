@@ -13,7 +13,8 @@ A test whose outcome varies from run to run decides nothing on one run. A base a
 does not tell base from gold is run twice more before the environment is rebuilt or the task found
 not to reproduce (step 2), and a candidate's run in a regime whose verdict differs from its real one
 with no main-tier record is made again, with the real run, ``--recheck`` more times (step 4): the
-analysis counts it as a silent error only if neither side's verdict varies.
+analysis counts it as a silent error unless most runs of the reconstruction gave the verdict most
+real runs gave, and leaves out a candidate whose real runs did not mostly give the graded one.
 
 The verifier (test files, conftest, pytest configuration), the binary files and what the install
 wrote into the checkout are given in full in every regime; the regimes differ only in how much of
@@ -887,15 +888,20 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     # not stopped) other than the candidate's real one is a silent error, unless one of the two is a
     # draw: a test whose outcome varies from run to run fails in the real checkout and passes in the
     # reconstruction by chance (flake8's, on the order in which its worker processes report). Before
-    # it counts, both runs are made ``recheck`` more times (the real ones once per candidate, for every
-    # regime that needs them), and every verdict is kept, the graded run's first, None for a run that
-    # gave none (``rechecks[regime][candidate]``). The analysis counts a disagreement where either
-    # side's verdict varies apart, as nondeterministic ground truth.
+    # it counts, both runs are made ``recheck`` more times, and every verdict is kept, the graded run's
+    # first, None for a run that gave none, with the records of each run of the reconstruction
+    # (``rechecks[regime][candidate]``: "real", "ghost", "ghost_hits"). The real runs are made once
+    # per candidate, for every regime that needs them, and kept in its record too (``real_again``):
+    # they tell whether its one real verdict is the one its real runs usually give. The analysis
+    # excuses a disagreement only where most runs of the reconstruction gave the verdict most real
+    # runs gave (analyze_dyn.excused), and leaves out a candidate whose real runs did not mostly give
+    # the graded one (analyze_dyn.real_unsettled).
     res["recheck"] = recheck
     rechecks: dict[str, dict] = {}
     res["rechecks"] = rechecks
     truth = {h: verdict(r["status"]) for h, r in real_runs.items() if not analyze_dyn.stopped(r, REQ)}
     real_again: dict[str, list] = {}
+    records = {c["hash"]: c for c in res["candidates"]}
 
     def regime_hits(r: dict, name: str, repo_tops: RepoTops, before: str) -> tuple[dict, list]:
         """A regime run's records, with the names a failing run looked up that the reconstruction
@@ -916,10 +922,10 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         return verdict(r["status"])
 
     def real_rechecked(h: str) -> list:
-        """The verdicts of ``recheck`` more runs of candidate ``h`` in the real checkout, made once (None:
-        a run stopped before every required test had an outcome)."""
+        """The verdicts of ``recheck`` more runs of candidate ``h`` in the real checkout, made once and
+        kept in its record (None: a run stopped before every required test had an outcome)."""
         if h not in real_again:
-            real_again[h] = []
+            real_again[h] = records[h]["real_again"] = []
             for _ in range(recheck):
                 x = run(tree, uniq[h]["patch"], "git", timeout)
                 real_again[h].append(None if analyze_dyn.stopped(x, REQ) else verdict(x["status"]))
@@ -951,11 +957,16 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 reg["gold_tail"] = r["tail"][-1500:]
             v = graded(r, hits, name)
             if recheck and label in truth and v is not None and v != truth[label]:
-                ghost = [v]
+                # a run made again that logged a main-tier record gives no verdict, and its records
+                # show the reconstruction's runs of the candidate reach what it does not know
+                ghost, ghost_hits = [v], [hits]
                 for _ in range(recheck):
                     x = run(dst, patch, "edits", timeout)
-                    ghost.append(graded(x, regime_hits(x, name, repo_tops, before)[0], name))
-                rechecks.setdefault(name, {})[label] = {"real": [truth[label]] + real_rechecked(label), "ghost": ghost}
+                    xh = regime_hits(x, name, repo_tops, before)[0]
+                    ghost.append(graded(x, xh, name))
+                    ghost_hits.append(xh)
+                rechecks.setdefault(name, {})[label] = {"real": [truth[label]] + real_rechecked(label),
+                                                        "ghost": ghost, "ghost_hits": ghost_hits}
         res["regimes"][name] = reg
         if not os.environ.get("GHOST_KEEP"):
             shutil.rmtree(dst, ignore_errors=True)

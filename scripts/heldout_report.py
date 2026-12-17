@@ -24,8 +24,12 @@ none adds nothing to a silent-error rate or its interval). A task with a degener
 footprint_degenerate) is left out of the regimes built from that footprint, as analyze_dyn leaves it
 out, and counted; so, in results that record it, is one whose footprint could not see what C code or
 another program read (footprint_atime False). In results of a dyn_run that made quiet disagreements
-again (its rechecks), a wrong verdict whose real or reconstruction verdict then varied is
-nondeterministic ground truth: a verdict, but no silent error, and counted apart.
+again (its rechecks), a wrong verdict that most runs of the reconstruction did not give, while most of
+them gave the verdict most real runs gave, is a draw: a verdict, but no silent error, counted apart as
+nondeterministic ground truth if the real verdict varied too, or as a draw of the reconstruction if
+only its own did (and no run of it made again logged a main-tier record), each printed next to the
+silent errors; and a candidate whose real runs did not mostly give the verdict of the one graded has
+no real verdict, like one whose real run was stopped (analyze_dyn.excused, analyze_dyn.real_unsettled).
 
 Before the measures it accounts for every task: those of the task list (``--tasks``) with no result
 in OUT_DIR (not run, still running, or lost) or with the record of a task process that died before
@@ -223,13 +227,15 @@ def silent(per: list) -> dict:
            # graded candidate runs stopped by the timeout or the storm guard: no verdict
            "stopped": sum(c["stop_P"] + c["stop_N"] for _, _, c in per)}
     if A.rechecked(t for t, _, _ in per):
-        # wrong verdicts whose real or reconstruction verdict varied when dyn_run made both runs
-        # again: nondeterministic ground truth, verdicts given but no silent errors
-        out["nondeterministic_FR"] = sum(c["abst_nondet_FN"] for _, _, c in per)
-        out["nondeterministic_FA"] = sum(c["abst_nondet_FP"] for _, _, c in per)
-        out["nondeterministic"] = out["nondeterministic_FR"] + out["nondeterministic_FA"]
-        out["tasks_with_nondeterministic"] = sorted({t["instance_id"] for t, _, c in per
-                                                     if c["abst_nondet_FN"] + c["abst_nondet_FP"]})
+        # wrong verdicts that proved draws when dyn_run made both runs again, verdicts given but no
+        # silent errors: nondeterministic ground truth (the real verdict varied) and draws of the
+        # reconstruction (only its own did)
+        for kind, key in (("nondet", "nondeterministic"), ("draw", "reconstruction_draw")):
+            out[f"{key}_FR"] = sum(c[f"abst_{kind}_FN"] for _, _, c in per)
+            out[f"{key}_FA"] = sum(c[f"abst_{kind}_FP"] for _, _, c in per)
+            out[key] = out[f"{key}_FR"] + out[f"{key}_FA"]
+            out[f"tasks_with_{key}"] = sorted({t["instance_id"] for t, _, c in per
+                                              if c[f"abst_{kind}_FN"] + c[f"abst_{kind}_FP"]})
     return out
 
 
@@ -273,6 +279,13 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
         "silent_all_reconstructions": silent(recon),
         "silent_control_full": silent(regs.get("control_full", [])),
     }
+    if A.rechecked(done):
+        # drawn, but their real runs made again did not mostly give the verdict of the one graded: no
+        # real verdict either, with every verdict of their real runs (results written before dyn_run
+        # made them again have none)
+        r["tasks"]["candidates_real_unsettled"] = [[t["instance_id"], c["hash"], A.real_verdicts(t, c)]
+                                                   for t in done for c in t["candidates"]
+                                                   if not A.real_stopped(t, c) and A.real_unsettled(t, c)]
     if A.atime_recorded(done):
         # per regime, the tasks whose regime was built from a footprint that could not see what C
         # code or another program read: left out too (results written before dyn_run recorded it
@@ -308,6 +321,13 @@ def report(out_dir: str, task_list: str | None = None) -> dict:
 
 def fmt(x) -> str:
     return f"{x[0]:.4f} [{x[1]:.4f}, {x[2]:.4f}]"
+
+
+def excused(s: dict) -> str:
+    """The wrong verdicts ``silent`` did not count, for the line of its silent errors ("" if none)."""
+    n = [f"{s[k]} {what}" for k, what in (("reconstruction_draw", "draws of the reconstruction"),
+                                          ("nondeterministic", "nondeterministic")) if s.get(k)]
+    return f" (and {', '.join(n)})" if n else ""
 
 
 def main() -> None:
@@ -357,6 +377,10 @@ def main() -> None:
               f"repository; {tk['candidates_not_applied']} more left out, the real checkout could not take them; "
               f"{len(rs)} more left out, their real run was stopped by the timeout or the storm guard before every "
               f"required test had an outcome" + (f": {rs})" if rs else ")"))
+        if "candidates_real_unsettled" in tk:
+            ru = tk["candidates_real_unsettled"]
+            print(f"   {len(ru)} more left out, their real runs made again did not mostly give the verdict of the one "
+                  f"graded (nondeterministic ground truth; every real verdict)" + (f": {ru}" if ru else ""))
         if tk["candidates_rc_unrecorded"]:
             print(f"RC OF THE REAL RUN NOT RECORDED for {tk['candidates_rc_unrecorded']} of the {tk['candidates_drawn']} "
                   f"candidates (dyn_run.py did not record it): whether their real run was stopped is not known, and "
@@ -381,18 +405,22 @@ def main() -> None:
               f"tasks with any {len(s['tasks_with_silent'])} of the {s['tasks_answered']} given a verdict "
               f"{fmt(s['task_rate'])}")
         if "nondeterministic" in s:
-            print(f"   not counted: {s['nondeterministic']} wrong verdicts whose real or reconstruction verdict varied "
-                  f"when dyn_run made both runs again (nondeterministic ground truth; FR {s['nondeterministic_FR']}, "
-                  f"FA {s['nondeterministic_FA']}) in tasks {s['tasks_with_nondeterministic']}")
-        # the control's and each primary regime's wrong verdicts not counted (nondeterministic ground
-        # truth) follow their silent errors, where there are any
+            print(f"   not counted: {s['reconstruction_draw']} wrong verdicts of a reconstruction whose runs, made "
+                  f"again, mostly gave the real verdict, which held (draws of the reconstruction; FR "
+                  f"{s['reconstruction_draw_FR']}, FA {s['reconstruction_draw_FA']}) in tasks "
+                  f"{s['tasks_with_reconstruction_draw']}")
+            print(f"   not counted: {s['nondeterministic']} wrong verdicts whose real verdict varied when dyn_run made "
+                  f"both runs again, the two mostly giving the same one (nondeterministic ground truth; FR "
+                  f"{s['nondeterministic_FR']}, FA {s['nondeterministic_FA']}) in tasks "
+                  f"{s['tasks_with_nondeterministic']}")
+        # the control's and each primary regime's wrong verdicts not counted (draws of the
+        # reconstruction, nondeterministic ground truth) follow their silent errors, where there are any
         c = r["silent_control_full"]
-        nd = f" (and {c['nondeterministic']} nondeterministic)" if c.get("nondeterministic") else ""
-        print(f"   control_full (the full repository): {c['silent']}/{c['verdicts']}{nd}")
+        print(f"   control_full (the full repository): {c['silent']}/{c['verdicts']}{excused(c)}")
         for name in PRIMARY:
             g = r[name]
             s = g["silent"]
-            nd = f" (and {s['nondeterministic']} nondeterministic)" if s.get("nondeterministic") else ""
+            nd = excused(s)
             left_out = (f" ({g['n_excluded_degenerate_footprint']} more left out: a degenerate footprint)"
                         if g["n_excluded_degenerate_footprint"] else "")
             if g.get("n_excluded_atime_footprint"):

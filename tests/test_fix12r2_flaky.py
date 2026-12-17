@@ -8,15 +8,21 @@ environment with dependencies as of the task's date (another pytest) without a w
 
 A candidate's run in a regime whose verdict differs from its real one with no main-tier record is
 now made again, with its real run, ``--recheck`` more times (the real runs once per candidate, for
-every regime), and every verdict is recorded (``rechecks``); the analysis (analyze_dyn, the held-out
-report, dyn_silent) counts one whose verdict varied on either side apart, as nondeterministic ground
-truth, and one whose two sides held as the silent error it is. A base and gold pair that does not
-tell base from gold is run twice more before the environment is rebuilt, and rebuilt only if most of
-the pairs do not (``validation_reruns``). The result records the distributions of the environment the
-runs used (``dists``), and the analysis leaves out the regimes built from a footprint that could not
-see native reads (``footprint_atime`` False), as it leaves out degenerate ones.
+every regime, kept in its record), and every verdict is recorded with the records of the
+reconstruction's runs (``rechecks``). The analysis (analyze_dyn, the held-out report, dyn_silent,
+dyn_table) excuses a disagreement only where most runs of the reconstruction gave the verdict most
+real runs gave: nondeterministic ground truth where the real verdict varied too, a draw of the
+reconstruction where only its own did and no run of it made again logged a main-tier record. Any
+other disagreement is the silent error it is, and a candidate whose real runs did not mostly give the
+graded verdict has none: it is left out of every measure. A base and gold pair that does not tell base
+from gold is run twice more before the environment is rebuilt, and rebuilt only if most of the pairs
+do not (``validation_reruns``). The result records the distributions of the environment the runs used
+(``dists``), and the analysis leaves out the regimes built from a footprint that could not see native
+reads (``footprint_atime`` False), as it leaves out degenerate ones.
 
-Each test fails on the commit before the fix."""
+Each test fails on the commit before the fix (6881cd5); those of the review of its first commit
+(d6f8794: the rule that excused a disagreement where either side varied, the real draw that stayed the
+ground truth, the records of the runs made again, dyn_table) fail on that commit too."""
 
 import glob
 import json
@@ -53,7 +59,8 @@ class FlakyEnv(TaskEnv):
     from the start again, an end True (passes), False (fails) or None (stopped by the timeout before
     the test had an outcome). ``where`` is "real" (the real checkout), "ghost" (a reconstruction) or
     "fp" (a footprint run); the program "base", "gold", "good" or "bad". ``logs`` gives a program's
-    runs records ({(where, program): hits}); ``runs`` counts the runs of each."""
+    runs records ({(where, program): hits}, or a list of hits taken in turn as ends are); ``runs``
+    counts the runs of each."""
     ends: dict = {}
     logs: dict = {}
     runs: Counter = Counter()
@@ -72,12 +79,15 @@ class FlakyEnv(TaskEnv):
             with open(trace_out + ".1", "w") as fh:
                 json.dump({"acme/core.py": [1], "acme/__init__.py": []}, fh)
         key = (where, CORE[core])
-        turns = self.ends.get(key) or ["X = 2" in core]
-        end = turns[self.runs[key] % len(turns)]
+        n = self.runs[key]
         self.runs[key] += 1
+        turns = self.ends.get(key) or ["X = 2" in core]
+        end = turns[n % len(turns)]
+        hits = self.logs.get(key, {})
+        hits = hits[n % len(hits)] if isinstance(hits, list) else hits
         status = {} if end is None else {t: "PASSED" if end else "FAILED" for t in known}
         return {"rc": "timeout" if end is None else 0 if end else 1, "secs": 0.0, "status": status, "tail": "",
-                "hits": dict(self.logs.get(key, {})), "hit_examples": [], "hit_lines": [], "missing_names": []}
+                "hits": dict(hits), "hit_examples": [], "hit_lines": [], "missing_names": []}
 
 
 @pytest.fixture
@@ -121,21 +131,29 @@ def _graded(res: dict) -> dict:
 
 # --- (a) a quiet disagreement is made again -------------------------------------------------------
 
-def test_a_disagreement_whose_real_run_alternates_is_made_again_and_counted_nondeterministic(flaky, tmp_path):
+def _cand(res: dict, h: str) -> dict:
+    return next(c for c in res["candidates"] if c["hash"] == h)
+
+
+def test_a_disagreement_the_reconstruction_mostly_gives_the_real_verdict_on_is_a_draw_not_a_silent_error(
+        flaky, tmp_path):
     """flake8's test_errors_sorted: the real run of the candidate failed, its run in the reconstruction
-    passed with nothing logged, and the analysis counted a silent error from what was a draw."""
-    res = flaky({("real", "bad"): [False, True], ("ghost", "bad"): [True]})
+    passed with nothing logged, and the analysis counted a silent error from what was a draw. Made
+    again, the real runs hold and the reconstruction's mostly fail: its graded run was a draw."""
+    res = flaky({("ghost", "bad"): [True, False, False, False]})
     assert res["stage"] == "done" and res["recheck"] == 3
     names = set(res["regimes"])
     assert len(names) > 5 and set(res["rechecks"]) == names, res["rechecks"]  # a quiet disagreement in each
     for name in names:
-        # every verdict, the graded run's first: the real one varies, the reconstruction's does not
-        assert res["rechecks"][name] == {"bad": {"real": [False, True, False, True], "ghost": [True] * 4}}
-        assert A.nondeterministic(res, name) == {"bad"}
+        # every verdict, the graded run's first, and the records of each run of the reconstruction
+        assert res["rechecks"][name] == {"bad": {"real": [False] * 4, "ghost": [True, False, False, False],
+                                                 "ghost_hits": [{}] * 4}}
+        assert A.excused(res, name) == {"bad": "draw"}
+    assert _cand(res, "bad")["real_again"] == [False] * 3 and "real_again" not in _cand(res, "good")
     for name, c in _graded(res).items():
         # still a verdict (coverage is unchanged), but no silent error: counted apart
-        assert (c["abst_N"], c["abst_FP"], c["abst_nondet_FP"]) == (1, 0, 1), name
-        assert (c["test_flips_silent"], c["test_flips_nondet"]) == (0, 1), name
+        assert (c["abst_N"], c["abst_FP"], c["abst_draw_FP"], c["abst_nondet_FP"]) == (1, 0, 1, 0), name
+        assert (c["test_flips_silent"], c["test_flips_draw"]) == (0, 1), name
     # the real runs are made again once, for every regime; the reconstruction's in each regime
     assert FlakyEnv.runs["real", "bad"] == 1 + 3
     assert FlakyEnv.runs["ghost", "bad"] == (1 + 3) * len(names)
@@ -148,28 +166,126 @@ def test_a_disagreement_whose_real_run_alternates_is_made_again_and_counted_nond
     _script("analyze_dyn.py", str(out), str(tmp_path / "s.json"))
     regs = json.loads((tmp_path / "s.json").read_text())["regimes"]
     assert set(regs) == names
-    assert {(r["n_silent_FA"], r["n_nondeterministic_FA"], r["n_answered"]) for r in regs.values()} == {(0, 1, 2)}
+    assert {(r["n_silent_FA"], r["n_reconstruction_draw_FA"], r["n_nondeterministic_FA"], r["n_answered"])
+            for r in regs.values()} == {(0, 1, 0, 2)}
     p = _script("dyn_silent.py", str(out))
     assert "reconstruction regimes: {'graded': %d, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}" % (
         2 * (len(names) - 1)) in p.stdout, p.stdout
     assert f"not silent errors): reconstruction regimes {len(names) - 1}, control_full 1" in p.stdout, p.stdout
 
 
-def test_a_disagreement_whose_reconstruction_run_alternates_is_counted_nondeterministic(flaky):
-    res = flaky({("ghost", "bad"): [True, False]})
-    name = "fp_gold_files"
-    assert res["rechecks"][name] == {"bad": {"real": [False] * 4, "ghost": [True, False, True, False]}}
-    c = _graded(res)[name]
-    assert (c["abst_FP"], c["abst_nondet_FP"]) == (0, 1)
+def test_a_disagreement_whose_real_verdict_varied_too_is_nondeterministic_ground_truth(flaky):
+    """The real runs mostly fail the candidate, as its graded real run did, and pass it once; the
+    reconstruction's mostly fail it too: the graded pair disagreed by chance on both sides."""
+    res = flaky({("real", "bad"): [False, False, True], ("ghost", "bad"): [True, False, False, False]})
+    assert _cand(res, "bad")["real_again"] == [False, True, False]
+    for name, c in _graded(res).items():
+        assert res["rechecks"][name]["bad"]["real"] == [False, False, True, False]
+        assert A.excused(res, name) == {"bad": "nondet"}
+        assert (c["abst_N"], c["abst_FP"], c["abst_nondet_FP"], c["abst_draw_FP"]) == (1, 0, 1, 0), name
+        assert (c["test_flips_silent"], c["test_flips_nondet"]) == (0, 1), name
+
+
+@pytest.mark.parametrize("ghost", [[True, False], [True, True, True, False]])
+def test_a_disagreement_the_reconstruction_does_not_mostly_settle_on_the_real_verdict_on_stays_a_silent_error(
+        flaky, ghost):
+    """The real runs held; the reconstruction passed the wrong patch in half its runs, or in most of
+    them: its verdict is not the real one by chance. (Excusing every disagreement where a side varied
+    left both out of the silent errors.)"""
+    res = flaky({("ghost", "bad"): ghost})
+    assert FlakyEnv.runs["real", "bad"] == 1 + 3
+    for name, c in _graded(res).items():
+        assert (c["abst_FP"], c["abst_nondet_FP"], c["test_flips_silent"]) == (1, 0, 1), name
+        assert res["rechecks"][name]["bad"]["real"] == [False] * 4
+        assert res["rechecks"][name]["bad"]["ghost"] == (ghost * 4)[:4]
+        assert A.excused(res, name) == {} and c["abst_draw_FP"] == 0
 
 
 def test_a_disagreement_that_holds_when_made_again_stays_a_silent_error(flaky):
     res = flaky({("ghost", "bad"): [True]})
     assert FlakyEnv.runs["real", "bad"] == 1 + 3
     for name, c in _graded(res).items():
-        assert res["rechecks"][name] == {"bad": {"real": [False] * 4, "ghost": [True] * 4}}
-        assert A.nondeterministic(res, name) == set()
-        assert (c["abst_FP"], c["abst_nondet_FP"], c["test_flips_silent"]) == (1, 0, 1), name
+        assert res["rechecks"][name]["bad"]["real"] == [False] * 4
+        assert res["rechecks"][name]["bad"]["ghost"] == [True] * 4
+        assert (c["abst_FP"], c["abst_nondet_FP"], c["abst_draw_FP"], c["test_flips_silent"]) == (1, 0, 0, 1), name
+
+
+def test_a_reconstruction_that_fails_a_right_patch_in_most_runs_gives_silent_errors(flaky):
+    """The real runs pass the right candidate every time; the reconstruction fails it in two runs of
+    three, with nothing logged."""
+    res = flaky({("ghost", "good"): [False, False, True]})
+    assert res["rechecks"]
+    for name, c in _graded(res).items():
+        again = res["rechecks"].get(name, {}).get("good")
+        if again is None:  # the run drew the pass: no disagreement
+            assert (c["abst_TP"], c["abst_FN"]) == (1, 0), name
+            continue
+        assert (c["abst_FN"], c["abst_nondet_FN"]) == (1, 0), (name, again)
+        assert again["real"] == [True] * 4 and again["ghost"].count(False) == 3, again
+        assert A.excused(res, name) == {} and c["abst_draw_FN"] == 0
+
+
+def test_a_reconstruction_that_stably_gives_the_real_repository_s_rarer_verdict_gives_silent_errors(flaky):
+    """The real runs pass the right candidate three times in four, its graded run among them; the
+    reconstruction fails it every time. Its verdict is the one the real repository gives least often:
+    no draw, though the real verdict varied."""
+    res = flaky({("real", "good"): [True, False, True, True], ("ghost", "good"): [False]})
+    for name, c in _graded(res).items():
+        assert (c["abst_FN"], c["abst_nondet_FN"]) == (1, 0), name
+        assert res["rechecks"][name]["good"] == {"real": [True, False, True, True], "ghost": [False] * 4,
+                                                 "ghost_hits": [{}] * 4}
+        assert A.excused(res, name) == {}
+    assert _cand(res, "good")["real_again"] == [False, True, True] and not A.real_unsettled(res, _cand(res, "good"))
+
+
+def test_a_rerun_of_the_reconstruction_that_logged_a_main_tier_record_keeps_it_and_no_draw_is_excused(flaky):
+    """The reconstruction's graded run passes the wrong candidate with nothing logged; made again, one
+    run reaches a gap and two fail, while the real runs all fail it. The rerun's record is kept, and
+    the disagreement stays a silent error: the reconstruction's runs reach what it does not know, so
+    its varying verdict need not be the test's."""
+    res = flaky({("ghost", "bad"): [True, True, False, False]}, {("ghost", "bad"): [{}, {"gap": 1}, {}, {}]})
+    for name, c in _graded(res).items():
+        assert (c["abst_FP"], c["abst_nondet_FP"]) == (1, 0), name
+        assert res["rechecks"][name]["bad"] == {"real": [False] * 4, "ghost": [True, None, False, False],
+                                                "ghost_hits": [{}, {"gap": 1}, {}, {}]}
+        assert A.excused(res, name) == {} and c["abst_draw_FP"] == 0
+    # where the real verdict varied too, the record changes nothing: the real repository gives the
+    # wrong verdict as well
+    res = flaky({("real", "bad"): [False, False, True], ("ghost", "bad"): [True, True, False, False]},
+                {("ghost", "bad"): [{}, {"gap": 1}, {}, {}]})
+    assert {n: A.excused(res, n) for n in res["regimes"]} == {n: {"bad": "nondet"} for n in res["regimes"]}
+
+
+@pytest.mark.parametrize("real", [[False, True], [False, True, True, True]])
+def test_a_candidate_whose_real_runs_did_not_mostly_give_its_graded_verdict_is_left_out_of_every_measure(
+        flaky, tmp_path, real):
+    """Made again, the real runs pass the wrong candidate as often as they fail it, or more often: the
+    graded real fail was a draw. In every regime and under every grader the candidate is left out, in
+    those that agreed with the draw (the reconstruction fails it after its first run) as in the one
+    that did not, and counted. (Its draw stayed the ground truth everywhere: the regimes that agreed
+    with it were right verdicts.)"""
+    res = flaky({("real", "bad"): real, ("ghost", "bad"): [True] + [False] * 200})
+    assert len(res["rechecks"]) == 1  # the first regime's run disagreed; every later one agreed
+    for name, c in _graded(res).items():
+        assert (c["strict_N"], c["abst_N"], c["abst_TN"], c["abst_FP"], c["abst_nondet_FP"]) == (0, 0, 0, 0, 0), name
+        assert (c["strict_P"], c["abst_TP"], c["tests_compared"]) == (1, 1, 3), name  # good, gold and base
+    bad = _cand(res, "bad")
+    assert bad["real"] is False and bad["real_again"] == (real * 2)[1:4]
+    assert A.real_unsettled(res, bad) and A.with_truth(res) == [_cand(res, "good")]
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "acme__acme-1.json").write_text(json.dumps(res))
+    _script("analyze_dyn.py", str(out), str(tmp_path / "s.json"))
+    s = json.loads((tmp_path / "s.json").read_text())
+    assert (s["n_candidates"], s["n_candidates_real_unsettled"], s["n_candidates_real_stopped"]) == (1, 1, 0)
+    assert {r["n_answered"] for r in s["regimes"].values()} == {1}
+    lines = _script("dyn_silent.py", str(out)).stdout.splitlines()
+    assert f"REAL UNSETTLED acme__acme-1 bad real= {[False] + bad['real_again']}" in lines, lines
+    assert ("left out (real runs made again did not mostly give the verdict of the one graded, no real verdict): "
+            "1 candidates") in lines, lines
+    rep = H.report(str(out))
+    assert rep["tasks"]["candidates"] == 1
+    assert rep["tasks"]["candidates_real_unsettled"] == [["acme__acme-1", "bad", [False] + bad["real_again"]]]
 
 
 @pytest.mark.parametrize("why", ["a main-tier record", "stopped", "agrees"])
@@ -298,56 +414,91 @@ def test_compare_runs_warns_when_a_task_s_two_environments_hold_other_distributi
 # --- the analysis of results with rechecks, and of footprints blind to native reads ---------------
 
 def _rechecked(**kw) -> dict:
-    """A task as a dyn_run with --recheck 3 writes it: "flaky" and "held" fail in the real checkout and
-    pass in fp_gold_files with nothing logged; made again, the real run of "flaky" passed once, and
-    both runs of "held" kept their verdicts. "right" agrees everywhere."""
-    return _task("t1", {"flaky": False, "held": False, "right": True},
-                 {"control_full": {"flaky": _run(FAIL), "held": _run(FAIL), "right": _run(PASS)},
-                  "fp_gold_files": {"flaky": _run(PASS), "held": _run(PASS), "right": _run(PASS)}},
-                 recheck=3, rechecks={"fp_gold_files": {
-                     "flaky": {"real": [False, False, True, False], "ghost": [True, True, True, True]},
-                     "held": {"real": [False] * 4, "ghost": [True] * 4}}}, **kw)
+    """A task as a dyn_run with --recheck 3 writes it. Every candidate but "right" fails in the real
+    checkout and passes in fp_gold_files with nothing logged, and each was made again there: the real
+    runs of "drawn" held and its reconstruction's mostly failed (a draw of the reconstruction); those of
+    "flaky" mostly failed on both sides, but a real one passed (nondeterministic ground truth); "held"
+    kept both verdicts; "gapped" held in the real checkout and its reconstruction's runs mostly failed,
+    but one reached a gap; the real runs of "unsure" mostly passed (its real verdict is unsettled: the
+    control, which fails it, agreed with a draw). "right" agrees everywhere."""
+    wrong = ("drawn", "flaky", "held", "gapped", "unsure")
+    held, gap = [False] * 4, [{}, {"gap": 1}, {}, {}]
+    again = {"drawn": (held, [True, False, False, False], [{}] * 4),
+             "flaky": ([False, False, True, False], [True, False, False, False], [{}] * 4),
+             "held": (held, [True] * 4, [{}] * 4), "gapped": (held, [True, None, False, False], gap),
+             "unsure": ([False, True, True, True], [True] * 4, [{}] * 4)}
+    t = _task("t1", dict({h: False for h in wrong}, right=True),
+              {"control_full": dict({h: _run(FAIL) for h in wrong}, right=_run(PASS)),
+               "fp_gold_files": {h: _run(PASS) for h in wrong + ("right",)}},
+              recheck=3, rechecks={"fp_gold_files": {h: {"real": real, "ghost": ghost, "ghost_hits": hits}
+                                                     for h, (real, ghost, hits) in again.items()}}, **kw)
+    for c in t["candidates"]:
+        if c["hash"] in again:
+            c["real_again"] = again[c["hash"]][0][1:]
+    return t
 
 
-def test_the_analysis_counts_ground_truth_that_varied_apart_from_the_silent_errors(tmp_path):
+def test_the_analysis_counts_draws_apart_from_the_silent_errors_and_leaves_out_unsettled_ground_truth(tmp_path):
     out = _write_out(tmp_path / "out", [_rechecked()])
     _script("analyze_dyn.py", out, str(tmp_path / "s.json"))
-    r = json.loads((tmp_path / "s.json").read_text())["regimes"]
+    res = json.loads((tmp_path / "s.json").read_text())
+    assert (res["n_candidates"], res["n_candidates_real_unsettled"], res["n_candidates_real_pass"]) == (5, 1, 1)
+    r = res["regimes"]
     g = r["fp_gold_files"]
-    assert (g["n_silent_FR"], g["n_silent_FA"], g["n_nondeterministic_FR"], g["n_nondeterministic_FA"]) == (0, 1, 0, 1)
-    assert g["n_answered"] == 3 and g["silent_rate"][0] == pytest.approx(1 / 3)  # still a verdict, in no silent count
-    assert (g["n_silent_any"], g["n_nondeterministic_any"]) == (1, 1)
-    assert (g["n_test_flips_silent"], g["n_test_flips_nondet"]) == (1, 1)
-    assert (r["control_full"]["n_silent_FA"], r["control_full"]["n_nondeterministic_FA"]) == (0, 0)
+    assert (g["n_silent_FA"], g["n_reconstruction_draw_FA"], g["n_nondeterministic_FA"]) == (2, 1, 1)
+    assert (g["n_silent_FR"], g["n_reconstruction_draw_FR"], g["n_nondeterministic_FR"]) == (0, 0, 0)
+    assert g["n_answered"] == 5 and g["silent_rate"][0] == pytest.approx(2 / 5)  # a draw is still a verdict
+    assert (g["n_silent_any"], g["n_reconstruction_draw_any"], g["n_nondeterministic_any"]) == (2, 1, 1)
+    assert (g["n_test_flips_silent"], g["n_test_flips_draw"], g["n_test_flips_nondet"]) == (2, 1, 1)
+    assert (r["control_full"]["n_answered"], r["control_full"]["n_silent_FA"]) == (5, 0)  # "unsure": left out
 
     rep = H.report(out)
     s = rep["silent_all_reconstructions"]
-    assert (s["silent"], s["verdicts"], s["nondeterministic"], s["nondeterministic_FA"]) == (1, 3, 1, 1)
-    assert s["tasks_with_nondeterministic"] == ["t1"] and s["tasks_with_silent"] == ["t1"]
+    assert (s["silent"], s["verdicts"], s["reconstruction_draw"], s["nondeterministic"]) == (2, 5, 1, 1)
+    assert s["tasks_with_reconstruction_draw"] == s["tasks_with_nondeterministic"] == s["tasks_with_silent"] == ["t1"]
+    assert rep["tasks"]["candidates_real_unsettled"] == [["t1", "unsure", [False, True, True, True]]]
     p = _script("heldout_report.py", out)
-    assert "1. silent errors, all reconstruction regimes: 1/3 verdicts (FR 0, FA 1)" in p.stdout, p.stdout
-    assert "not counted: 1 wrong verdicts whose real or reconstruction verdict varied" in p.stdout, p.stdout
+    assert "1. silent errors, all reconstruction regimes: 2/5 verdicts (FR 0, FA 2)" in p.stdout, p.stdout
+    assert "not counted: 1 wrong verdicts of a reconstruction whose runs, made again, mostly gave the real" in p.stdout
+    assert "not counted: 1 wrong verdicts whose real verdict varied" in p.stdout, p.stdout
+    assert "1 more left out, their real runs made again did not mostly give the verdict" in p.stdout, p.stdout
 
     lines = _script("dyn_silent.py", out).stdout.splitlines()
-    flaky = [x for x in lines if " flaky " in x]
-    assert len(flaky) == 1 and flaky[0].startswith("nondeterministic silentFA t1 fp_gold_files flaky ")
-    assert "rechecks= {'real': [False, False, True, False]" in flaky[0]
-    assert [x for x in lines if " held " in x][0].startswith("silentFA t1 fp_gold_files held ")
-    assert ("reconstruction regimes: {'graded': 3, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 1}"
+    assert [x.split(" hits=")[0] for x in lines if " fp_gold_files " in x] == [
+        "draw silentFA t1 fp_gold_files drawn", "nondeterministic silentFA t1 fp_gold_files flaky",
+        "silentFA t1 fp_gold_files held", "silentFA t1 fp_gold_files gapped"]
+    gapped = next(x for x in lines if " gapped " in x)  # with the record of the run made again
+    assert "'ghost': [True, None, False, False], 'ghost_hits': [{}, {'gap': 1}, {}, {}]" in gapped, gapped
+    assert "REAL UNSETTLED t1 unsure real= [False, True, True, True]" in lines, lines
+    assert ("reconstruction regimes: {'graded': 5, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 2}"
             in lines)
-    assert any(x.startswith("nondeterministic ground truth") and x.endswith("reconstruction regimes 1, control_full 0")
-               for x in lines), lines
+    for what in ("draws of the reconstruction", "nondeterministic ground truth"):
+        assert any(x.startswith(what) and x.endswith("reconstruction regimes 1, control_full 0") for x in lines), lines
+
+    # the README table shows them beside the silent errors, and the candidates left out
+    table = _script("dyn_table.py", str(tmp_path / "s.json")).stdout
+    assert "| **2** (+1 draws of the reconstruction, +1 nondeterministic) / 5 |" in table, table
+    assert "| **0** / 5 |" in table, table  # control_full
+    assert "5 candidate patches (1 pass in the real repository; 1 more left out, their real verdict" in table, table
 
     # results written before dyn_run made disagreements again have no rechecks: every quiet
     # disagreement is a silent error, and the reports print nothing new
     t = _rechecked()
     del t["recheck"], t["rechecks"]
+    for c in t["candidates"]:
+        c.pop("real_again", None)
     out = _write_out(tmp_path / "before", [t])
     _script("analyze_dyn.py", out, str(tmp_path / "s.json"))
-    g = json.loads((tmp_path / "s.json").read_text())["regimes"]["fp_gold_files"]
-    assert g["n_silent_FA"] == 2 and "n_nondeterministic_FA" not in g
+    res = json.loads((tmp_path / "s.json").read_text())
+    g = res["regimes"]["fp_gold_files"]
+    assert (g["n_silent_FA"], g["n_answered"]) == (5, 6) and "n_nondeterministic_FA" not in g
+    assert "n_reconstruction_draw_FA" not in g and "n_candidates_real_unsettled" not in res
     for script in ("heldout_report.py", "dyn_silent.py"):
-        assert "nondeterministic" not in _script(script, out).stdout
+        stdout = _script(script, out).stdout
+        assert "nondeterministic" not in stdout and "draws of the reconstruction" not in stdout
+        assert "unsettled" not in stdout.lower() and "made again" not in stdout
+    table = _script("dyn_table.py", str(tmp_path / "s.json")).stdout
+    assert "| **5** / 6 |" in table and "(+" not in table and "left out" not in table, table
 
 
 def test_the_analysis_leaves_out_the_regimes_built_from_a_footprint_blind_to_native_reads(tmp_path):
@@ -379,3 +530,11 @@ def test_the_analysis_leaves_out_the_regimes_built_from_a_footprint_blind_to_nat
             "errors among them") in p.stdout, p.stdout
     assert "reconstruction regimes: {'graded': 1, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 1}" \
         in p.stdout, p.stdout
+
+    # the README table shows the tasks left out beside the tasks graded, in a regime that has both
+    seen = dict(t, instance_id="t2", footprint_atime={"base": True, "gold": True})
+    out = _write_out(tmp_path / "two", [t, seen])
+    _script("analyze_dyn.py", out, str(tmp_path / "s.json"))
+    table = _script("dyn_table.py", str(tmp_path / "s.json")).stdout
+    assert "| `fp_gold_files` | 1 (+1 left out: footprint blind to native reads) |" in table, table
+    assert "| `fp_base_files` | 2 |" in table, table

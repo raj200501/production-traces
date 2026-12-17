@@ -12,10 +12,16 @@ candidate patches compare with the real repository's, under three grading polici
 * abstaining: strict, except that a run that logged a main-tier signal (it reached something the
   reconstruction does not know) returns no verdict. A *silent error* is a verdict that differs
   from the real repository's in a run that logged no such signal. dyn_run makes such a run and
-  the candidate's real run again (``rechecks``); if either side's verdict then varies, the two
-  disagreed by chance (a test whose outcome varies from run to run): nondeterministic ground
-  truth, counted apart (``n_nondeterministic_FR``, ``n_nondeterministic_FA``) and not as a silent
-  error. Results written before dyn_run made them again have no such count.
+  the candidate's real run again (``rechecks``). The two disagreed by chance (a test whose outcome
+  varies from run to run) only if most runs of the reconstruction then gave the verdict most real
+  runs gave: nondeterministic ground truth if the real repository's verdict varied
+  (``n_nondeterministic_FR``, ``n_nondeterministic_FA``), a draw of the reconstruction if only its
+  own did and none of its runs logged a main-tier record (``n_reconstruction_draw_FR``,
+  ``n_reconstruction_draw_FA``). Both are counted apart, not as silent errors; any other
+  disagreement is a silent error. A candidate whose real runs, made again, did not mostly give the
+  verdict of the one graded has no verdict one real run gives: it is left out of every measure and
+  counted (``n_candidates_real_unsettled``). Results written before dyn_run made them again have
+  none of these counts.
 
 A regime built from a degenerate footprint is left out for the task and counted
 (``excluded_degenerate_footprint``), and so, in results that record it, is one built from a
@@ -28,8 +34,9 @@ So does a run stopped by the timeout or the storm guard (rc ``timeout`` or ``sto
 required test had an outcome; the abstaining grader counts such runs apart from its abstentions
 (``n_stopped``). A run stopped after that is graded by its record. A candidate whose real run was
 stopped before every required test had an outcome has no real verdict: like one the real checkout
-could not take (``n_candidates_not_applied``), it is left out of every measure and counted
-(``n_candidates_real_stopped``). That needs the rc of the real run in the candidate's record;
+could not take (``n_candidates_not_applied``) or one whose real verdict proved unsettled (above), it
+is left out of every measure and counted (``n_candidates_real_stopped``). That needs the rc of the
+real run in the candidate's record;
 ``n_candidates_rc_unrecorded`` counts the records without one, which are graded.
 Rates carry task-clustered intervals (``boot_ci``, ``boot_stat``); the share of tasks with a silent
 error carries the exact one, each task one trial.
@@ -49,6 +56,7 @@ import json
 import os
 import sys
 from collections import Counter, defaultdict
+from typing import Optional
 
 import numpy as np
 
@@ -167,15 +175,57 @@ def varies(verdicts) -> bool:
     return len({v for v in verdicts if v is not None}) > 1
 
 
-def nondeterministic(task: dict, name: str) -> set[str]:
+def usual(verdicts) -> Optional[bool]:
+    """The verdict most runs of one program gave (None: a run that gave none), None if they split
+    evenly."""
+    vs = [v for v in verdicts if v is not None]
+    return None if vs.count(True) == vs.count(False) else vs.count(True) > vs.count(False)
+
+
+def real_verdicts(task: dict, cand: dict) -> list:
+    """The verdicts of the candidate's runs in the real checkout: the graded one (``real``), then those
+    of the runs dyn_run made again when a run of a reconstruction disagreed with it quietly
+    (``real_again``, None for a run stopped before every required test had an outcome). Results
+    written before candidate records held them have them in their regimes' rechecks."""
+    again = cand.get("real_again")
+    if again is None:
+        again = next((x["real"][1:] for runs in (task.get("rechecks") or {}).values()
+                      for h, x in runs.items() if h == cand["hash"]), [])
+    return [cand["real"]] + list(again)
+
+
+def real_unsettled(task: dict, cand: dict) -> bool:
+    """The candidate's real runs, made again, did not mostly give the verdict of the one graded: the
+    other verdict was more common, or they split evenly. Its real verdict is then a draw that stands
+    for nothing, in a regime that agreed with it as in one that did not, and under every grader: like
+    a candidate whose real run was stopped, it has no real verdict, and is left out of every measure
+    and counted. A candidate whose real runs mostly gave the graded verdict keeps it, whether or not
+    they varied."""
+    return usual(real_verdicts(task, cand)) != cand["real"]
+
+
+def excused(task: dict, name: str) -> dict[str, str]:
     """The candidates whose run in regime ``name`` gave a verdict other than their real one with no
-    main-tier record, and whose verdict on either side varied when dyn_run made both runs again
-    (``rechecks``): the real run and the reconstruction's disagreed by chance, as a test whose outcome
-    varies from run to run can make them. Nondeterministic ground truth, counted apart from the silent
-    errors. A disagreement whose two sides each kept their verdict stays a silent error, as does one
-    that was not made again."""
-    again = (task.get("rechecks") or {}).get(name) or {}
-    return {h for h, x in again.items() if varies(x.get("real", ())) or varies(x.get("ghost", ()))}
+    main-tier record, and whose runs dyn_run made again (``rechecks``) show the disagreement to be a
+    draw: most runs of the reconstruction gave the verdict most real runs gave, so the graded run gave
+    one it seldom gives. Each is "nondet" if the real repository's verdict varied too (nondeterministic
+    ground truth), or "draw" if only the reconstruction's did (a draw of the reconstruction), and then
+    only if none of its runs made again logged a main-tier record: one that reached what the
+    reconstruction does not know shows its verdicts can owe their variation to what it lacks, while
+    the real ones held. Both are counted apart from the silent errors. Every other quiet disagreement
+    stays a silent error: one whose two sides held, one whose reconstruction mostly gave another
+    verdict than the real runs or split evenly between the two, and one not made again."""
+    out: dict[str, str] = {}
+    for h, x in ((task.get("rechecks") or {}).get(name) or {}).items():
+        real, ghost = x.get("real", ()), x.get("ghost", ())
+        if usual(real) is None or usual(ghost) != usual(real):
+            continue
+        if varies(real):
+            out[h] = "nondet"
+        elif not any(has_signal(hits, SIGNAL_MAIN, complete=name == "control_full")
+                     for hits in (x.get("ghost_hits") or [])[1:]):
+            out[h] = "draw"
+    return out
 
 
 def refused(run: dict) -> bool:
@@ -226,8 +276,9 @@ def rc_unrecorded(tasks: list[dict]) -> int:
 
 
 def with_truth(task: dict) -> list[dict]:
-    """The task's candidates that have a real verdict to compare with."""
-    return [c for c in task["candidates"] if not real_stopped(task, c)]
+    """The task's candidates that have a real verdict to compare with: neither stopped (``real_stopped``)
+    nor unsettled (``real_unsettled``)."""
+    return [c for c in task["candidates"] if not real_stopped(task, c) and not real_unsettled(task, c)]
 
 
 def passed(run: dict, req) -> bool:
@@ -296,18 +347,20 @@ def grade(task: dict, reg: dict, name: str = "") -> dict:
     # gap. The audit did not mark them complete; the log only notes listings and changes no run,
     # so leaving its "dirgap" notes out is what marking them would have given
     complete = bool(reg.get("_complete"))
-    # a quiet disagreement whose real or reconstruction verdict varied when both runs were made
-    # again is a draw, not a silent error: counted apart, as nondeterministic ground truth
-    flaky = nondeterministic(task, name)
+    # a quiet disagreement that the runs made again of both show to be a draw (most runs of the
+    # reconstruction gave the verdict most real runs gave) is no silent error: counted apart, as
+    # nondeterministic ground truth ("nondet") or a draw of the reconstruction ("draw")
+    why = excused(task, name)
 
     def signal(hits: dict, tier) -> bool:
         return has_signal(hits, tier, complete)
 
     def outcome(h: str, real: bool, v: bool) -> str:
         """TP, FN, FP or TN of a verdict ``v`` the abstaining grader gives candidate ``h``; a wrong one
-        whose ground truth proved nondeterministic is nondet_FN or nondet_FP."""
+        that proved a draw is nondet_FN or nondet_FP (the real verdict varied), or draw_FN or draw_FP
+        (only the reconstruction's did)."""
         k = "TP" if real and v else "FN" if real else "FP" if v else "TN"
-        return "nondet_" + k if k in ("FN", "FP") and h in flaky else k
+        return f"{why[h]}_{k}" if k in ("FN", "FP") and h in why else k
 
     disc = set(task["discriminative"])
     runs = reg["runs"]
@@ -344,8 +397,9 @@ def grade(task: dict, reg: dict, name: str = "") -> dict:
     # gold passes every required test by construction; the real base fails one)
     real_status = {"gold": task["real_gold"]["status"], "base": task["real_base"]["status"]}
     real_status.update({h: x["status"] for h, x in task.get("real_runs", {}).items()})
-    # a candidate whose real run was stopped has no real verdict: no measure grades it
-    no_truth = {cand["hash"] for cand in task["candidates"] if real_stopped(task, cand)}
+    # a candidate whose real run was stopped, or whose real runs made again did not mostly give the
+    # verdict of the one graded, has no real verdict: no measure grades it
+    no_truth = {cand["hash"] for cand in task["candidates"]} - {cand["hash"] for cand in with_truth(task)}
     for lab in ("gold", "base"):
         # a stopped run gives the abstaining grader no verdict, so none that could be silently wrong
         quiet = not signal(runs[lab].get("hits"), SIGNAL_MAIN) and not stopped(runs[lab], req)
@@ -356,7 +410,7 @@ def grade(task: dict, reg: dict, name: str = "") -> dict:
     # verdict can agree while tests disagree (a candidate failing for another reason), and a test
     # flip is what a per-test reward (or a training signal built from test names) would inherit.
     # A stopped run's tests have no outcome: each counts as not passed, never as a silent flip. Nor
-    # are the flips of a run whose verdict proved nondeterministic: counted apart.
+    # are the flips of a run whose verdict proved a draw: counted apart.
     for h, x in runs.items():
         rs = real_status.get(h)
         if rs is None or h in no_truth:
@@ -368,7 +422,7 @@ def grade(task: dict, reg: dict, name: str = "") -> dict:
             c["test_flips"] += int(flip)
             if quiet:
                 c["tests_unsignalled"] += 1
-                c["test_flips_nondet" if h in flaky else "test_flips_silent"] += int(flip)
+                c["test_flips_" + why.get(h, "silent")] += int(flip)
     # a patch two source traces both wrote is "own" for each of them
     own: dict[str, set[str]] = defaultdict(set)
     for k, src in task.get("sources", {}).items():
@@ -486,6 +540,12 @@ def main() -> None:
     # drawn, but the real run was stopped by the timeout or the storm guard before every required
     # test had an outcome: no ground truth either
     summary["n_candidates_real_stopped"] = sum(1 for t in done for c in t["candidates"] if real_stopped(t, c))
+    again = rechecked(done)
+    if again:
+        # drawn, but their real runs made again did not mostly give the verdict of the one graded: no
+        # ground truth either (results written before dyn_run made them again have no such count)
+        summary["n_candidates_real_unsettled"] = sum(
+            1 for t in done for c in t["candidates"] if not real_stopped(t, c) and real_unsettled(t, c))
     # of all candidates drawn, those whose record holds no rc of their real run: graded
     summary["n_candidates_rc_unrecorded"] = rc_unrecorded(done)
     summary["n_candidates_real_pass"] = sum(c["real"] for c in cands)
@@ -502,7 +562,6 @@ def main() -> None:
     blind = atime_recorded(done)
     if blind:
         summary["excluded_atime_footprint"] = {}
-    again = rechecked(done)
     for name in REGIME_ORDER:
         per = []
         n_out: Counter = Counter()
@@ -605,12 +664,14 @@ def main() -> None:
         r["n_test_flips_silent"] = sum(c["test_flips_silent"] for _, _, c in per)
         r["test_flip_silent_rate"] = boot_ci([(c["test_flips_silent"], c["tests_unsignalled"]) for _, _, c in per])
         if again:
-            # quiet disagreements whose real or reconstruction verdict varied when dyn_run made both
-            # runs again: nondeterministic ground truth, in none of the silent counts above
-            r["n_nondeterministic_FR"] = sum(c["abst_nondet_FN"] for _, _, c in per)
-            r["n_nondeterministic_FA"] = sum(c["abst_nondet_FP"] for _, _, c in per)
-            r["n_nondeterministic_any"] = sum(c["absany_nondet_FN"] + c["absany_nondet_FP"] for _, _, c in per)
-            r["n_test_flips_nondet"] = sum(c["test_flips_nondet"] for _, _, c in per)
+            # quiet disagreements that proved draws when dyn_run made both runs again (excused), in none
+            # of the silent counts above: nondeterministic ground truth where the real verdict varied,
+            # a draw of the reconstruction where only its own did
+            for kind, key in (("nondet", "nondeterministic"), ("draw", "reconstruction_draw")):
+                r[f"n_{key}_FR"] = sum(c[f"abst_{kind}_FN"] for _, _, c in per)
+                r[f"n_{key}_FA"] = sum(c[f"abst_{kind}_FP"] for _, _, c in per)
+                r[f"n_{key}_any"] = sum(c[f"absany_{kind}_FN"] + c[f"absany_{kind}_FP"] for _, _, c in per)
+                r[f"n_test_flips_{kind}"] = sum(c[f"test_flips_{kind}"] for _, _, c in per)
         r["n_strict_FR"] = sum(c["strict_FN"] for _, _, c in per)
         r["n_strict_FA"] = sum(c["strict_FP"] for _, _, c in per)
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
@@ -679,9 +740,16 @@ def main() -> None:
               f"{fmt(r['silent_task_rate']):>24s} {r['n_gold_wrong_silent']:>3d}/{r['n_gold_wrong']:<2d} {r['n_base_wrong_silent']:>3d}/{r['n_base_wrong']:<2d} "
               f"{r['n_test_flips_silent']:>8d}/{r['n_tests_unsignalled']:<9d} {fmt(r['test_flip_silent_rate']):>24s}")
     if again:
-        print("nondeterministic ground truth (quiet disagreements whose verdict varied when made again; not silent "
-              "errors), FR/FA:", {name: f"{r['n_nondeterministic_FR']}/{r['n_nondeterministic_FA']}"
-                                  for name, r in regs.items()})
+        # the quiet disagreements excused as draws, next to the silent errors above, and the candidates
+        # left out for a real verdict that proved unsettled
+        print("draws of the reconstruction (quiet disagreements whose reconstruction verdict alone varied when made "
+              "again, mostly giving the real one; not silent errors), FR/FA:",
+              {name: f"{r['n_reconstruction_draw_FR']}/{r['n_reconstruction_draw_FA']}" for name, r in regs.items()})
+        print("nondeterministic ground truth (quiet disagreements whose real verdict varied when made again, both "
+              "sides mostly giving the same; not silent errors), FR/FA:",
+              {name: f"{r['n_nondeterministic_FR']}/{r['n_nondeterministic_FA']}" for name, r in regs.items()})
+        print("left out (real runs made again did not mostly give the verdict of the one graded):",
+              summary["n_candidates_real_unsettled"], "candidates")
     if blind:
         print("left out (a footprint that could not see native reads):", summary["excluded_atime_footprint"])
 
