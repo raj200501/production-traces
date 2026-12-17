@@ -100,8 +100,10 @@ def test_a_probe_asked_again_after_the_run_moved_or_linked_a_directory_there_is_
                 "assert not os.path.exists('link/table.csv')\n"
                 "os.rename('data', 'out')\n"
                 "assert not os.path.exists('out/table.csv')\n")
-    assert hits == ["nofile out/table.csv", "nofile link/table.csv", "datagap data/table.csv",
-                    "datagap out/table.csv"], hits
+    # (making the link and renaming data/ onto out/ are uses of a missing name, noted as such since
+    # test_fix12r2c_holes: "nofile", the root being known whole)
+    assert hits == ["nofile out/table.csv", "nofile link/table.csv", "nofile link", "datagap data/table.csv",
+                    "nofile out", "datagap out/table.csv"], hits
 
 
 def test_a_test_that_moves_a_directory_where_an_earlier_test_probed_abstains(tmp_path, py):
