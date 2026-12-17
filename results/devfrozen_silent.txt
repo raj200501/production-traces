@@ -1,0 +1,69 @@
+NOT DONE DataBiosphere__toil-4809 install 
+STOPPED European-XFEL__EXtra-data-375 fp_base 53a38ae8 rc= storm hits= {'gap': 1064}
+STOPPED European-XFEL__EXtra-data-375 fp_base fff23526 rc= storm hits= {'gap': 1005}
+STOPPED European-XFEL__EXtra-data-375 fp_gold 53a38ae8 rc= storm hits= {'gap': 1006}
+STOPPED European-XFEL__EXtra-data-375 fp_gold fff23526 rc= storm hits= {'gap': 1015}
+STOPPED European-XFEL__EXtra-data-375 fp_base+trace_f0 53a38ae8 rc= timeout hits= {'gap': 18}
+STOPPED European-XFEL__EXtra-data-375 fp_base+trace_f0 fff23526 rc= timeout hits= {'gap': 18}
+STOPPED European-XFEL__EXtra-data-375 fp_both 53a38ae8 rc= storm hits= {'gap': 1004}
+STOPPED European-XFEL__EXtra-data-375 fp_both fff23526 rc= storm hits= {'gap': 1022}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 05727b14 rc= storm hits= {'gap': 1002}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 1e888284 rc= storm hits= {'gap': 1004}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 369a6441 rc= storm hits= {'gap': 1023}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 3b827d37 rc= storm hits= {'gap': 1024}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 40e6fffd rc= storm hits= {'gap': 1023}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 4e33c19b rc= storm hits= {'gap': 1027}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 53a38ae8 rc= storm hits= {'gap': 1028}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 7c59aa1f rc= storm hits= {'gap': 1037}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 85521b02 rc= storm hits= {'gap': 1019}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs 905f30fa rc= storm hits= {'gap': 1026}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs a2be7109 rc= storm hits= {'gap': 1003}
+STOPPED European-XFEL__EXtra-data-375 fp_base_funcs fff23526 rc= storm hits= {'gap': 1020}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 05727b14 rc= storm hits= {'gap': 1031}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 1e888284 rc= storm hits= {'gap': 1005}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 369a6441 rc= storm hits= {'gap': 1017}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 3b827d37 rc= storm hits= {'gap': 1019}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 40e6fffd rc= storm hits= {'gap': 1010}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 4e33c19b rc= storm hits= {'gap': 1008}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 53a38ae8 rc= storm hits= {'gap': 1008}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 7c59aa1f rc= storm hits= {'gap': 1019}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 85521b02 rc= storm hits= {'gap': 1044}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs 905f30fa rc= storm hits= {'gap': 1006}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs a2be7109 rc= storm hits= {'gap': 1016}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs fff23526 rc= storm hits= {'gap': 1017}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 05727b14 rc= storm hits= {'undef': 1, 'gap': 1045}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 1e888284 rc= storm hits= {'undef': 1, 'gap': 1028}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 369a6441 rc= storm hits= {'undef': 1, 'gap': 1004}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 3b827d37 rc= storm hits= {'undef': 1, 'gap': 1039}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 40e6fffd rc= storm hits= {'undef': 1, 'gap': 1003}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 4e33c19b rc= storm hits= {'undef': 1, 'gap': 1007}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 53a38ae8 rc= storm hits= {'undef': 1, 'gap': 1031}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 7c59aa1f rc= storm hits= {'undef': 1, 'gap': 1011}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 85521b02 rc= storm hits= {'undef': 1, 'gap': 1005}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts 905f30fa rc= storm hits= {'undef': 1, 'gap': 1036}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts a2be7109 rc= storm hits= {'undef': 1, 'gap': 1001}
+STOPPED European-XFEL__EXtra-data-375 fp_both_funcs_nofacts fff23526 rc= storm hits= {'undef': 1, 'gap': 1006}
+NOT DONE INM-6__python-odmltables-120 install 
+REAL STOPPED RPing__influx-prompt-17 641e7e23 rc= timeout
+NOT DONE asottile__pyupgrade-308 validated 
+NOT DONE deardurham__ciprs-reader-38 validated 
+NOT DONE django-money__django-money-689 validated 
+NOT DONE doccano__doccano-1557 install 
+NOT DONE encode__starlette-1106 validated 
+NOT DONE florimondmanca__fountain-lang-7 validated 
+NOT DONE googleapis__python-api-core-546 validated 
+NOT DONE just-work__fffw-100 install 
+NOT DONE mie-lab__trackintel-217 validated 
+NOT DONE miurahr__aqtinstall-633 validated 
+NOT DONE projectmesa__mesa-1439 install 
+NOT DONE sanic-org__sanic-2651 install 
+NOT DONE stummjr__flake8-scrapy-19 validated 
+silentFR sunpy__sunpy-soar-24 fp_gold 4b6c8524 hits= {'nofile': 8} fails= ['sunpy_soar/tests/test_sunpy_soar.py::test_download_path']
+NOT DONE testing-cabal__systemfixtures-9 install 
+reconstruction regimes: {'graded': 19856, 'abstain': 10951, 'stopped': 44, 'silentFR': 1, 'silentFA': 0}
+control_full: {'graded': 1241, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}
+left out (degenerate footprint): 0 task-regimes, 0 candidate runs, 0 silent errors among them
+left out (real run stopped, no real verdict): 1 candidates
+rc of the real run not recorded (graded): 0 candidates
+leak runs: 0
+per task: {'sunpy__sunpy-soar-24': 1}

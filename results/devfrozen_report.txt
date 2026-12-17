@@ -1,0 +1,17 @@
+== OUT_DEVFROZEN
+task list results/audit_tasks.json: 120 tasks, 120 with a result
+tasks: 104 graded of 120 attempted; left out as the protocol allows: 7 did not install ['DataBiosphere__toil-4809', 'INM-6__python-odmltables-120', 'doccano__doccano-1557', 'just-work__fffw-100', 'projectmesa__mesa-1439', 'sanic-org__sanic-2651', 'testing-cabal__systemfixtures-9'], 9 did not reproduce ['asottile__pyupgrade-308', 'deardurham__ciprs-reader-38', 'django-money__django-money-689', 'encode__starlette-1106', 'florimondmanca__fountain-lang-7', 'googleapis__python-api-core-546', 'mie-lab__trackintel-217', 'miurahr__aqtinstall-633', 'stummjr__flake8-scrapy-19'], 0 whose real base or gold run the harness stopped []
+candidates: 1241 candidate patches (624 pass in the real repository; 6 more left out, the real checkout could not take them; 1 more left out, their real run was stopped by the timeout or the storm guard before every required test had an outcome: [['RPing__influx-prompt-17', '641e7e238d57ab1a3c576acd19bdae13', 'timeout']])
+interpreters: {'3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]': 104}
+left out (degenerate footprint): 0 task-regimes []
+runs that touched the real checkout: 0
+candidate runs stopped by the timeout or the storm guard before every required test had an outcome: 44 (no verdict under 1 and 2, rejected under 3 and 4) {'fp_base': 2, 'fp_gold': 2, 'fp_both': 2, 'fp_base+trace_f0': 2, 'fp_base_funcs': 12, 'fp_both_funcs': 12, 'fp_both_funcs_nofacts': 12}
+1. silent errors, all reconstruction regimes: 1/8861 verdicts (FR 1, FA 0) rate 0.0001 [0.0000, 0.0351]; tasks with any 1 of the 104 given a verdict 0.0096 [0.0002, 0.0524]
+   control_full (the full repository): 0/1241
+   fp_both_funcs: 0/1056 0.0000 [0.0000, 0.0377] over the 96 of 104 graded tasks given a verdict; tasks with any 0 of 96 0.0000 [0.0000, 0.0377]
+   trace_f0: 0/72 0.0000 [0.0000, 0.4096] over the 7 of 104 graded tasks given a verdict; tasks with any 0 of 7 0.0000 [0.0000, 0.4096]
+2. coverage fp_both_funcs: 1056/1241 0.8509 [0.7677, 0.9132]
+2. coverage trace_f0: 72/1241 0.0580 [0.0193, 0.1218]
+3. strict false rejects trace_f0: 582/624 0.9327 [0.8662, 0.9807]
+4. validated pipeline trace_f0: keeps 12 environments; accepts 4/69 wrong patches 0.0580 [0.0000, 0.3512] in 3 tasks
+   rejected under 3 and 4 whatever their tests gave, in trace_f0: 0 candidate runs the reconstruction refused (patchfail), 0 stopped by the timeout or the storm guard before every required test had an outcome
