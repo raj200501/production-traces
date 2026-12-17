@@ -673,11 +673,15 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     gold_by_path = {info["path"]: info for old, info in split_patch_ops(meta["patch"]).items() if old == info["path"]}
     footprints = {}
     res["footprint_rc"] = {}
+    # False where a read did not show in access times (a noatime or read-only mount): what C code or
+    # another program read of the tree is then missing from the footprint (footprint.AtimeReads)
+    res["footprint_atime"] = {}
     for label, patch in (("base", ""), ("gold", meta["patch"])):
         trace_out = os.path.join(work, f"trace_{label}.json")
         opened = os.path.join(work, f"open_{label}.log")
         r = run(tree, patch, "git", timeout * 3, trace_out=trace_out, open_log=opened)
         res["footprint_rc"][label] = r["rc"]
+        res["footprint_atime"][label] = r.get("atime")
         plain = rg if label == "gold" else rb
         # A traced run that the harness stopped (timeout, storm) or a signal killed wrote no trace
         # (the tracer writes it at exit), and one without a status the plain run gave a test did
@@ -685,8 +689,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         failed = (not isinstance(r["rc"], int) or r["rc"] < 0
                   or any(t in plain["status"] and t not in r["status"] for t in REQ))
         executed = env.trace_lines(trace_out)
-        # every process's opens, directory listings and stat probes under the root, and the paths
-        # it touched that the tree (the checkout and the install's outputs) lacked
+        # every process's opens, directory listings and stat probes under the root, the files it
+        # read whatever read them, and the paths it touched that the tree (the checkout and the
+        # install's outputs) lacked
         facts = access_facts(env.open_records(opened), W_text, manifest, artifacts + artifact_dirs)
         fp_whole = footprint_whole(W_text, executed, facts)
         for grain, select in (("", disclosed_lines), ("_funcs", function_lines)):

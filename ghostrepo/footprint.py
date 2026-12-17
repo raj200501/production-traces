@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import ast
 import os
-from typing import Iterable, Optional
+import stat
+from typing import Container, Iterable, Optional
 
 _BODIES = ("body", "orelse", "finalbody")
 
@@ -296,3 +297,116 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
     return {"opened": opened, "files_exist": files_exist, "dirs_exist": dirs_exist,
             "complete_dirs": complete, "known_absent": known_absent,
             "probed_files": {p for p in probed if p in files}, "used_files": {p for p in used if p in files}}
+
+
+class AtimeReads:
+    """The files of a tree that a run reads, whatever reads them. The open log's hooks see what
+    Python opens; a library that opens files from C (GDAL, HDF5, sqlite) and another program the
+    tests start (a shell, ``cat``, a Python without the hooks) read with nothing logged, and a
+    footprint that does not disclose what they read leaves the reconstruction without it, where the
+    same read fails with nothing logged either. Every read, wherever it comes from (a mapping of the
+    file too), sets the file's access time where the mount keeps them: under relatime (Linux's
+    default), on a read where the access time is not later than the modification time, as 0 is.
+
+    Made before the run, it sets the access time of every regular file below ``tree`` (not below a
+    directory named in ``skip``) to 0, keeping its modification time. ``read()``, after the run, is
+    every such file whose access time is no longer the one set, or that is no longer the file it was
+    set on (removed or replaced: whether the run read it first cannot be told), and every link in
+    the tree to one of those (which name the run read it by cannot be told); the access times of the
+    others are set back. ``log`` writes them beside the open log as plain path records, files
+    opened (``TaskEnv.open_records`` merges them).
+
+    ``ok`` is False where a read may not show: a file whose access time could not be set (a
+    read-only mount, another user's file), or a filesystem where a probe, a read of one of its files
+    before the run, left the access time as it was (a noatime mount). What C code or another
+    program read of those files is then unknown."""
+
+    def __init__(self, tree: str, skip: Container[str] = ()):
+        self.tree = tree
+        self.ok = True
+        self._set: dict[str, tuple] = {}  # a file: (device, inode, access time set, access time before)
+        self._links: dict[str, list[str]] = {}  # a file: the links in the tree to it
+        self._read: Optional[list[str]] = None
+        root = os.path.realpath(tree)
+        probes: dict[int, list] = {}  # by filesystem: (empty, file)
+        for dp, dns, fns in os.walk(tree):
+            dns[:] = [x for x in dns if x not in skip]
+            rd = os.path.relpath(dp, tree)
+            for fn in fns:
+                rel = os.path.normpath(os.path.join(rd, fn))
+                try:
+                    st = os.lstat(os.path.join(tree, rel))
+                except OSError:
+                    continue
+                if stat.S_ISLNK(st.st_mode):
+                    self._links.setdefault(os.path.relpath(os.path.realpath(os.path.join(tree, rel)), root),
+                                           []).append(rel)
+                elif not stat.S_ISREG(st.st_mode):
+                    continue
+                elif not self._unread(rel, st):
+                    self.ok = False
+                else:
+                    probes.setdefault(st.st_dev, []).append((st.st_size == 0, rel))
+        for found in probes.values():
+            for _, rel in sorted(found):  # a file with bytes first: one that can be read
+                shown = self._shows_read(rel)
+                if shown is not None:
+                    self.ok = self.ok and shown
+                    break
+
+    def _unread(self, rel: str, st: os.stat_result) -> bool:
+        """Set the access time of ``rel`` (``st``: its status) to 0, keeping its modification time."""
+        full = os.path.join(self.tree, rel)
+        try:
+            os.utime(full, ns=(0, st.st_mtime_ns), follow_symlinks=False)
+            now = os.lstat(full)
+        except OSError:
+            return False
+        # (what the filesystem keeps of 0, which may be another time, is what a read changes)
+        before = self._set[rel][3] if rel in self._set else st.st_atime_ns
+        self._set[rel] = (now.st_dev, now.st_ino, now.st_atime_ns, before)
+        return True
+
+    def _shows_read(self, rel: str) -> Optional[bool]:
+        """Whether a read of ``rel`` changes its access time (None: it cannot be read). Its access
+        time is set again after: the probe's read is not the run's."""
+        full = os.path.join(self.tree, rel)
+        try:
+            fd = os.open(full, os.O_RDONLY)
+            try:
+                os.read(fd, 1)
+            finally:
+                os.close(fd)
+            st = os.lstat(full)
+        except OSError:
+            return None
+        return st.st_atime_ns != self._set[rel][2] and self._unread(rel, st)
+
+    def read(self) -> list[str]:
+        """The files read since (relative to the tree), once: their access times are set back."""
+        if self._read is None:
+            out = set()
+            for rel, (dev, ino, unread, before) in self._set.items():
+                full = os.path.join(self.tree, rel)
+                try:
+                    st = os.lstat(full)
+                except OSError:
+                    out.add(rel)  # removed, or moved away
+                    continue
+                if (st.st_dev, st.st_ino) != (dev, ino) or not stat.S_ISREG(st.st_mode) or st.st_atime_ns != unread:
+                    out.add(rel)
+                    continue
+                try:
+                    os.utime(full, ns=(before, st.st_mtime_ns), follow_symlinks=False)
+                except OSError:
+                    pass
+            for rel in list(out):
+                out.update(self._links.get(rel, ()))
+            self._read = sorted(out)
+        return self._read
+
+    def log(self, open_log: str) -> None:
+        """``read()`` as records beside ``open_log`` (``open_log.reads``), where its reader merges
+        them; a name with a line break cannot be one (it would read as two records)."""
+        with open(open_log + ".reads", "w", encoding="utf-8", errors="surrogateescape") as fh:
+            fh.writelines(p + "\n" for p in self.read() if "\n" not in p)

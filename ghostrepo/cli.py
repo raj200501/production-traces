@@ -43,7 +43,7 @@ import sys
 import tempfile
 from typing import Optional
 
-from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
+from .footprint import AtimeReads, access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import (NAME_ONLY_MANIFEST, PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, SITECUSTOMIZE, GhostRepo,
                     PatchFailed, apply_patch_edits, write_unknown_inits)
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
@@ -329,6 +329,10 @@ def summarize(out: str) -> dict:
 
 # -- footprint --------------------------------------------------------------------------------
 
+# what a footprint and a disclosure do not walk: git's store, bytecode, the hooks, virtualenvs
+UNWALKED = (".git", "__pycache__", ".ghost_site", ".venv", "venv")
+
+
 def _snapshot_dir(repo: str) -> str:
     """A new directory for a footprint's copy of the repository, outside it (where the temporary
     directory is inside the repository, beside it: the run would find the copies)."""
@@ -398,7 +402,7 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
     for dp, dns, fns in os.walk(repo):
         rel = os.path.relpath(dp, repo)
         before |= {os.path.normpath(os.path.join(rel, x)).replace(os.sep, "/") for x in dns + fns}
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
+        dns[:] = [x for x in dns if x not in UNWALKED]
         for fn in fns:
             rp = os.path.normpath(os.path.join(rel, fn)).replace(os.sep, "/")
             pre_files.add(rp)
@@ -438,8 +442,19 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
         copies[rp] = copy
     tmp = tempfile.mkdtemp(prefix="ghost_fp_")
     trace_out, open_log = os.path.join(tmp, "trace.json"), os.path.join(tmp, "open.log")
-    rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
-                         {"GHOST_TRACE_OUT": trace_out, "GHOST_OPEN_LOG": open_log})
+    # what C code or another program reads (a library that opens files itself, a shell script)
+    # shows in no hook, only in access times; those of the files the run did not read are set back
+    # after it, in the owner's checkout
+    reads = AtimeReads(repo, UNWALKED)
+    try:
+        rc, out = run_pytest(repo, a.python, a.pytest_args, a.timeout,
+                             {"GHOST_TRACE_OUT": trace_out, "GHOST_OPEN_LOG": open_log})
+    finally:
+        reads.log(open_log)
+    if not reads.ok:
+        print("ghostrepo footprint: reading a file here may leave its access time as it was (a noatime or read-only "
+              "mount, another user's file): what the tests read from C code or another program may be missing "
+              "from the world", file=sys.stderr)
     executed = TaskEnv.trace_lines(trace_out)
     records = TaskEnv.open_records(open_log)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -520,9 +535,10 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
     _ensure_parent(a.output)
     with open(a.output, "w") as fh:
         json.dump(world, fh)
+    # "atime": whether the world has what the tests read whatever read it (AtimeReads.ok)
     print(json.dumps({"tests_passed": len(res["passed"]), "tests_failed": len(res["failed"]) + len(res["errors"]),
                       "files": len(lines), "disclosed_bytes": disclosed, "repo_bytes": total_bytes,
-                      "disclosed_frac": round(disclosed / max(1, total_bytes), 4)}))
+                      "disclosed_frac": round(disclosed / max(1, total_bytes), 4), "atime": reads.ok}))
     return 0
 
 
@@ -652,7 +668,7 @@ def cmd_disclose(a: argparse.Namespace) -> int:
     real_lines: dict[str, list[str]] = {}  # what the owner may disclose: text files, not the verifier
     entries: set[str] = set()  # what a listing names: binary files and links too, which build does not copy
     for dp, dns, fns in os.walk(a.repo):
-        dns[:] = [x for x in dns if x not in (".git", "__pycache__", ".ghost_site", ".venv", "venv")]
+        dns[:] = [x for x in dns if x not in UNWALKED]
         for fn in fns:
             full = os.path.join(dp, fn)
             rel = os.path.relpath(full, a.repo).replace(os.sep, "/")
