@@ -48,7 +48,7 @@ from typing import Iterable, Optional
 
 from common import REPOS
 
-from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines
+from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines, no_statements
 from ghostrepo.ghost import (GhostRepo, PatchFailed, apply_patch_edits, line_origins, rewritten_lines,
                              split_patch_ops, through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
@@ -697,8 +697,8 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                 if not p.endswith(".py"):
                     continue
                 ex = executed.get(p)
+                rl = real_lines[p]
                 if ex:
-                    rl = real_lines[p]
                     info = gold_by_path.get(p) if label == "gold" else None
                     if info and info["hunks"]:
                         # the run executed the patched file: find the statements there, then keep
@@ -713,14 +713,20 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
                         keep |= rewritten_lines(info["hunks"], sel)
                     else:
                         keep = select("\n".join(rl) + "\n", ex)
-                    lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
-                    # where top-level statements end: blank/comment lines between them, as blanks
-                    # (the comments' text withheld)
-                    for k in layout_lines("\n".join(rl) + "\n"):
-                        if 1 <= k <= len(rl) and k not in lines[p]:
-                            lines[p][k] = ""
-                            if rl[k - 1]:
-                                held.setdefault(p, []).append(k)
+                elif p in facts["files_exist"] and p not in whole and no_statements("\n".join(rl) + "\n"):
+                    # a module the run listed or probed but did not import, with no statement: it
+                    # runs nothing, which is known, so its lines are disclosed (all layout lines)
+                    keep = set()
+                else:
+                    continue
+                lines[p] = {k: rl[k - 1] for k in sorted(keep) if 1 <= k <= len(rl)}
+                # where top-level statements end: blank/comment lines between them, as blanks
+                # (the comments' text withheld)
+                for k in layout_lines("\n".join(rl) + "\n"):
+                    if 1 <= k <= len(rl) and k not in lines[p]:
+                        lines[p][k] = ""
+                        if rl[k - 1]:
+                            held.setdefault(p, []).append(k)
             for p in whole:
                 lines[p] = {k + 1: v for k, v in enumerate(real_lines[p])}
             footprints[label + grain] = {
@@ -762,21 +768,26 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     all_dirs = tree_dirs(manifest)
     regimes: dict[str, tuple[dict, set]] = {
         "control_full": (dict(empty, dirs_exist=all_dirs, complete_dirs=all_dirs), set(W_text))}
+
+    def seen(w: dict) -> set[str]:
+        # the files a trace saw: those it showed lines of, and a Python file it showed to be empty
+        # (its length 0 and no line), which the regimes of its lines build empty (from_world)
+        return {p for p in w["lines"] if p in W_set} | {p for p, n in w["lengths"].items()
+                                                         if n == 0 and p.endswith(".py") and p in W_set}
+
     for k, i in sources.items():
         w = world_part({"lines": trajs[i]["lines"], "lengths": trajs[i]["lengths"],
                         "exists": set(trajs[i]["exists"])}, keepW)
         regimes[f"trace_{k}"] = (w, set())
         if k == "f0":  # the same knowledge, with every file the trace saw disclosed whole
-            regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])),
-                                         {p for p in w["lines"] if p in W_set})
+            regimes["trace_f0_files"] = (dict(empty, exists=set(w["exists"])), seen(w))
             # the same lines, with the static facts of the files they come from
             regimes["trace_f0_facts"] = (dict(w, facts={p: static_facts[p] for p in w["lines"] if p in static_facts}),
                                          set())
     stitched = world_part(union_worlds([{"lines": t["lines"], "lengths": t["lengths"],
                                          "exists": set(t["exists"])} for t in trajs]), keepW)
     regimes["stitch_all"] = (stitched, set())
-    regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])),
-                               {p for p in stitched["lines"] if p in W_set})
+    regimes["stitch_files"] = (dict(empty, exists=set(stitched["exists"])), seen(stitched))
     # what a footprint has whole is copied whole (see above), in every regime made from it
     fpw = {k: set(v["whole"]) for k, v in footprints.items()}
     regimes["fp_base"] = (footprints["base"], fpw["base"])

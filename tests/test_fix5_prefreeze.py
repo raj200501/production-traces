@@ -331,9 +331,11 @@ def test_a_module_known_only_to_exist_stays_partial_where_a_patch_moves_it(tmp_p
     r, hits = _run(py, tmp_path, real, probe)
     assert r.stdout.split() == ["1", "3"] and _main(hits) == [], (r.stderr, hits)
     r, hits = _run(py, tmp_path, dst, probe)
-    # the moved module was no longer partial: `no X 3`, with nothing logged
-    assert r.stdout.split() == ["no", "X", "3"], r.stderr
-    assert "undef pkg/new/__init__.py.X" in _main(hits), hits
+    # the moved module was no longer partial: `no X 3`, with nothing logged. It stays an __init__.py
+    # whose statements are unknown, the patch's line too (a fragment of it is not run), so its
+    # import is logged, and so is each name it lacks
+    assert r.stdout.split() == [], r.stderr
+    assert {"stub pkg.new", "undef pkg/new/__init__.py.X", "undef pkg/new/__init__.py.Z"} <= set(_main(hits)), hits
 
 
 def _modes(r):

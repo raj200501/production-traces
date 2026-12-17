@@ -521,6 +521,10 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
         elif kind == "pathgap" and what:  # a file or a directory: the owner knows which
             reqs.append(("file", what.strip("/")))
             reqs.append(("dir", what.strip("/")))
+        elif kind in ("stub", "stub_out") and what.endswith(".py"):
+            # a stub run under a name that is not its own records its file (the hooks'
+            # _ghost_stub_key), which no answer about names drops (drop_answered)
+            reqs.append(("module_file", what))
         elif kind in ("stub", "stub_out", "nomodule") and what:  # (stub_out: its record was lost)
             reqs.append(("module", what))
         elif kind == "undef" and ".py" in what:
@@ -560,7 +564,8 @@ def drop_answered(hit_lines: Iterable[str], unresolved_names: Iterable[str],
     """A run's records and unresolved names without those the owner has already answered with
     "the repository has no such thing" (``gone``: names it defines nowhere, and ``mod:NAME`` for
     modules it does not have). Such a lookup fails in the real repository too. A stub import read
-    from the output (``stub_out``, its record lost) is dropped as the record would be."""
+    from the output (``stub_out``, its record lost) is dropped as the record would be. One recorded
+    by its file (a stub run under a name that is not its own) stays: the answers are about names."""
     gone = set(gone)
     un = [e for e in unresolved_names
           if e.split(":")[-1] not in gone and ("mod:" + e.split(":")[-1]) not in gone]

@@ -179,6 +179,21 @@ def layout_lines(src: str) -> set[int]:
     return {k for k in range(1, n + 1) if k not in covered}
 
 
+def no_statements(src: str) -> bool:
+    """Whether a Python file has no statement at all: blank and comment lines only (a docstring is
+    a statement, and runs). Such a file runs nothing when imported, so a footprint discloses one
+    its run listed or probed, but did not import, as known: its lines, all of them layout lines
+    (blank, the comments' text withheld), and its length. Known only to exist, it would be a module
+    whose statements are unknown, its import logged (``ghost.INIT_STUB_SRC``, ``ghost.STUB_SRC``).
+    Any other file the run did not import stays unknown: what it runs is not guessed."""
+    if any(ln.strip() and not ln.lstrip().startswith("#") for ln in src.splitlines()):
+        return False  # a line of code (most files have one: no parse)
+    try:
+        return not ast.parse(src).body
+    except (SyntaxError, ValueError):
+        return False
+
+
 def function_lines(src: str, executed: Iterable[int]) -> set[int]:
     """Function-level footprint: :func:`disclosed_lines` plus the whole span of every function
     whose body ran. A candidate patch that takes another branch of a function the tests call
