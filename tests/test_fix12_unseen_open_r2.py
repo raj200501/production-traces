@@ -133,8 +133,11 @@ def test_a_removed_path_that_a_move_fills_again_may_hold_what_the_reconstruction
                 "os.makedirs('out')\n"
                 "shutil.rmtree('out')\n"
                 "missing(open, 'out/x.json')\n")
-    # (makedirs probes build first: the real repository may hold it, test_fix12r2_probes)
-    assert hits == ["datagap build", "datagap build/x.json", "nofile keep.txt", "nofile out/x.json"], hits
+    # (makedirs looks whether build is there before it makes it, which comes out the same either
+    # way: noted; making build/sub and out, which the real repository may hold, fails there where
+    # they are: data gaps, test_fix12r2c_holes)
+    assert hits == ["nofile build", "datagap build/sub", "datagap build/x.json", "nofile keep.txt", "datagap out",
+                    "nofile out/x.json"], hits
 
 
 def test_a_read_through_a_link_or_for_reading_and_writing_is_a_read(tmp_path, py):
@@ -161,8 +164,11 @@ def test_a_read_through_a_link_or_for_reading_and_writing_is_a_read(tmp_path, py
                 "missing(open, 'CHANGES', 'r+')\n"
                 "os.close(os.open('new1.txt', os.O_RDWR | os.O_CREAT))\n"
                 "os.close(os.open('new2.txt', os.O_WRONLY | os.O_CREAT | os.O_TRUNC))\n")
-    assert hits == ["datagap LICENSE-MIT", "datagap AUTHORS", "datagap HISTORY", "datagap NOTICE",
-                    "datagap CHANGES"], hits
+    # (making the link lic, and opening new1.txt to make it if it is missing and keep it if it is
+    # there, are uses of a missing path that the real repository may hold: data gaps since
+    # test_fix12r2c_holes; new2.txt is made anew)
+    assert hits == ["datagap lic", "datagap LICENSE-MIT", "datagap AUTHORS", "datagap HISTORY", "datagap NOTICE",
+                    "datagap CHANGES", "datagap new1.txt"], hits
 
 
 @pytest.mark.skipif(not HAS_PYTEST, reason="no pytest")

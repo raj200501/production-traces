@@ -251,8 +251,9 @@ def test_a_run_that_removes_a_data_directory_s_init_logs_the_removal_not_the_imp
     script = ("open(os.path.join('pkg', 'templates', '__init__.py'), 'w').close()\n" if own else "") + REMOVE
     r, hits = _run(py, tmp_path, dst, "import os\n" + script)
     assert r.returncode == 0 and r.stdout.split() == ["pkg.templates"], r.stderr
-    # on 42e3537: nothing logged either way
-    assert _main(hits) == ([] if own else ["nsinit pkg/templates"]), hits
+    # on 42e3537: nothing logged either way. (Removing a file that the real repository may hold is
+    # a data gap too since test_fix12r2c_holes, as a probe of it is)
+    assert _main(hits) == ([] if own else ["datagap pkg/templates/__init__.py", "nsinit pkg/templates"]), hits
 
 
 NS = {

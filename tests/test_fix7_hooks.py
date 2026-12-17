@@ -188,8 +188,10 @@ def test_a_name_no_file_known_in_part_was_moved_to_is_no_data_gap(tmp_path, py, 
     dst = _part_regime(tmp_path)
     r, hits = _go(py, tmp_path, dst, "import os\n" + script)
     assert r.stdout.split() == want, (r.stdout, r.stderr)
-    # on b3a7b85: a data gap for a file the run wrote itself (or a whole one)
-    assert not _datagaps(hits), hits
+    # on b3a7b85: a data gap for a file the run wrote itself (or a whole one). (Renaming into
+    # nodir/, which the real repository may hold, is a data gap since test_fix12r2c_holes: there
+    # the rename may succeed)
+    assert _datagaps(hits) == (["datagap nodir"] if "nodir" in script else []), hits
 
 
 def test_guard_a_file_known_in_part_renamed_in_the_repository_is_still_a_data_gap(tmp_path, py):
@@ -237,8 +239,9 @@ def test_a_program_that_uses_only_the_name_of_a_file_known_in_part_is_no_data_ga
     dst = _part_regime(tmp_path)
     r, hits = _go(py, tmp_path, dst, R + NAME_ONLY[prog])
     assert r.returncode == 0, r.stderr
-    # on b3a7b85: datagap data/notes.txt
-    assert not _datagaps(hits), hits
+    # on b3a7b85: datagap data/notes.txt. (ln's new name, which the real repository may hold, is a
+    # data gap since test_fix12r2c_holes: there ln may fail)
+    assert _datagaps(hits) == (["datagap alias.txt"] if prog == "ln -s" else []), hits
 
 
 READS = {

@@ -521,5 +521,6 @@ def test_a_path_probed_again_and_again_is_classified_once(tmp_path, py):
     # unless it is under a directory known to exist that the run could make or remove: there
     # every probe asks again
     w = _world(tmp_path, {"pkg/__init__.py": ""}, exists={"pkg/templates"})
-    assert _run(py, w["ghost"], PROBES) == {"nope.cfg": 1, "pkg/templates/a.txt": 51}
+    # (and makedirs' use of the directory it makes, once: test_fix12r2c_holes)
+    assert _run(py, w["ghost"], PROBES) == {"nope.cfg": 1, "pkg/templates": 1, "pkg/templates/a.txt": 51}
     assert _hits(tmp_path) == ["datagap nope.cfg", "pathgap pkg/templates"]

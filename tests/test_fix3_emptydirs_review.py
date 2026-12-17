@@ -302,11 +302,13 @@ TRY = ("import os, shutil\n"
 @pytest.mark.parametrize("op, real_out, ghost_out, main", [
     ("os.rmdir('plugins')", "OSError", "done", ["pathgap plugins"]),
     ("os.removedirs('plugins')", "OSError", "done", ["pathgap plugins"]),
-    ("os.mkdir('other'); os.rename('other', 'plugins')", "OSError", "done", ["pathgap plugins"]),
+    # (making other, and renaming a directory onto moved, which the real repository may hold, are
+    # data gaps too since test_fix12r2c_holes)
+    ("os.mkdir('other'); os.rename('other', 'plugins')", "OSError", "done", ["datagap other", "pathgap plugins"]),
     # what it held moves with it: below the new name nothing is unknown any more, but a probe
     # there finds missing what the real directory may hold (a data gap: test_fix12r2_probes_review)
     ("os.rename('plugins', 'moved'); print(os.path.exists(os.path.join('moved', '__init__.py')))",
-     "True", "False", ["datagap moved/__init__.py", "pathgap plugins"]),
+     "True", "False", ["datagap moved", "datagap moved/__init__.py", "pathgap plugins"]),
     # rmtree removes what it holds first, in the real tree too
     ("shutil.rmtree('plugins')", "done", "done", []),
 ], ids=["rmdir", "removedirs", "rename onto it", "rename it", "rmtree"])
