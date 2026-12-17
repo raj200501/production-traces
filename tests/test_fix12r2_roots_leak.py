@@ -7,7 +7,10 @@ For a project with namespace packages that named directories below its packages:
 googleapis/python-datastore-115 and python-spanner-316, ``google/cloud/<x>_v1`` (above its
 ``proto`` directory, which has no ``__init__.py``), where a package ``types`` hid the standard
 library's, so every run, the gold one too, failed at startup and the task did not reproduce. Only
-the directory that holds each top-level package or module of ``MAPPING`` is a root now.
+the directory that holds each top-level package or module of ``MAPPING`` is a root now. A root that
+named a namespace directory whose ``__init__.py`` a reconstruction does not know was also logged
+(``nsinit``) by every run of the trace and stitch regimes of three tasks that reproduced: no root
+names one now.
 
 Leaks: every run of ``dyn_run`` runs in a copy of the real checkout, which GHOST_FORBID names, so a
 run that reads the checkout logs ``leak``. A regime's run then gets no verdict, but the real runs'
@@ -35,7 +38,8 @@ import ask_run  # noqa: E402
 import dyn_run  # noqa: E402
 import heldout_report as H  # noqa: E402
 import test_fix2_artifacts as T  # noqa: E402
-from ghostrepo.runner import TaskEnv  # noqa: E402
+from ghostrepo.ghost import UNKNOWN_INIT_MANIFEST, GhostRepo, write_unknown_inits  # noqa: E402
+from ghostrepo.runner import SIGNAL_MAIN, TaskEnv  # noqa: E402
 from test_fix2_artifacts import task  # noqa: E402,F401  (a fixture)
 from test_fix12_nspkg import GIT, GIT_ENV, PKG_RESOURCES_INIT, _write, nspkg_lines, site_packages  # noqa: E402
 from test_fix12_nspkg import task_env  # noqa: E402,F401  (a fixture)
@@ -177,6 +181,53 @@ def test_an_editable_install_of_a_namespace_project_puts_no_directory_of_its_pac
     assert "leak" not in r["hits"] and "nsinit" not in r["hits"], r["hit_lines"]
     assert "Error processing line" not in r["tail"], r["tail"][-2000:]
     assert env.import_roots == []
+
+
+# a project below namespace directories that have no __init__.py in the real checkout either, and
+# the finders setuptools writes for it: as en0/dnry-config's (its setup.py lists only the dotted
+# packages, ``dnry.config``) and as googleapis/python-firestore's (``find_namespace_packages``: it
+# lists the namespaces ``google`` and ``google.cloud`` with their directories). Before, the
+# directory above the dotted name (``nsproj/sub``) or above a namespace entry (``nsproj``) was a root.
+NSDIR_PROJECT = {"nsproj/sub/config/__init__.py": "VALUE = 'real'\n"}
+NSDIR_FINDERS = {"dotted": ({"nsproj.sub.config": "nsproj/sub/config"}, {"nsproj": [], "nsproj.sub": []}),
+                 "namespaces": ({"nsproj": "nsproj"}, {"nsproj": ["nsproj"], "nsproj.sub": ["nsproj/sub"]})}
+NSDIR_TESTS = {
+    "tests/test_cfg.py": "import nsproj.sub.config as cfg\n\n\ndef test_cfg():\n    assert cfg.VALUE == 'real'\n",
+    # a namespace directory put on the path otherwise (as pytest's rootdir-based import does), and
+    # a top-level import that searches the path after it
+    "tests/test_path.py": ("import os\nimport sys\n\n\ndef test_path():\n"
+                           "    sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(__file__)), 'nsproj'))\n"
+                           "    sys.modules.pop('colorsys', None)\n"
+                           "    import colorsys\n\n    assert colorsys.rgb_to_hsv(0, 0, 0) == (0, 0, 0)\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(NSDIR_FINDERS))
+def test_a_reconstruction_logs_no_namespace_directory_that_only_the_roots_put_on_the_path(task_env, tmp_path, shape):
+    """In a reconstruction that does not know whether the namespace directories have an
+    ``__init__.py`` (``write_unknown_inits`` lists them), a run that searched one of them on the
+    path logs it (``nsinit``: what the directory holds imports from there under other names than
+    in the real repository, if an ``__init__.py`` makes it a package there). The harness put one
+    there itself, as a root, in the real runs too, and every run of the trace and stitch regimes of
+    dnry-config-4 (``nsinit dnry``), python-firestore-821 and python-bigquery-66 (``nsinit
+    google``) logged it: no root names one now, and the run logs nothing. A run that puts one on
+    the path itself still logs it."""
+    env = task_env
+    _write(env.tree, NSDIR_PROJECT)
+    write_finder(env, site_packages(env), "current", *NSDIR_FINDERS[shape])
+    env.scrub_editable()
+    recon = str(tmp_path / "recon")
+    lines = {p: dict(enumerate(t.splitlines(), 1)) for p, t in NSDIR_PROJECT.items()}
+    GhostRepo.from_world(lines, {p: len(ls) for p, ls in lines.items()}, set(lines)).write(recon)
+    _write(recon, NSDIR_TESTS)
+    write_unknown_inits(recon)
+    assert open(os.path.join(recon, UNKNOWN_INIT_MANIFEST)).read().split() == ["nsproj", "nsproj/sub"]
+    r = env.run_tests(recon, ["tests/test_cfg.py"], {"tests/test_cfg.py::test_cfg"})
+    assert r["status"] == {"tests/test_cfg.py::test_cfg": "PASSED"}, r["tail"][-2000:]
+    assert not set(r["hits"]) & set(SIGNAL_MAIN), r["hit_lines"]
+    r = env.run_tests(recon, ["tests/test_path.py"], {"tests/test_path.py::test_path"})
+    assert r["status"] == {"tests/test_path.py::test_path": "PASSED"}, r["tail"][-2000:]
+    assert [x for x in r["hit_lines"] if x.split()[0] in SIGNAL_MAIN] == ["nsinit nsproj"], r["hit_lines"]
 
 
 # --- runs that read the real checkout -----------------------------------------------------------
