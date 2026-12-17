@@ -1,0 +1,47 @@
+# The development tasks on the frozen harness: the run
+
+Why: the held-out run measured the frozen harness on 100 repositories that played no part in its
+development. This run measures the same harness on the 120 development tasks of the audit
+(docs/dev-audit.md), whose silent errors were traced and fixed before the freeze. Side by side, the
+two runs show how much of the development audit's final error rate held on repositories the harness
+had not been fixed against.
+
+Harness: frozen at 77d100a (results/heldout_freeze.txt), the held-out run's; run from the same
+archive of 26720dd, after the held-out run ended. The archive's files matched the freeze record's
+hashes before anything was extracted.
+
+Inputs: extracted once, at the start (2026-12-17 08:24:29 to 08:24:48 UTC), with the frozen
+extractor, from the same eligibility file as the held-out tasks: the 120 tasks of
+results/audit_tasks.json.
+
+Run: python scripts/dyn_run.py TASKS_DEVFROZEN/ OUT_DEVFROZEN/ --workers 4 --timeout-scale 2, from
+2026-12-17 08:24:48 to 13:25:52 UTC, exit code 0, in one launch. The machine also ran the analysis
+of the held-out run and the fixes of its holes meanwhile (their tests and replays at a lower
+priority); 2 of the 44 stopped runs below were stopped by the timeout, the other 42 by the storm
+guard, which counts records, not time.
+
+What it gave (results/devfrozen_report.txt; the held-out run's numbers in brackets,
+results/heldout_report.txt):
+- tasks: 104 graded of 120 (100 of 115); 7 did not install (5), 9 did not reproduce (10).
+- silent errors over all 16 reconstruction regimes: 1 in 8,861 verdicts, 0.01% (86 in 5,848, 1.5%);
+  tasks with any: 1 of 104 (7 of 97).
+- fp_both_funcs: 0 silent errors in 1,056 verdicts, coverage 85.1% (10 in 816, 80.3%).
+- trace_f0: coverage 5.8% (0%); the validated pipeline keeps 12 one-trace environments and accepts
+  4 of 69 wrong patches in them (keeps 1, accepts 1 of 4).
+- the whole-repository control: 0 silent errors in 1,241 verdicts (0 in 995).
+- the one silent error: sunpy/sunpy-soar-24, fp_gold, candidate 4b6c8524 (a false reject). Its
+  required test, test_download_path, searches ESA's Solar Orbiter archive and downloads a file over
+  the network (Fido.search, Fido.fetch). It passed in the real run and in the candidate's runs of
+  the control and the other footprint regimes, and failed in this one run, whose output the run did
+  not keep. Replayed with the frozen harness (the task's inputs, the same draws, fp_gold and fp_both),
+  the run gave the real verdict. Not reproduced: most likely a failed download, so a test that
+  depends on the network, not a hole of the harness (like the held-out run's one false accept, a
+  flaky test; results/heldout_causes.md, F).
+
+Outputs, with the paths of this machine replaced by OUT_DEVFROZEN, TASKS_DEVFROZEN, GHOST_WORK and
+UV_CACHE:
+- results/devfrozen_report.txt and .json: python scripts/heldout_report.py OUT_DEVFROZEN/ --tasks
+  results/audit_tasks.json
+- results/devfrozen_fidelity.json: python scripts/analyze_dyn.py OUT_DEVFROZEN/ (every regime)
+- results/devfrozen_table.md: python scripts/dyn_table.py on it
+- results/devfrozen_silent.txt: python scripts/dyn_silent.py OUT_DEVFROZEN/

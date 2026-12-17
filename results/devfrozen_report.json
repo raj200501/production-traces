@@ -1,0 +1,218 @@
+{
+ "out_dir": "OUT_DEVFROZEN",
+ "task_list": {
+  "path": "results/audit_tasks.json",
+  "listed": 120,
+  "no_result": [],
+  "died": [],
+  "not_listed": []
+ },
+ "results_found": 120,
+ "tasks": {
+  "attempted": 120,
+  "done": 104,
+  "stages": {
+   "done": 104,
+   "install": 7,
+   "validated": 9
+  },
+  "not_installed": [
+   "DataBiosphere__toil-4809",
+   "INM-6__python-odmltables-120",
+   "doccano__doccano-1557",
+   "just-work__fffw-100",
+   "projectmesa__mesa-1439",
+   "sanic-org__sanic-2651",
+   "testing-cabal__systemfixtures-9"
+  ],
+  "not_reproduced": [
+   "asottile__pyupgrade-308",
+   "deardurham__ciprs-reader-38",
+   "django-money__django-money-689",
+   "encode__starlette-1106",
+   "florimondmanca__fountain-lang-7",
+   "googleapis__python-api-core-546",
+   "mie-lab__trackintel-217",
+   "miurahr__aqtinstall-633",
+   "stummjr__flake8-scrapy-19"
+  ],
+  "real_stopped": [],
+  "worker_died": [],
+  "errors": [],
+  "test_patch_failed": [],
+  "other": [],
+  "candidates": 1241,
+  "candidates_real_pass": 624,
+  "interpreters": {
+   "3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]": 104
+  },
+  "candidates_not_applied": 6,
+  "candidates_real_stopped": [
+   [
+    "RPing__influx-prompt-17",
+    "641e7e238d57ab1a3c576acd19bdae13",
+    "timeout"
+   ]
+  ],
+  "candidates_drawn": 1242,
+  "candidates_rc_unrecorded": 0,
+  "candidates_rc_unrecorded_list": [],
+  "excluded_degenerate_footprint": {}
+ },
+ "excluded_degenerate": [],
+ "leak_runs": {},
+ "leak_list": [],
+ "stopped_runs": {
+  "fp_base": 2,
+  "fp_gold": 2,
+  "fp_both": 2,
+  "fp_base+trace_f0": 2,
+  "fp_base_funcs": 12,
+  "fp_both_funcs": 12,
+  "fp_both_funcs_nofacts": 12
+ },
+ "silent_all_reconstructions": {
+  "silent": 1,
+  "verdicts": 8861,
+  "rate": [
+   0.00011285407967498025,
+   0.0,
+   0.03507891060709509
+  ],
+  "silent_FR": 1,
+  "silent_FA": 0,
+  "tasks_with_silent": [
+   "sunpy__sunpy-soar-24"
+  ],
+  "task_rate": [
+   0.009615384615384616,
+   0.00024341083216264855,
+   0.05241069970322814
+  ],
+  "tasks_answered": 104,
+  "stopped": 44
+ },
+ "silent_control_full": {
+  "silent": 0,
+  "verdicts": 1241,
+  "rate": [
+   0.0,
+   0.0,
+   0.034848306587674044
+  ],
+  "silent_FR": 0,
+  "silent_FA": 0,
+  "tasks_with_silent": [],
+  "task_rate": [
+   0.0,
+   0.0,
+   0.034848306587674044
+  ],
+  "tasks_answered": 104,
+  "stopped": 0
+ },
+ "fp_both_funcs": {
+  "n_tasks": 104,
+  "silent": {
+   "silent": 0,
+   "verdicts": 1056,
+   "rate": [
+    0.0,
+    0.0,
+    0.03769692162358756
+   ],
+   "silent_FR": 0,
+   "silent_FA": 0,
+   "tasks_with_silent": [],
+   "task_rate": [
+    0.0,
+    0.0,
+    0.03769692162358756
+   ],
+   "tasks_answered": 96,
+   "stopped": 12
+  },
+  "n_excluded_degenerate_footprint": 0,
+  "coverage": [
+   0.8509266720386784,
+   0.7677043612305767,
+   0.913184159704125
+  ],
+  "answered": 1056,
+  "graded": 1241,
+  "strict_FR": [
+   0.052884615384615384,
+   0.016051364365971106,
+   0.11503344326310343
+  ],
+  "strict_FR_counts": [
+   33,
+   624
+  ],
+  "validated_envs": 101,
+  "validated_FA_counts": [
+   0,
+   599
+  ],
+  "validated_FA": [
+   0.0,
+   0.0,
+   0.03586462039000372
+  ],
+  "validated_tasks_with_FA": 0,
+  "refused": 0,
+  "stopped": 12
+ },
+ "trace_f0": {
+  "n_tasks": 104,
+  "silent": {
+   "silent": 0,
+   "verdicts": 72,
+   "rate": [
+    0.0,
+    0.0,
+    0.40961639722500337
+   ],
+   "silent_FR": 0,
+   "silent_FA": 0,
+   "tasks_with_silent": [],
+   "task_rate": [
+    0.0,
+    0.0,
+    0.40961639722500337
+   ],
+   "tasks_answered": 7,
+   "stopped": 0
+  },
+  "n_excluded_degenerate_footprint": 0,
+  "coverage": [
+   0.05801772763900081,
+   0.01929260450160772,
+   0.12177471637496469
+  ],
+  "answered": 72,
+  "graded": 1241,
+  "strict_FR": [
+   0.9326923076923077,
+   0.8662286468746709,
+   0.9807081696799533
+  ],
+  "strict_FR_counts": [
+   582,
+   624
+  ],
+  "validated_envs": 12,
+  "validated_FA_counts": [
+   4,
+   69
+  ],
+  "validated_FA": [
+   0.057971014492753624,
+   0.0,
+   0.3512266186893968
+  ],
+  "validated_tasks_with_FA": 3,
+  "refused": 0,
+  "stopped": 0
+ }
+}
