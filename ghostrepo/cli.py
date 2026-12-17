@@ -43,7 +43,7 @@ import sys
 import tempfile
 from typing import Optional
 
-from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
+from .footprint import access_facts, disclosed_lines, function_lines, layout_lines, no_statements
 from .ghost import (NAME_ONLY_MANIFEST, PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, SITECUSTOMIZE, GhostRepo,
                     PatchFailed, apply_patch_edits, write_unknown_inits)
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
@@ -356,6 +356,15 @@ def _utf8_size(path: str) -> Optional[int]:
     return n
 
 
+def _no_statements(path: str) -> bool:
+    """Whether a file reads as Python source with no statement (``footprint.no_statements``)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return no_statements(fh.read())
+    except (UnicodeDecodeError, OSError):
+        return False
+
+
 def _stop_on_signal(signum, frame):
     raise SystemExit(128 + signum)
 
@@ -477,8 +486,13 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
         # probed only is a stub, which logs if it runs)
         if not part and not (ex or rel in executed or rel in opened or rel in facts["used_files"]
                              or (rel in facts["probed_files"] and not rel.endswith(".py"))):
-            total_bytes += _utf8_size(path) or 0  # text or not, without reading it whole
-            continue
+            # but a module it listed or probed, and did not import, that has no statement runs
+            # nothing, which is known: it is disclosed as its lines, all of them layout lines
+            # (whole at --grain file)
+            if not (rel.endswith(".py") and rel in facts["files_exist"] and _no_statements(path)):
+                total_bytes += _utf8_size(path) or 0  # text or not, without reading it whole
+                continue
+            part = select is not None
         try:
             with open(path, encoding="utf-8") as fh:
                 src = fh.read()
@@ -490,7 +504,7 @@ def _footprint(a: argparse.Namespace, repo: str, snap: str) -> int:
             rl = rl[:-1]
         total_bytes += size
         if part:
-            keep = {k: rl[k - 1] for k in select(src, ex) if 1 <= k <= len(rl)}
+            keep = {k: rl[k - 1] for k in (select(src, ex) if ex else ()) if 1 <= k <= len(rl)}
             for k in layout_lines(src):
                 if 1 <= k <= len(rl) and k not in keep:
                     keep[k] = ""

@@ -24,7 +24,7 @@ import tokenize
 
 from dyn_run import (classify, git_apply, is_text_file, is_verifier, patch_paths, read_lines, restore_from,
                      tp_skip)
-from ghostrepo.ghost import STUB_SRC, PatchFailed, apply_patch_edits, build_python_file
+from ghostrepo.ghost import INIT_STUB_SRC, STUB_SRC, PatchFailed, apply_patch_edits, build_python_file
 from ghostrepo.runner import TaskEnv, copytree
 
 from common import REPOS
@@ -49,7 +49,7 @@ def finalize_world(world: str, dst: str, tree: str, manifest: list[str]) -> dict
             src = open(fp, encoding="utf-8", errors="replace").read()
             if src.strip() == UNSEEN:
                 st["unseen_left"] += 1
-                open(fp, "w").write("" if fn == "__init__.py" else STUB_SRC)
+                open(fp, "w").write(INIT_STUB_SRC if fn == "__init__.py" else STUB_SRC)
                 continue
             lines = src.split("\n")
             if lines and lines[-1] == "":

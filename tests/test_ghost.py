@@ -268,14 +268,14 @@ def test_unseen_init_is_partial_and_star_imports_from_partial_modules_are_logged
     import os
     import subprocess
     import sys
-    from ghostrepo.ghost import SITECUSTOMIZE, GhostRepo
+    from ghostrepo.ghost import INIT_STUB_SRC, SITECUSTOMIZE, GhostRepo
     root, site = tmp_path / "root", tmp_path / "site"
     site.mkdir()
     (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
     lines = {"pkg/mod.py": {1: "class BoolVariable:", 2: "    pass"}}
     g = GhostRepo.from_world(lines, {"pkg/mod.py": 2}, {"pkg/mod.py", "pkg/__init__.py"})
     g.write(str(root))
-    assert (root / "pkg" / "__init__.py").read_text() == ""
+    assert (root / "pkg" / "__init__.py").read_text() == INIT_STUB_SRC  # defines nothing; its import is logged
     assert (root / ".ghost_partial").read_text().split() == ["pkg/__init__.py"]
     (root / "t.py").write_text(
         "import pkg.mod\n"                                   # a submodule: fine
@@ -288,7 +288,7 @@ def test_unseen_init_is_partial_and_star_imports_from_partial_modules_are_logged
                PYTHONPATH=os.pathsep.join([str(site), str(root)]))
     subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
     hits = [h for h in log.read_text().split("\n") if h]
-    assert set(hits) == {"undef pkg/__init__.py.__all__", "undef pkg/__init__.py.BoolVariable",
+    assert set(hits) == {"stub pkg", "undef pkg/__init__.py.__all__", "undef pkg/__init__.py.BoolVariable",
                          "undef pkg/__init__.py.__version__", "nomodule pkg.BoolVariable"}, hits
 
 

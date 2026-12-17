@@ -13,7 +13,9 @@ Rules (no ground truth is used here):
   import, logs a data gap and contributes nothing (``__ghost_datagap__``); blank lines there
   would silently drop list elements, call arguments or text. Gaps inside docstrings stay blank;
 * if the filled file still does not parse, the whole file becomes a stub that raises on import;
-* files known to exist but never shown are stubs (``__init__.py`` stubs are empty);
+* files known to exist but never shown are stubs: a module's raises on import, an
+  ``__init__.py``'s defines nothing; either logs its import (a Python file whose length is known
+  to be 0 is known, empty);
 * the file tail after the last witnessed line is filled the same way when the base length is
   known from a window header, and dropped otherwise.
 """
@@ -1598,6 +1600,12 @@ build_python_file.last_lost = {}  # witnessed definition lines the build gave up
 
 
 STUB_SRC = "__ghost_missing__(__name__)\n"
+# A package's __init__.py known to exist whose statements the reconstruction does not know. The
+# package imports (its known submodules do), with no names of its own, but what the real file runs
+# is dropped: its imports and their order (two submodules that import each other may import only in
+# the order it imports them), registrations, configuration. So running it is logged, as a stub
+# module's import is, by the file itself: wherever it runs (a loader the hooks do not wrap too).
+INIT_STUB_SRC = "__ghost_init_stub__(__name__)\n"
 
 # Every way a reconstruction can run into knowledge it does not have is logged (GHOST_HIT_LOG), so a
 # grader can tell "the environment does not know" apart from "the patch is wrong" and abstain.
@@ -5903,6 +5911,10 @@ def {DATAGAP_NAME}(n):
 def __ghost_missing__(name):
     _ghost_note("stub", name)
     raise ImportError("ghost repo: module " + str(name) + " was never witnessed in the trace")
+def __ghost_init_stub__(name):
+    """What an __init__.py runs whose statements the reconstruction does not know (INIT_STUB_SRC):
+    nothing, logged as a stub module's import. The package still imports."""
+    _ghost_note("stub", name)
 class _GhostMissingFinder:
     """Last on sys.meta_path: consulted only when no other finder can import a name. Notes
     imports that fail under a package directory the reconstruction has, and logs a gap where the
@@ -5935,6 +5947,7 @@ builtins.{DATAGAP_NAME} = {DATAGAP_NAME}
 builtins.__ghost_tryexit__ = __ghost_tryexit__
 builtins.__ghost_reraise__ = __ghost_reraise__
 builtins.__ghost_missing__ = __ghost_missing__
+builtins.__ghost_init_stub__ = __ghost_init_stub__
 _gsys.meta_path.append(_GhostMissingFinder)
 ''' + _CHILD_HOOKS + _PARTIAL_HOOKS + _FACTS_HOOKS + _READ_HOOKS
 
@@ -6072,6 +6085,9 @@ class GhostRepo:
         (comments between statements): no code, but a program reading the file as text reads
         something else there, so such a read is logged."""
         files_exist = set(files_exist)
+        # a Python file whose length is known to be 0 is known whole, empty (a trace shows an empty
+        # file's length and no line of it): known only to exist, it would be a stub
+        lines = {**{p: {} for p, n in lengths.items() if n == 0 and p.endswith(".py")}, **lines}
         known = set(lines) | files_exist
         # what a trace read of its own install's metadata (the egg-info its pip install -e wrote) or
         # of git's directory is no more the repository's than a name it listed there (see below);
@@ -6100,7 +6116,7 @@ class GhostRepo:
                 kept_lines = build_python_file.last_kept_lines
                 lost_lines = build_python_file.last_lost
                 if src is None:
-                    src = "" if path.endswith("__init__.py") else STUB_SRC
+                    src = INIT_STUB_SRC if path.endswith("__init__.py") else STUB_SRC
                     kind = "init_stub" if path.endswith("__init__.py") else "stub"
                     module_gap = kind == "init_stub"
             else:
@@ -6135,16 +6151,18 @@ class GhostRepo:
                     g.files[path] = GhostFile(path, "", "nonpy", witnessed=0, total=None, name_only=True)
                 continue
             if path.endswith("__init__.py"):
-                # known to exist, never seen: empty, but its names are unknown (re-exports, __all__,
-                # __version__), so lookups of names it lacks are logged like a partial module's
-                g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)
+                # known to exist, never seen: running it is logged (INIT_STUB_SRC), and its names are
+                # unknown (re-exports, __all__, __version__), so lookups of names it lacks are logged
+                # like a partial module's
+                g.files[path] = GhostFile(path, INIT_STUB_SRC, "init_stub", module_gap=True)
             else:
                 g.files[path] = GhostFile(path, STUB_SRC, "stub")
         for path in files_exist:
             if path in g.files or path in dirs or _checkout_state(path):
                 continue
             if path.endswith("__init__.py"):
-                g.files[path] = GhostFile(path, "", "init_stub", module_gap=True)
+                # (a footprint discloses one whose source has no statements as lines: known empty)
+                g.files[path] = GhostFile(path, INIT_STUB_SRC, "init_stub", module_gap=True)
             elif path.endswith(".py"):
                 g.files[path] = GhostFile(path, STUB_SRC, "stub")
             else:
@@ -6677,9 +6695,9 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         if not os.path.isfile(full):
             return  # missing, or a directory, which writing it fails on
         n = os.path.getsize(full)
-        if n == len(STUB_SRC):
+        if n in (len(STUB_SRC), len(INIT_STUB_SRC)):
             with open(full, encoding="utf-8", errors="surrogateescape") as fh:
-                if fh.read() == STUB_SRC:
+                if fh.read() in (STUB_SRC, INIT_STUB_SRC):
                     return
         if n:
             raise PatchFailed(rel, "the patch creates it, and it is there, not empty")
@@ -6895,10 +6913,11 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             # as git apply does, the bytes of what the patch does not touch are kept (a CR too)
             with open(src, encoding="utf-8", errors="surrogateescape", newline="") as fh:
                 text = fh.read()
-        if text is None or (text == STUB_SRC and dst.endswith(".py")):
+        if text is None or (text in (STUB_SRC, INIT_STUB_SRC) and dst.endswith(".py")):
             # a patch to a module the reconstruction never saw: it stays unknown (and loud), since
-            # positional edits on a stub would only produce a fragment of the real file
-            new = STUB_SRC
+            # positional edits on a stub would only produce a fragment of the real file (one of an
+            # __init__.py would run the patch's lines and none of the file's, with nothing logged)
+            new = text or STUB_SRC
             fragment = True
         else:
             new = (apply_edits(text, info["hunks"], info.get("old_nonl", False), info.get("new_nonl", False))
