@@ -10,6 +10,7 @@ the repository content. Runs outside the real checkout log any access to it as a
 
 from __future__ import annotations
 
+import ast
 import glob
 import json
 import os
@@ -783,6 +784,58 @@ def unresolved(tree: str, names: list[str], local_tops: Container[str], before: 
     return out_mods + out
 
 
+# the tree a run runs in, to a line of a .pth file (TaskEnv._run_tests sets GHOST_ROOT, as cli does)
+_PTH_TREE = "os.path.abspath(os.environ['GHOST_ROOT'])"
+
+
+def _retargeted_pth_line(line: str, rel_of) -> Optional[str]:
+    """``line``, an import line of a .pth file, with every string in it that names the real
+    checkout or a path below it (``rel_of`` gives such a path relative to the checkout, and None
+    for any other) made to name the same path below the tree a run runs in; None if it names none.
+
+    An editable install of a project with setuptools namespace packages (``namespace_packages``,
+    pkg_resources style) writes such lines (``*-nspkg.pth``): at interpreter start each one makes
+    a namespace package, or takes the one another distribution's line made from site-packages,
+    and puts the checkout's directory into its ``__path__``, so in a run in any other tree the
+    namespace package's modules came from the real checkout. Leaving the line out is no fix: the
+    namespace package another distribution's line made has only site-packages in its
+    ``__path__``, and PYTHONPATH is not searched for its modules. Rewritten, the line runs only in
+    a run, and only if the tree has each directory the line puts into a ``__path__``: a
+    reconstruction may lack one, and a line that fails makes site.py skip the file's later lines,
+    the other namespace packages'."""
+    try:
+        nodes = list(ast.walk(ast.parse(line)))
+    except (SyntaxError, ValueError):
+        return None  # not Python: site.py cannot run it either
+    in_fstring = {id(v) for n in nodes if isinstance(n, ast.JoinedStr) for v in n.values}
+    edits, dirs = [], []
+    for node in nodes:
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str) and os.path.isabs(node.value)
+                and id(node) not in in_fstring):
+            rel = rel_of(node.value)
+            if rel is not None:
+                edits.append((node.col_offset, node.end_col_offset,
+                              _PTH_TREE if rel == "." else f"os.path.join({_PTH_TREE}, {rel!r})"))
+        elif (isinstance(node, ast.Call) and len(node.args) == 2 and isinstance(node.args[1], ast.Starred)
+              and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
+              and os.path.isabs(node.args[0].value)):
+            # the namespace line's p = os.path.join(ROOT, *('google', 'cloud')): what goes in the __path__
+            rel = rel_of(node.args[0].value)
+            try:
+                parts = ast.literal_eval(node.args[1].value)
+            except (ValueError, TypeError):
+                continue
+            if rel is not None and isinstance(parts, tuple) and all(isinstance(x, str) for x in parts):
+                dirs.append(os.path.normpath(os.path.join(rel, *parts)))
+    if not edits:
+        return None
+    text = line.encode("utf-8")  # ast's offsets count bytes
+    for start, end, new in sorted(edits, reverse=True):
+        text = text[:start] + new.encode("utf-8") + text[end:]
+    guard = ["os.environ.get('GHOST_ROOT')"] + [f"os.path.isdir(os.path.join({_PTH_TREE}, {d!r}))" for d in dirs]
+    return "import os;" + " and ".join(guard) + " and exec(%r)" % text.decode("utf-8")
+
+
 class TaskEnv:
     def __init__(self, work: str, repo_git: str, base_commit: str):
         self.work = work
@@ -908,7 +961,9 @@ class TaskEnv:
         project's modules to the real checkout. In a reconstruction that lacks a module, Python
         would fall back to it and silently load the real code. The directories those hooks pointed
         at (relative to the checkout) are kept in ``import_roots`` and put on the path of every
-        run, in whatever tree it runs. Returns the hook files and lines removed."""
+        run, in whatever tree it runs. A line that names the checkout in code (setuptools'
+        namespace packages, ``*-nspkg.pth``) is made to name the tree a run runs in instead
+        (``_retargeted_pth_line``). Returns the hook files and lines removed or rewritten."""
         tree = os.path.realpath(self.tree)
         roots: set[str] = set()
         removed: list[str] = []
@@ -945,6 +1000,12 @@ class TaskEnv:
                             if bad or "__editable__" in t:
                                 removed.append(fn + ":" + t[:80])
                                 continue
+                            # (site.py runs a line as code only if it starts with the import)
+                            new = _retargeted_pth_line(t, under) if ln.startswith(("import ", "import\t")) else None
+                            if new is not None:
+                                removed.append(fn + ":" + t[:80])
+                                keep.append(new)
+                                continue
                         elif t and not t.startswith("#"):
                             rel = under(t if os.path.isabs(t) else os.path.join(sp, t))
                             if rel is not None:
@@ -952,9 +1013,9 @@ class TaskEnv:
                                 removed.append(fn + ":" + t[:80])
                                 continue
                         keep.append(ln)
-                    if len(keep) != len(lines):
+                    if keep != lines:
                         if any(x.strip() for x in keep):
-                            with open(fp, "w") as fh:
+                            with open(fp, "w", encoding="utf-8") as fh:
                                 fh.write("\n".join(keep) + "\n")
                         else:
                             os.remove(fp)
