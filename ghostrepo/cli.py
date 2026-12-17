@@ -45,7 +45,7 @@ from typing import Optional
 
 from .footprint import access_facts, disclosed_lines, function_lines, layout_lines
 from .ghost import (NAME_ONLY_MANIFEST, PARTIAL_DATA_MANIFEST, PARTIAL_MANIFEST, SITECUSTOMIZE, GhostRepo,
-                    PatchFailed, apply_patch_edits, write_unknown_inits)
+                    PatchFailed, _parents, apply_patch_edits, through_file, write_unknown_inits)
 from .runner import (SITE_EXTRA, RepoTops, TaskEnv, importable_tops, lost_records, missing_names, module_tops,
                      python_text, unresolved)
 
@@ -74,7 +74,7 @@ def _ensure_parent(path: str) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
 
-WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "open_dirs", "absent", "gone", "known_absent")
+WORLD_SETS = ("files_exist", "dirs_exist", "complete_dirs", "open_dirs", "absent", "gone", "known_absent", "binary")
 GONE_FILE = ".ghost_gone.json"  # in a reconstruction: what its owner said the repository lacks
 TOPS_FILE = ".ghost_tops.json"  # in a reconstruction: the top-level module names its world shows
 
@@ -92,8 +92,9 @@ def load_world_extra(path: str) -> dict:
     ``disclose`` write these; a world without them builds as before): ``raw``, {path: its exact
     bytes, base64} of the files the world holds whole whose bytes are not what ``build`` writes
     from their lines (joined with LF, a newline after the last: a CR, no newline at the end, bytes
-    that are not UTF-8); ``executable``, the files it holds (as lines, or known to exist) that
-    have an execute bit (``write_exact``)."""
+    that are not UTF-8), and of the ``binary`` files, which it holds whole as their bytes alone,
+    with no lines (a binary file ``disclose`` gave); ``executable``, the files it holds (as lines,
+    as bytes, or known to exist) that have an execute bit (``write_exact``)."""
     with open(path) as fh:
         w = json.load(fh)
     out: dict = {k: set(w.get(k, [])) for k in WORLD_SETS}
@@ -264,13 +265,33 @@ def cmd_build(a: argparse.Namespace) -> int:
                     os.makedirs(os.path.dirname(d) or a.out_dir, exist_ok=True)
                     shutil.copy2(os.path.join(dp, fn), d)
     extra = load_world_extra(a.world)
+    # the files the world holds whole as their bytes alone (binary ones disclose gave): written as
+    # they are, before the reconstruction, which makes nothing at, above or through them (as the
+    # audit's regimes copy binary files: dyn_run.regime_ghost)
+    binary = {p: extra["raw"][p] for p in extra["binary"]
+              if p in extra["raw"] and p not in lines and _inside(p) and not is_verifier(p)}
+    for p, b in sorted(binary.items()):
+        d = os.path.join(a.out_dir, p)
+        try:
+            data = base64.b64decode(b, validate=True)
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            with open(d, "wb") as fh:
+                fh.write(data)
+            mode = stat.S_IMODE(os.stat(d).st_mode)
+            os.chmod(d, mode | 0o111 if p in extra["executable"] else mode & ~0o111)
+        except (OSError, ValueError):
+            print(f"ghostrepo build: {p} cannot be written whole", file=sys.stderr)
     g = GhostRepo.from_world({p: d for p, d in lines.items() if not is_verifier(p)}, lengths,
                              {p for p in exists if not is_verifier(p)},
                              files_exist={p for p in extra["files_exist"] if not is_verifier(p)},
                              dirs_exist=extra["dirs_exist"], complete_dirs=extra["complete_dirs"],
                              facts={p: f for p, f in extra["facts"].items() if not is_verifier(p)},
                              withheld=extra["withheld"], open_dirs=extra["open_dirs"],
-                             known_absent=extra["known_absent"])
+                             known_absent=extra["known_absent"], whole=set(binary))
+    above = {x for p in binary for x in _parents(os.path.dirname(p))}
+    for p in list(g.files):
+        if p in binary or p in above or through_file(p, binary):
+            del g.files[p]
     g.write(a.out_dir)
     # before anything reads the tree: the exact bytes and the execute bits of what it made
     write_exact(a.out_dir, g, lines, lengths, extra["raw"], extra["executable"])
@@ -671,6 +692,22 @@ def cmd_disclose(a: argparse.Namespace) -> int:
             requests |= {tuple(r) for r in json.load(fh).get("requests", [])}
     oracle = Oracle(a.repo, real_lines, roots=["", "src"] + list(a.import_root or []), entries=entries)
     got = disclose(world, oracle, sorted(requests, key=str), real_lines, is_verifier)
+    # A file asked for (a read of it was a data gap) that the checkout has but whose lines cannot be
+    # disclosed (a binary file, one that is not text): given whole, as its exact bytes (raw), which
+    # build writes as they are, as the audit's regimes copy binary files. Not one the world has
+    # lines of, nor a link
+    whole = []
+    for r in sorted(requests, key=str):
+        p = os.path.normpath(r[1]).replace(os.sep, "/") if r[0] == "file" and len(r) > 1 else ""
+        if p not in entries or p in real_lines or p in world["lines"] or p in world["raw"]:
+            continue
+        full = os.path.join(a.repo, p)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        with open(full, "rb") as fh:
+            world["raw"][p] = base64.b64encode(fh.read()).decode("ascii")
+        world["binary"].add(p)
+        whole.append(p)
     # What lines cannot say of the files the world now holds, from the checkout (what the world had
     # of it stays): the exact bytes of each it holds whole whose lines lose them (a CR, no newline at
     # the end, bytes that are not UTF-8), and which of those it holds in any form are executable
@@ -688,7 +725,7 @@ def cmd_disclose(a: argparse.Namespace) -> int:
             continue
         if exact is not None:
             world["raw"][p] = exact
-    for p in set(world["lines"]) | world["exists"] | world["files_exist"]:
+    for p in set(world["lines"]) | world["exists"] | world["files_exist"] | world["binary"]:
         if p in world["executable"] or is_verifier(p) or not _inside(p):
             continue
         try:
@@ -703,7 +740,8 @@ def cmd_disclose(a: argparse.Namespace) -> int:
                               {k: world[k] for k in (*WORLD_SETS, "facts", "withheld", "raw", "executable")}), fh)
     print(json.dumps({"requests": len(requests), "disclosed": {p: _ranges(ks) for p, ks in got["shown"].items()},
                       "lines": got["lines"], "facts_files": got["facts"], "absent": sorted(got["absent"]),
-                      "gone": sorted(got["gone"]), "known_absent": sorted(got["known_absent"])}, indent=1))
+                      "gone": sorted(got["gone"]), "known_absent": sorted(got["known_absent"]), "whole": whole},
+                     indent=1))
     return 0
 
 
