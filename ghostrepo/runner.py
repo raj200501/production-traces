@@ -81,6 +81,44 @@ if _forbid:
     import atexit as _atexit0
     _forbid_roots = tuple({_os.path.abspath(_forbid) + _os.sep, _os.path.realpath(_forbid) + _os.sep})
     _ghost_track_open_at()
+    _forbid_bases = tuple(r[:-len(_os.sep)] for r in _forbid_roots)
+    def _leak_names(w):
+        # a word of a command line that names the real checkout or a path below it (not another
+        # directory whose name only begins the same)
+        for b in _forbid_bases:
+            i = w.find(b)
+            while i >= 0:
+                j = i + len(b)
+                if ((i == 0 or not (w[i - 1].isalnum() or w[i - 1] in "._-"))
+                        and (j == len(w) or not (w[j].isalnum() or w[j] in "._-"))):
+                    return True
+                i = w.find(b, i + 1)
+        return False
+    def _leak_child(ev, args):
+        # A program a test starts reads what no hook of this process sees: one given the real
+        # checkout, as a word of its command line or as the directory it starts in, reads it.
+        try:
+            cwd = None
+            if ev == "subprocess.Popen":
+                exe, argv, cwd = args[0], args[1], args[2]
+            elif ev == "os.spawn":
+                exe, argv = args[1], args[2]
+            elif ev == "os.system":
+                exe, argv = None, [args[0]]
+            else:  # os.exec, os.posix_spawn
+                exe, argv = args[0], args[1]
+            if isinstance(argv, (str, bytes, _os.PathLike)):
+                argv = [argv]
+            words = [exe, cwd if cwd is not None else _gosn.getcwd()] + list(argv or ())
+            for w in words:
+                if w is None:
+                    continue
+                w = _gosn.fsdecode(w) if isinstance(w, (bytes, _os.PathLike)) else str(w)
+                if _leak_names(w):
+                    _ghost_note("leak", "child:" + w[:200])
+                    return
+        except Exception:
+            pass
     def _leak_open(ev, args):
         # (os and os.path as the hooks bound them at startup: a test's mock sees none of this)
         if ev == "open" and args and isinstance(args[0], (str, bytes, _os.PathLike)):
@@ -90,6 +128,18 @@ if _forbid:
                 return
             if p is not None and p.startswith(_forbid_roots):
                 _ghost_note("leak", "open:" + p)
+        elif ev in ("subprocess.Popen", "os.exec", "os.posix_spawn", "os.spawn", "os.system"):
+            _leak_child(ev, args)
+        elif ev == "os.chdir" and args:
+            # (a program started from there reads the real checkout through relative names)
+            try:
+                d = args[0]
+                p = (_gosn.readlink("/proc/self/fd/%d" % d) if isinstance(d, int)
+                     else _ghost_opened(d))
+                if p is not None and (p + _os.sep).startswith(_forbid_roots):
+                    _ghost_note("leak", "chdir:" + p)
+            except Exception:
+                pass
     _sys.addaudithook(_leak_open)
     def _leak_modules():
         for _n, _m in list(_sys.modules.items()):
@@ -1029,12 +1079,27 @@ class TaskEnv:
 
     def dists(self) -> list[str]:
         """Every distribution the environment holds, as ``name==version`` (the name normalized as pip
-        compares names), sorted, [] without one: what its dependencies resolved to. Another set is
+        compares names; ``name==?`` for one without a version), sorted, [] if they cannot be listed:
+        what its dependencies resolved to. Another set is
         another environment (a resolution as of another date runs another pytest), so a replay of a
         task compares its own with the one its result records."""
+        # (one entry at a time: a dist-info without a version, or with no metadata, as a failed
+        # install can leave, is listed as name==? or left out, and does not empty the list)
         code = ("import importlib.metadata as m, json, re\n"
-                "print(json.dumps(sorted({re.sub(r'[-_.]+', '-', d.metadata['Name']).lower() + '==' + d.version\n"
-                "                         for d in m.distributions() if d.metadata['Name']})))\n")
+                "out = set()\n"
+                "for d in m.distributions():\n"
+                "    try:\n"
+                "        n = d.metadata['Name']\n"
+                "    except Exception:\n"
+                "        n = None\n"
+                "    if not n:\n"
+                "        continue\n"
+                "    try:\n"
+                "        v = d.version\n"
+                "    except Exception:\n"
+                "        v = None\n"
+                "    out.add(re.sub(r'[-_.]+', '-', n).lower() + '==' + (v or '?'))\n"
+                "print(json.dumps(sorted(out)))\n")
         try:
             p = subprocess.run([self.py, "-I", "-c", code], capture_output=True, text=True, timeout=120)
         except (OSError, subprocess.SubprocessError):

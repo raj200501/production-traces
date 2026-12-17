@@ -37,12 +37,25 @@ def load(d: str) -> dict[str, dict]:
 def other_dists(A: dict, B: dict, common: list) -> dict[str, list[str]]:
     """The compared tasks whose environments in the two runs hold other distributions, with what only
     one of them held ("a name==version" or "b name==version"). Results written before dyn_run recorded
-    them (``dists``) are not compared."""
+    them (``dists``), and those that record none (``unlisted_dists``), are not compared here."""
     out = {}
     for i in common:
         da, db = set(A[i].get("dists") or ()), set(B[i].get("dists") or ())
         if da and db and da != db:
             out[i] = sorted("a " + d for d in da - db) + sorted("b " + d for d in db - da)
+    return out
+
+
+def unlisted_dists(A: dict, B: dict, common: list) -> dict[str, str]:
+    """The compared tasks one of whose results records no distributions (``dists`` [], as dyn_run
+    records an environment whose distributions could not be listed) while the other's lists some:
+    whether the two environments differ is then unknown. Each maps to the side without them ("a" or
+    "b"). A result without ``dists``, written before dyn_run recorded them, is not compared."""
+    out = {}
+    for i in common:
+        a, b = A[i].get("dists"), B[i].get("dists")
+        if a is not None and b is not None and bool(a) != bool(b):
+            out[i] = "b" if a else "a"
     return out
 
 
@@ -68,6 +81,11 @@ def main() -> None:
     if dists:
         print(f"WARNING: {len(dists)} of the compared tasks ran in environments that hold other distributions "
               f"(what only a or b held): {dists}", file=sys.stderr)
+    unlisted = unlisted_dists(A, B, common)
+    if unlisted:
+        print(f"WARNING: {len(unlisted)} of the compared tasks have a result whose environment's distributions "
+              f"could not be listed, so whether the two environments differ is unknown (the side without them): "
+              f"{unlisted}", file=sys.stderr)
     rows: dict[str, dict] = defaultdict(lambda: defaultdict(int))
     for iid in common:
         ta, tb = A[iid], B[iid]

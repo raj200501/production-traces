@@ -397,6 +397,23 @@ def test_task_env_dists_lists_the_environment_s_distributions_as_pip_names_them(
     assert env.dists() == ["foo-bar==1.2", "zope-interface==5.4.0"]
 
 
+def test_a_malformed_distribution_does_not_empty_the_list(tmp_path):
+    """A dist-info without a version, or without a name or metadata (as a failed install can leave),
+    made the probe fail, and dists() gave [] for the whole environment: compare_runs then compared
+    nothing, without a word."""
+    env = TaskEnv(str(tmp_path / "work"), "unused.git", "HEAD")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", env.venv], check=True, capture_output=True)
+    site = glob.glob(os.path.join(env.venv, "lib", "python*", "site-packages"))[0]
+    for name, meta in (("good-2.0", "Metadata-Version: 2.1\nName: good\nVersion: 2.0\n"),
+                       ("nover-1.0", "Name: nover\n"), ("noname-1.0", "Version: 1.0\n"), ("nometa-1.0", None)):
+        d = os.path.join(site, name + ".dist-info")
+        os.makedirs(d)
+        if meta is not None:
+            with open(os.path.join(d, "METADATA"), "w") as fh:
+                fh.write(meta)
+    assert env.dists() == ["good==2.0", "nover==?"]
+
+
 def test_compare_runs_warns_when_a_task_s_two_environments_hold_other_distributions(tmp_path):
     """A replay that resolved other dependencies (flake8's: pytest 7.2 for 8.3) ran in another
     environment; compared with the run it replays, it says so."""
@@ -406,9 +423,14 @@ def test_compare_runs_warns_when_a_task_s_two_environments_hold_other_distributi
     p = _script("compare_runs.py", a, b)
     assert ("WARNING: 1 of the compared tasks ran in environments that hold other distributions (what only a "
             "or b held): {'t1': ['a pytest==8.3.3', 'b pytest==7.2.0']}") in p.stderr, p.stderr
-    for i, same in enumerate(([], ["flake8==6.0.0", "pytest==8.3.3"])):  # not recorded, or the same
+    for i, same in enumerate(([], ["flake8==6.0.0", "pytest==8.3.3"])):  # none listed, or the same
         c = _write_out(tmp_path / f"c{i}", [dict(t, dists=same)])
-        assert "distributions" not in _script("compare_runs.py", a, c).stderr
+        err = _script("compare_runs.py", a, c).stderr
+        assert "hold other distributions" not in err, err
+        # (an environment whose distributions could not be listed: whether the two differ is unknown)
+        assert ("could not be listed" in err) == (same == []), err
+    c = _write_out(tmp_path / "c2", [t])  # written before dyn_run recorded them: not compared
+    assert "distributions" not in _script("compare_runs.py", a, c).stderr
 
 
 # --- the analysis of results with rechecks, and of footprints blind to native reads ---------------
