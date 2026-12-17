@@ -132,11 +132,13 @@ CAUGHT = ("import os, sys\n"
           "        print(name, 'ImportError')\n")
 
 
-@pytest.mark.parametrize("world, name", [
-    (_world(exists={"plugins"}), "plugins"),  # `ls` showed the name: it may be a package
-    (_world(open_dirs={"plugins"}), "plugins.extra"),  # a module of a directory an owner's listing named
+@pytest.mark.parametrize("world, name, main", [
+    (_world(exists={"plugins"}), "plugins", ["pathgap plugins"]),  # `ls` showed the name: it may be a package
+    # a module of a directory an owner's listing named (importing the directory, a package whose
+    # __init__.py is unknown, is logged too)
+    (_world(open_dirs={"plugins"}), "plugins.extra", ["nsinit plugins", "pathgap plugins"]),
 ])
-def test_a_caught_import_where_the_reconstruction_does_not_know_what_is_there_is_a_gap(tmp_path, py, world, name):
+def test_a_caught_import_where_the_reconstruction_does_not_know_what_is_there_is_a_gap(tmp_path, py, world, name, main):
     real, dst = tmp_path / "real", tmp_path / "regime"
     _write(real, REAL)
     dyn_run.write_regime(str(dst), str(real), world, set(), [], [])
@@ -144,7 +146,7 @@ def test_a_caught_import_where_the_reconstruction_does_not_know_what_is_there_is
     assert r.stdout.split() == [name, "imported"], r.stderr
     r, hits = _run(py, tmp_path, dst, CAUGHT, name)
     assert r.stdout.split() == [name, "ImportError"], r.stderr
-    assert _main(hits) == ["pathgap plugins"], hits
+    assert _main(hits) == main, hits
 
 
 def test_a_caught_import_of_what_the_reconstruction_knows_is_not_there_is_no_gap(tmp_path, py):

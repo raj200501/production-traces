@@ -138,9 +138,9 @@ def test_a_file_of_the_repository_that_cannot_run_is_a_gap_however_it_is_started
     ("mypkg.__loader__.get_filename('mypkg')", True),
     ("mypkg.__loader__.get_source('mypkg')", True),
     ("dir(mypkg)", True),
+    ("importlib.reload(mypkg)", True),  # which runs the real file again
     # the import system and copies ask too
     ("repr(mypkg.__spec__), mypkg.__spec__ == mypkg.__spec__", False),
-    ("importlib.reload(mypkg)", False),
     ("copy.deepcopy(mypkg.__loader__), hasattr(mypkg.__loader__, '__setstate__')", False),
 ])
 def test_asking_a_namespace_stand_in_for_what_its_file_gives_is_logged(tmp_path, py, code, logged):
@@ -149,7 +149,8 @@ def test_asking_a_namespace_stand_in_for_what_its_file_gives_is_logged(tmp_path,
                 "import copy, importlib\n"
                 "import mypkg\n"
                 f"try:\n    {code}\nexcept AttributeError:\n    pass\n")
-    assert set(hits) == ({"nsinit mypkg"} if logged else set()), hits
+    # importing the stand-in is logged, once; asking it so logs again
+    assert set(hits) == {"nsinit mypkg"} and (len(hits) > 1) == logged, hits
 
 
 def test_words_a_parse_took_for_names_are_not_known_to_exist():

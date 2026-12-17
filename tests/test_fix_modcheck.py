@@ -111,9 +111,10 @@ def test_grade_abstains_when_a_src_package_the_trace_never_showed_is_missing(tmp
     p = subprocess.run([sys.executable, "-m", "ghostrepo", "grade", str(ghost), "--", "-q", "tests"],
                        env=env, capture_output=True, text=True)
     g = json.loads(p.stdout)
-    # the real repository passes this test: a "fail" here would be a silent false reject
-    assert (p.returncode, g["verdict"], g["hits"]) == (3, "abstain", {"undef_out": 1}), p.stdout
-    assert g["needs"] == ["module ghostmc_core"]
+    # the real repository passes this test: a "fail" here would be a silent false reject (importing
+    # ghostmc_cli, whose __init__.py the trace never showed, is logged too)
+    assert (p.returncode, g["verdict"], g["hits"]) == (3, "abstain", {"nsinit": 1, "undef_out": 1}), p.stdout
+    assert g["needs"] == ["init src/ghostmc_cli", "module ghostmc_core"]
 
 
 def test_grade_counts_a_package_the_trace_listed_even_when_another_copy_is_installed(tmp_path):

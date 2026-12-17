@@ -109,8 +109,9 @@ if _log and _root:
     # listed ("D path") and paths probed for existence ("S path"; os.path.exists and friends raise
     # no audit event, so os.stat is wrapped). And, only to tell what the repository lacks
     # (footprint.access_facts' known_absent), the other paths it touches ("U path"): one it makes,
-    # removes, moves, links, changes or enters (the events of _ghost_path_args), and one os.lstat
-    # or os.access does not find. One file per process, merged by the reader. Nothing
+    # removes, moves, links, changes or enters (the events of _ghost_path_args), one os.lstat or
+    # os.access does not find, and the __init__.py of a namespace package it imported (below). One
+    # file per process, merged by the reader. Nothing
     # here may change what the run does: names are written as os.fsdecode gives them (bytes that
     # are no UTF-8 as surrogates), nothing raises into the program, and os.stat stays a builtin to
     # it (_GhostOsFunc: in os.supports_*, not bound as a method in a class body), as do os.lstat
@@ -150,6 +151,70 @@ if _log and _root:
                         _note_path("U ", args[i], None if d is None or args[d] == -1 else args[d])
             except Exception:
                 pass
+        elif ev == "import" and isinstance(args[0], str):
+            try:
+                n = args[0]
+                while n:  # the module and each package above it
+                    if n not in _ns_done:
+                        _ns_wait[n] = None
+                    n = n.rpartition(".")[0]
+            except Exception:
+                pass
+        if _ns_wait and ev in _NS_LOOK:
+            _ns_look()
+    # A namespace package of the repository that the run imported: the import system found no
+    # __init__.py in its directory (a stat that no hook here sees), and listed the directory only if
+    # it imported a module from it. Each directory of it in the repository that lacks that file
+    # gets a "U" record, so the footprint knows so (known_absent) and its reconstruction makes no
+    # stand-in there whose import is logged (write_unknown_inits). Looked for in every module left
+    # at exit, and, for a run that ends without exit handlers (os._exit: a forked child, a
+    # timeout), in each module an import names: it raises its event for the module, then for each
+    # package above it not imported yet, before it imports the first of them, so each is looked at
+    # once it is there, at the events that follow (the import system lists the directories it
+    # searches, opens a module's file, runs its code; a package imported alone, last, is seen at
+    # exit only). A plain module only (another kind may load itself when asked). A directory that
+    # has the file is no record: a .pth line (setuptools' namespace lines) may have added it to the
+    # path of a namespace package made elsewhere, without running the file, and the run used
+    # nothing there (a "U" record of a file that exists would disclose it whole).
+    _ns_done = set()
+    _ns_wait = {}  # (in order; one whose import failed never is there: only the last 64 wait)
+    _NS_LOOK = frozenset(("import", "open", "os.listdir", "os.scandir", "exec"))
+    def _ns_look():
+        try:
+            for n in list(_ns_wait):
+                m = _sys.modules.get(n)
+                if m is not None:
+                    _ns_wait.pop(n, None)
+                    _ns_done.add(n)
+                    _note_ns(m)
+            while len(_ns_wait) > 64:
+                _ns_wait.pop(next(iter(_ns_wait)), None)
+        except Exception:
+            pass
+    def _note_ns(m):
+        try:
+            if type(m) is not type(_sys):
+                return
+            spec = m.__dict__.get("__spec__")
+            if spec is None or spec.origin not in (None, "namespace") or spec.submodule_search_locations is None:
+                return
+            p = m.__dict__.get("__path__")
+            if type(p) is _gfxp._NamespacePath:
+                p = vars(p).get("_path")  # (its own list: reading it searches nothing)
+            for loc in list(p) if type(p) is list else ():
+                if isinstance(loc, str):
+                    f = _os.path.join(loc, "__init__.py")
+                    try:
+                        _g_lstat(f)  # (unwrapped: no record of its own)
+                    except (FileNotFoundError, NotADirectoryError):
+                        _note_path("U ", f)
+        except Exception:
+            pass
+    def _ns_left():
+        for m in list(_sys.modules.values()):
+            _note_ns(m)
+    import atexit as _atexit1
+    _atexit1.register(_ns_left)
     _sys.addaudithook(_hook)
     class _FootprintStat(_GhostOsFunc):
         __slots__ = ()

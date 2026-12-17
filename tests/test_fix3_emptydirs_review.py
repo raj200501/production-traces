@@ -277,10 +277,11 @@ def test_a_patch_that_writes_into_a_directory_whose_entries_are_unknown_leaves_t
     assert "plugins" in (dst / ".ghost_nsdirs").read_text().split()
     r, hits = _run(py, tmp_path, dst, CAUGHT, "plugins.new")
     assert r.stdout.split() == ["plugins.new", "imported"], r.stderr
-    assert _main(hits) == [], hits  # what the patch wrote is there
+    # what the patch wrote is there; the package's __init__.py, which its import runs, is unknown
+    assert _main(hits) == ["nsinit plugins"], hits
     r, hits = _run(py, tmp_path, dst, CAUGHT, "plugins.extra")
     assert r.stdout.split() == ["plugins.extra", "ImportError"], r.stderr
-    assert _main(hits) == ["pathgap plugins"], hits
+    assert _main(hits) == ["nsinit plugins", "pathgap plugins"], hits
     r, hits = _run(py, tmp_path, dst, "import os\nprint(os.path.exists(os.path.join('plugins', 'data.txt')))\n")
     assert r.stdout.split() == ["False"], r.stderr
     assert _main(hits) == ["pathgap plugins"], hits
@@ -331,10 +332,11 @@ def test_a_caught_import_below_a_test_named_package_whose_entries_are_unknown_is
         r0, _ = _run(py, tmp_path, real, CAUGHT, name)
         r, hits = _run(py, tmp_path, dst, CAUGHT, name)
         assert (r0.stdout.split()[1], r.stdout.split()[1]) == ("imported", "ImportError"), (r0.stderr, r.stderr)
-        assert _main(hits) == ["pathgap pkg/test_support"], (name, hits)
+        # (and importing the package, whose __init__.py is unknown, is logged)
+        assert _main(hits) == ["nsinit pkg/test_support", "pathgap pkg/test_support"], (name, hits)
     # every file a module below a test directory could be is a verifier file, which every
     # reconstruction has whole: missing there is missing
     r0, _ = _run(py, tmp_path, real, CAUGHT, "pkg.test_support.tests.gone")
     r, hits = _run(py, tmp_path, dst, CAUGHT, "pkg.test_support.tests.gone")
     assert (r0.stdout.split()[1], r.stdout.split()[1]) == ("ImportError", "ImportError"), (r0.stderr, r.stderr)
-    assert _main(hits) == [], hits
+    assert _main(hits) == ["nsinit pkg/test_support"], hits  # (only the import of the package above it)

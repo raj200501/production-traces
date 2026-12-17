@@ -44,6 +44,7 @@ KNOWN_SIDECAR = ".ghost_known.json"
 PARTIAL_DATA_MANIFEST = ".ghost_partial_data"  # non-Python files known only in part
 NAME_ONLY_MANIFEST = ".ghost_name_only"  # of those, the ones known only by name: maybe directories
 UNKNOWN_INIT_MANIFEST = ".ghost_nsdirs"  # package dirs whose __init__.py is unknown
+UNKNOWN_INIT_IMPORT_MANIFEST = ".ghost_nsimport"  # the other dirs whose __init__.py is unknown: imports logged
 COMPLETE_DIRS_MANIFEST = ".ghost_complete_dirs"  # directories whose every entry the ghost has
 UNMADE_MANIFEST = ".ghost_unmade"  # paths known to exist that the ghost does not make
 KNOWN_ABSENT_MANIFEST = ".ghost_known_absent"  # paths a verifier footprint's run touched that the repository lacks
@@ -1773,6 +1774,33 @@ def _ghost_manifest(name):
         return set()
 _ghost_nsrel = _ghost_manifest(".ghost_nsdirs") if _ghost_root else set()
 _ghost_nsdirs = {_gp.realpath(_gp.join(_ghost_root, d)) for d in _ghost_nsrel}
+# The other directories whose __init__.py the reconstruction does not know (write_unknown_inits:
+# one that holds no Python file, and the top-level src). Nothing takes one for a package unless the
+# run imports it as one: that import, and what is asked of the package then, is logged as a
+# stand-in's is, but not a probe of its file (_ghost_absent), nor its place on sys.path
+# (_ghost_paths_reached). (write_unknown_inits walks no link: each is below the real root as listed.)
+_ghost_nsimport = ({_gp.join(_gp.realpath(_ghost_root), d) for d in _ghost_manifest(".ghost_nsimport")}
+                   if _ghost_root else set())
+_ghost_ns_gone = set()
+def _ghost_ns_removed(args):
+    # os.remove, or os.rename away (args: the audit event's), of a stand-in's __init__.py: the real
+    # directory has none afterwards either (_ghost_ns_gone, in this process). Unless the run made
+    # one here, the call fails here, and in the real repository only if it has none: logged.
+    try:
+        fd = args[1] if len(args) == 2 else args[2]
+        a = _ghost_opened(args[0], None if fd == -1 else fd)
+        if a is None or _gp.basename(a) != "__init__.py":
+            return
+        n = _gp.realpath(_gp.dirname(a))
+        if n not in _ghost_nsdirs and n not in _ghost_nsimport:
+            return
+        try:
+            _g_lstat(a)
+        except OSError:
+            _ghost_note("nsinit", _gp.relpath(n, _gp.realpath(_ghost_root)))
+        _ghost_ns_gone.add(n)
+    except Exception:
+        pass
 # The real package of a namespace stand-in is a regular one: it has a file (a location, a cached
 # file, a source), its loader reads its data and resources, and its names include what the file
 # defines. Asking the stand-in for any of these is logged ("nsinit").
@@ -1801,6 +1829,14 @@ class _GhostNamespaceLoader:
     def create_module(self, spec):
         return None
     def exec_module(self, module):
+        # Importing the real package runs that file: what it defines, and which submodules it
+        # imports in which order (two that import each other may work only in the order it
+        # imports them), is unknown. So the import is logged, unless the run has removed the
+        # file by now (_ghost_ns_removed): the real directory has none then either.
+        self._fit(module)
+        if _gp.realpath(self._pkgdir) not in _ghost_ns_gone:
+            _ghost_note("nsinit", _gp.dirname(self._where))
+    def _fit(self, module):
         d = module.__dict__
         d["__getattr__"] = _ghost_ns_getattr(module.__name__, self._where, self._pkgdir)
         def __dir__():
@@ -1914,9 +1950,11 @@ class _GhostPartialFinder:
                 if (o and spec.loader is not None and _gp.isabs(o)  # not "built-in" or "frozen"
                         and _gp.realpath(o) in _ghost_partial):
                     spec.loader = _GhostPartialLoader(spec.loader, _gp.relpath(o, _ghost_root))
-                elif spec.loader is None and spec.submodule_search_locations is not None and _ghost_nsdirs:
+                elif spec.loader is None and spec.submodule_search_locations is not None and (
+                        _ghost_nsdirs or _ghost_nsimport):
                     for loc in list(spec.submodule_search_locations):
-                        if _gp.realpath(loc) in _ghost_nsdirs:
+                        rp = _gp.realpath(loc)
+                        if rp in _ghost_nsdirs or rp in _ghost_nsimport:
                             where = _gp.join(_gp.relpath(loc, _ghost_root), "__init__.py")
                             spec.loader = _GhostNamespaceLoader(where, loc)
                             spec.__class__ = _GhostNamespaceSpec
@@ -1930,18 +1968,20 @@ class _GhostPartialFinder:
             except Exception:
                 pass
         return None
-if _ghost_partial or _ghost_nsdirs:
+if _ghost_partial or _ghost_nsdirs or _ghost_nsimport:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
 # A package that a namespace line of setuptools' in a .pth file made at startup, before these
 # hooks, from the tree (runner._retargeted_pth_line tags the spec it made it from): over a
 # directory whose __init__.py the reconstruction does not know, or one it lacks, where the real
 # repository's line made the regular package of that __init__.py (not run, but with its file, its
 # location and a loader that reads its data). It becomes the stand-in the finder above makes of
-# such a directory, which logs what is asked of the file ("nsinit"). A package that the line made
-# otherwise, or that another distribution's line made, is the real repository's. And a directory
-# of the tree that such a line put into a namespace package's __path__ is one the real checkout
-# has (the install wrote the line from it): where the reconstruction lacks it, it is known to
-# exist and not made (_ghost_unmade, below), whether or not a trace showed it.
+# such a directory, which logs what is asked of the file ("nsinit"); made so, it logs nothing: the
+# real line makes its package from the spec without running the file (a reload runs it, and is
+# logged). A package that the line made otherwise, or that another distribution's line made, is
+# the real repository's. And a directory of the tree that such a line put into a namespace
+# package's __path__ is one the real checkout has (the install wrote the line from it): where the
+# reconstruction lacks it, it is known to exist and not made (_ghost_unmade, below), whether or
+# not a trace showed it.
 _ghost_pth_lacks = set()
 def _ghost_pth_standins():
     rootp = _gp.realpath(_ghost_root)
@@ -1960,13 +2000,14 @@ def _ghost_pth_standins():
                 continue
             for loc in list(spec.submodule_search_locations or ()):
                 rp = _gp.realpath(loc)
-                if rp.startswith(rootp + _gos.sep) and (rp in _ghost_nsdirs or not _gp.isdir(rp)):
+                if rp.startswith(rootp + _gos.sep) and (rp in _ghost_nsdirs or rp in _ghost_nsimport
+                                                        or not _gp.isdir(rp)):
                     loader = _GhostNamespaceLoader(_gp.join(_gp.relpath(rp, rootp), "__init__.py"), loc)
                     spec.loader = mod.__loader__ = loader
                     spec.__class__ = _GhostNamespaceSpec
                     if "__file__" in vars(mod) and mod.__file__ is None:
                         del mod.__file__  # (module_from_spec sets it so for a namespace package)
-                    loader.exec_module(mod)
+                    loader._fit(mod)
                     break
         except Exception:
             pass
@@ -2737,6 +2778,8 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 _ghost_made(args)
             elif ev == "os.remove" or ev == "shutil.rmtree":
                 _ghost_removing(args, ev == "shutil.rmtree")
+            if (ev == "os.remove" or ev == "os.rename") and (_ghost_nsdirs or _ghost_nsimport):
+                _ghost_ns_removed(args)
             if _ghost_data:
                 if ev == "os.rename" or ev == "os.link":
                     _ghost_data_follow(args, ev == "os.rename")
@@ -6928,31 +6971,56 @@ def write_unknown_inits(root: str, absent: Iterable[str] = ()) -> list[str]:
     imports as an empty namespace package: it is listed too, whether or not it holds any. Unlisted,
     a lookup on it (``hasattr``, its ``__file__``) would log nothing where the real package may
     define the name. Not one whose ``__init__.py`` the repository is known to lack
-    (KNOWN_ABSENT_MANIFEST, at or above it)."""
+    (KNOWN_ABSENT_MANIFEST, at or above it), nor one known whole (COMPLETE_DIRS_MANIFEST): a listing
+    showed every entry, and an ``__init__.py`` among them would be here. Importing one that is
+    listed is logged, as what the real file does there is unknown.
+
+    Every other directory whose ``__init__.py`` is unknown in the same way, one that holds no
+    Python file at or below it (data, templates) and the top-level ``src``, is listed in
+    UNKNOWN_INIT_IMPORT_MANIFEST: nothing takes it for a package unless a run imports it as one,
+    which runs the real file, so that import is logged, and so is what is asked of the package
+    then; a probe of the file is not, as a probe of any Python file the reconstruction does not
+    know to exist is not (a walk for packages would log every data directory)."""
     absent = {a.strip("/") for a in absent}
     try:
         with open(os.path.join(root, UNMADE_MANIFEST)) as fh:
             unknown = {ln.rstrip("\n").strip("/").replace("/", os.sep) for ln in fh if ln.strip()}
     except OSError:
         unknown = set()
+    try:
+        with open(os.path.join(root, COMPLETE_DIRS_MANIFEST)) as fh:
+            whole = {ln.rstrip("\n").strip("/").replace("/", os.sep) for ln in fh if ln.strip()}
+    except OSError:
+        whole = set()
     lacked = _manifest_set(root, KNOWN_ABSENT_MANIFEST)
+
+    def known(d: str) -> bool:
+        """Whether it is known if ``d`` has an __init__.py: it is here, or known not to be."""
+        return (d in absent or d in whole or os.path.exists(os.path.join(root, d, "__init__.py"))
+                or _lacked(d.replace(os.sep, "/") + "/__init__.py", lacked))
+
     found = set()
+    walked = []
     for dp, dns, fns in os.walk(root):
         dns[:] = sorted(x for x in dns if not x.startswith(".") and x != "__pycache__"
                         and x not in ("tests", "test", "testing"))
         rel = os.path.relpath(dp, root)
-        if rel == "." or not (rel in unknown or any(f.endswith(".py") for f in fns)):
+        if rel == ".":
+            continue
+        walked.append(rel)
+        if not (rel in unknown or any(f.endswith(".py") for f in fns)):
             continue
         parts = rel.split(os.sep)
         for k in range(len(parts), 0, -1):  # the directory and every package above it
             d = os.sep.join(parts[:k])
-            if (d == "src" or d in absent or os.path.exists(os.path.join(root, d, "__init__.py"))
-                    or _lacked(d.replace(os.sep, "/") + "/__init__.py", lacked)):
+            if d == "src" or known(d):
                 continue
             found.add(d)
     out = sorted(found)
     with open(os.path.join(root, UNKNOWN_INIT_MANIFEST), "w") as fh:
         fh.write("".join(x + "\n" for x in out))
+    with open(os.path.join(root, UNKNOWN_INIT_IMPORT_MANIFEST), "w") as fh:
+        fh.write("".join(x + "\n" for x in sorted(walked) if x not in found and not known(x)))
     # kept, so that a patch applied to the reconstruction (apply_patch_edits) does not list them
     # either when it writes in one
     noinit = os.path.join(root, NOINIT_MANIFEST)
@@ -7307,7 +7375,7 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         return partial
 
     manifests = (PARTIAL_DATA_MANIFEST, UNMADE_MANIFEST, NAME_ONLY_MANIFEST, COMPLETE_DIRS_MANIFEST,
-                 UNKNOWN_INIT_MANIFEST, REMOVED_MANIFEST)
+                 UNKNOWN_INIT_MANIFEST, REMOVED_MANIFEST, UNKNOWN_INIT_IMPORT_MANIFEST)
     sets = []
     for name in manifests:
         try:
@@ -7316,7 +7384,8 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
         except OSError:
             sets.append(set())
     before = [set(s) for s in sets]
-    pdata, unmade, name_only, complete, nsdirs, removed = sets
+    pdata, unmade, name_only, complete, nsdirs, removed, nsimport = sets
+    whole0 = before[3]  # known whole before the patch: whether each holds an __init__.py is known
     opened: set[str] = set()  # directories the patch writes in whose entries are unknown
     lacked = _manifest_set(root, KNOWN_ABSENT_MANIFEST)
     try:
@@ -7328,8 +7397,9 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     def ns_ok(d: str) -> bool:
         """Whether a package directory ``d`` without an __init__.py here is one whose __init__.py
         is unknown, as write_unknown_inits lists them: not the top-level src, nor one known to have
-        none, nor one in a hidden or test directory or a bytecode cache."""
-        return (d != "src" and d not in noinit and not _lacked(d + "/__init__.py", lacked)
+        none (or known whole before the patch), nor one in a hidden or test directory or a bytecode
+        cache."""
+        return (d != "src" and d not in noinit and d not in whole0 and not _lacked(d + "/__init__.py", lacked)
                 and not any(x.startswith(".") or x in ("__pycache__", "tests", "test", "testing")
                             for x in d.split("/")))
 
@@ -7668,6 +7738,10 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
             if (ns_ok(d) and os.path.isdir(os.path.join(root, d))
                     and not os.path.exists(os.path.join(root, d, "__init__.py"))):
                 nsdirs.add(d)
+    # one whose __init__.py the patch removed has none in the patched repository either: it imports
+    # as a namespace package there too
+    nsdirs.difference_update([d for d in nsdirs if d + "/__init__.py" in removed])
+    nsimport.difference_update([d for d in nsimport if d + "/__init__.py" in removed])
     # the mode a part gives its file ('new file mode', 'new mode'), as git apply and GNU patch set it:
     # executable or not (a mode on an 'index' line is the file's own, which both keep)
     for old_path, info in parts.items():

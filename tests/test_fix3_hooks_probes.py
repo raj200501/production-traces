@@ -111,11 +111,12 @@ def test_the_class_facts_asking_a_namespace_stand_in_for_its_file_are_not_the_pr
     assert (ghost[0] / UNKNOWN_INIT_MANIFEST).read_text() == "mypkg\n"
     use = "from mypkg.models import Seen\nprint(Seen().f())\n"
     assert _run(py, real, use) == _run(py, ghost, use) == ["1"]
-    assert _drain(log, ghost) == []
+    # importing the stand-in is logged, once: the facts' hook asking it for its file adds nothing
+    assert _drain(log, ghost) == ["nsinit mypkg"]
     ask = "import mypkg.models, mypkg\nprint(show(lambda: mypkg.__file__ is None))\n"
     assert _run(py, real, ask) == ["False"]
     assert _run(py, ghost, ask) == ["AttributeError"]
-    assert _drain(log, ghost) == ["nsinit mypkg"]
+    assert _drain(log, ghost) == ["nsinit mypkg", "nsinit mypkg"]  # the import, and the program asking
 
 
 # functools.singledispatch's register reads the annotation of the function it decorates; the

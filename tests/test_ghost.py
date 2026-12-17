@@ -335,7 +335,9 @@ def test_package_dir_with_unknown_init_is_logged_as_partial(tmp_path):
     subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
     hits = {h for h in log.read_text().split("\n") if h}
     assert {"undef pkg/__init__.py.__all__", "undef pkg/__init__.py.BoolVariable"} <= hits, hits
-    assert not any("mod" in h.split(".")[-1] or "lib" in h for h in hits), hits
+    # importing each stand-in is logged; a submodule found is no lookup that may fail
+    assert {"nsinit pkg", "nsinit lib"} <= hits, hits
+    assert not any("mod" in h.split(".")[-1] or "lib" in h for h in hits - {"nsinit lib"}), hits
 
 
 def _exec_ghost(src: str) -> dict:
