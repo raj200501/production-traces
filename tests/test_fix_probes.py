@@ -154,7 +154,8 @@ def test_asking_a_namespace_stand_in_for_its_file_or_data_is_logged(tmp_path, py
                    "import importlib.resources, importlib.util, inspect, json, pkgutil\n"
                    "import mypkg\n"
                    f"try:\n    {code}\nexcept (AttributeError, TypeError):\n    pass\n")
-    assert set(hits) == ({"nsinit mypkg"} if logged else set()), hits
+    # importing the stand-in is logged, once; asking it so logs again
+    assert set(hits) == {"nsinit mypkg"} and (len(hits) > 1) == logged, hits
 
 
 @pytest.mark.parametrize("form", ["direct", "sh", "env"])

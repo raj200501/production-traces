@@ -68,7 +68,7 @@ def test_the_owners_answer_that_a_directory_has_no_init_holds_for_a_patched_run(
         apply_patch_edits(str(dst), NEW)
         r, hits = _run(py, tmp_path, dst, HASATTR)
         if rnd == 1:
-            assert _main(hits) == ["undef plugins/__init__.py.load"], hits
+            assert _main(hits) == ["nsinit plugins", "undef plugins/__init__.py.load"], hits
             disclose(world, oracle, requests_from_run(hits, [], str(dst)), real_lines, lambda p: False)
             assert world["absent"] == {"plugins"}
     # before, the patch listed plugins again, the run logged the same record, and the round loop
@@ -102,10 +102,11 @@ def test_a_directory_a_patch_puts_only_data_in_is_a_package_whose_init_is_unknow
     r, hits = _run(py, tmp_path, real, HASATTR)
     assert r.stdout.split() == ["True"], r.stderr
     r, hits = _run(py, tmp_path, dst, HASATTR)
-    # the reconstruction lacks the name, and says so; known only by name, plugins imported as an
-    # empty namespace package and logged nothing
+    # the reconstruction lacks the name, and says so (and that importing the package ran a file it
+    # does not know); known only by name, plugins imported as an empty namespace package and logged
+    # nothing
     assert r.stdout.split() == ["False"], r.stderr
-    assert _main(hits) == ["undef plugins/__init__.py.load"], hits
+    assert _main(hits) == ["nsinit plugins", "undef plugins/__init__.py.load"], hits
 
 
 # --- a directory known whole stays whole ----------------------------------------------------------

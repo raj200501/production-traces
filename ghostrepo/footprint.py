@@ -232,8 +232,9 @@ def access_facts(records: Iterable[str], files: Iterable[str], all_paths: Iterab
       as existing (``files_exist``), so a reconstruction lists it as the real run did, and listing
       any other directory of the reconstruction is logged;
     * ``known_absent``: for each path it opened, probed, listed or used otherwise (made, removed,
-      moved or entered one; os.lstat or os.access did not find one) that the repository lacks, the
-      topmost path at or above it with nothing at or below it that is tracked or ``present``
+      moved or entered one; os.lstat or os.access did not find one; the ``__init__.py`` of a
+      directory of a namespace package it imported) that the repository lacks, the topmost path
+      at or above it with nothing at or below it that is tracked or ``present``
       (data/out for data/out/x.json, where data holds other files): not below a file of those (a
       path through a file fails otherwise than a missing one), nor in a bytecode cache
       (``__pycache__``: the hooks take what is there for whole). What the run found at or below

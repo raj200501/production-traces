@@ -77,9 +77,10 @@ def test_a_patch_that_writes_in_a_directory_whose_entries_are_unknown_leaves_the
     assert r.stdout.split() == ["plugins.extra", "imported", "plugins.new", "imported"], r.stderr
     r, hits = _run(py, tmp_path, dst, CAUGHT, "plugins.extra", "plugins.new")
     # the patch's module is there; a module the real directory holds is not, which is a gap (it
-    # logged only `nomodule plugins.extra`, the any tier)
+    # logged only `nomodule plugins.extra`, the any tier); and importing the package, whose
+    # __init__.py is unknown, is logged
     assert r.stdout.split() == ["plugins.extra", "ImportError", "plugins.new", "imported"], r.stderr
-    assert _main(hits) == ["pathgap plugins"], hits
+    assert _main(hits) == ["nsinit plugins", "pathgap plugins"], hits
     r, hits = _run(py, tmp_path, real, PROBE)
     assert r.stdout.split() == ["True", "True"], r.stderr
     r, hits = _run(py, tmp_path, dst, PROBE)
@@ -189,7 +190,7 @@ def test_the_owners_answer_ends_the_lookups_a_namespace_stand_in_logs(tmp_path, 
         r, hits = _run(py, tmp_path, dst, HASATTR)
         if rnd == 1:
             assert "plugins" in _manifest(dst, UNKNOWN_INIT_MANIFEST)
-            assert _main(hits) == ["undef plugins/__init__.py.load"], hits
+            assert _main(hits) == ["nsinit plugins", "undef plugins/__init__.py.load"], hits
             disclose(world, oracle, requests_from_run(hits, [], str(dst)), real_lines, lambda p: False)
     # the next round answers as the real repository does, with nothing logged: before, the owner
     # had no answer for a namespace package, and it logged the same record again
