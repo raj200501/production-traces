@@ -300,7 +300,7 @@ been run since. Reviews of the grading code changed what is reported as follows.
   a use or an `lstat` disclosed; 11 of the 52 non-Python files the footprints opened lack a final
   newline (6 of 119 tasks), all read by parsers that ignore it.
 - More runs withhold a verdict under 1 and 2 where the real run can differ, and fewer where it
-  cannot (`02adb88`, `0e8d716`); and the footprint regimes give the files they make the
+  cannot (`02adb88`, `0e8d716`, `636c8d6`, `924183a`); and the footprint regimes give the files they make the
   checkout's execute bits (`8f9b81f`; before, a module held as a stub or in part was not
   executable). A file known in part is followed by its device and inode, in the process that moves
   or links it, wherever it goes and while it is what is there: a move counts once its call returns
@@ -325,3 +325,23 @@ been run since. Reviews of the grading code changed what is reported as follows.
   bytes and execute bit where the world carries them, `ghostrepo footprint` copies what its run
   reads to disk before a patch can change it, and `ghostrepo grade` reads a patch as `git apply`
   does; the held-out run uses none of them.
+  Since `636c8d6`, a name the run wrote anew or removed keeps the file it held, so a file known in
+  part that another process puts back there is known in part again; a directory counts as made by
+  the run only where the reconstruction cannot lack it (so a listing of one the checkout may hold
+  is checked); the shell reader reads a command substitution where it runs, gives a subshell its
+  own scope, follows `cd` into a directory made fresh, `cd ~` and `cd -`, and takes a word unknown
+  only because of a variable that `read` set or a loop over a command's output gave to name any
+  file below its literal directory; files named by option values (`tar -X`, `git config -f`,
+  `xargs -a`) and directories given to `patch -d` or a compiler's `-I` are read, and so is the
+  directory above the root by a program that reads all below it; and `git` where no repository is,
+  a version probe and `find -exec rm` neither read anything nor end the listing exemption (before,
+  each of these logged nothing where the real run can differ, or logged where it cannot). Since
+  `924183a`, a write of a file known in part is followed once it takes place in every regime
+  (before, in a regime with a directory known to exist and nothing in it known, the hooks' own
+  frame lookups undid it first, so a file the run wrote and read back logged `datagap`), and a file
+  made again where nothing was is the run's own; the shell reader returns where the line was from
+  a directory made fresh by a way back it cannot evaluate, reads a substitution after a `cd` that
+  may not take place where the line was too, scopes a `case` in a subshell, and takes no repository
+  to be missing after a program that ran earlier in the line; `find -exec rm` reads nothing, and a
+  loop over plain words reads only those words (before, each of these logged nothing where the
+  real run can differ, or logged where it cannot).
