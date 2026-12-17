@@ -1914,19 +1914,22 @@ class _GhostPartialFinder:
 if _ghost_partial or _ghost_nsdirs:
     _gsys.meta_path.insert(0, _GhostPartialFinder)
 # Who is reading or listing: the innermost frame that is not plumbing decides. The import system,
-# package-metadata discovery, source display (tracebacks, linecache) and the test runner itself
-# read Python files as code and list directories for their own ends ("tool"); os/pathlib/glob,
-# resource readers, tokenize.open (how linters read a file) and inspect act for whoever called
-# them ("neutral": linecache, or a linter reading source); any other frame, the program's code
-# or a library it called, is the program reading data.
+# package-metadata discovery, source display (tracebacks, linecache), the debugger (its .pdbrc,
+# which every doctest run looks for) and the test runner itself read Python files as code, and
+# other files and directories, for their own ends ("tool"); os/pathlib/glob, resource readers,
+# tokenize.open (how linters read a file), configparser (how coverage reads the configuration
+# files it may find) and inspect act for whoever called them ("neutral": linecache, or a linter
+# reading source); any other frame, the program's code or a library it called, is the program
+# reading data.
 _ghost_tool_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/_pytest/", "/pluggy/", "/coverage/", "/importlib/metadata", "/importlib_metadata/",
-    "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/traceback.py"))
+    "/importlib/_bootstrap", "/py/_path/", "/linecache.py", "/traceback.py", "/pdb.py"))
 _ghost_neutral_parts = tuple(x.replace("/", _gos.sep) for x in (
     "/os.py", "/posixpath.py", "/ntpath.py", "/genericpath.py", "/pathlib.py", "/pathlib/", "/glob.py",
     "/fnmatch.py", "/shutil.py", "/_pyio.py", "/io.py", "/codecs.py", "/functools.py", "/contextlib.py",
     "/importlib/resources", "/importlib/readers.py", "/importlib/_adapters.py", "/importlib/_common.py",
-    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/", "/tokenize.py", "/inspect.py"))
+    "/importlib/abc.py", "/importlib_resources/", "/pkg_resources/", "/tokenize.py", "/inspect.py",
+    "/configparser.py"))
 # A loader's readers serve the import (get_code compiling what it reads) and anyone else who calls
 # them: pkgutil.get_data, a documentation tool's loader.get_source. They act for their caller.
 _ghost_load_reads = ("get_data", "get_source", "open_resource")
@@ -1958,8 +1961,11 @@ def _ghost_by_importer():
 # may be a directory: changelog.d, conda.recipe), is a gap wherever it is probed, read, listed, run
 # or used otherwise ("pathgap"), and so is the __init__.py of a package that the stand-ins above
 # import as a namespace ("nsinit"). Any other missing path may be missing from the real repository
-# too: programs probe for optional files all the time ("nofile", the lowest tier). Tests are copied
-# whole; caches and package metadata are not the reconstruction's to know.
+# too: programs probe for optional files all the time ("nofile", the lowest tier). But a program
+# that reads one (opens it to read, runs it) where the real repository may hold it would read there
+# what the reconstruction does not know, as from a file it has in part: that read is a data gap
+# (_ghost_may_hold). Tests are copied whole; caches and package metadata are not the
+# reconstruction's to know.
 _g_stat, _g_lstat, _g_access = _gos.stat, _gos.lstat, _gos.access  # unwrapped (see below)
 class _GhostOsFunc:
     # A function of os that the hooks wrap (the probes below; a footprint's os.stat): an object, not
@@ -2296,6 +2302,25 @@ def _ghost_absent(rel):
     if parts[-1].endswith((".py", ".pyc")):
         return None
     return "nofile", rel
+# The paths under the root this process removed (os.remove of a file, shutil.rmtree of a directory,
+# as the call found them): missing afterwards in the real repository too, whatever it held there. A
+# directory removed otherwise may not be empty there, and the call fail.
+_ghost_gone = set()
+def _ghost_may_hold(rel):
+    # whether the real repository may hold rel, a missing path whose probe is no gap ("nofile"): not
+    # if this process or the patch removed it or what is above it, nor if the deepest path above it
+    # that is here is a directory the reconstruction has whole or a regular file
+    # (_ghost_known_absent), nor if it is at or below a path the verifier footprint's run found
+    # missing, unless a process of the run may have moved there what the reconstruction lacks
+    # (_ghost_absent_off)
+    r = rel
+    while r:
+        if r in _ghost_gone:
+            return False
+        r = _gp.dirname(r)
+    if _ghost_removed(rel) or _ghost_known_absent(rel):
+        return False
+    return not (_ghost_at_absent(rel) and not _ghost_absent_off())
 # Other uses of a path than probing, reading or listing it: entering it (chdir, a child's cwd),
 # making, writing, changing, moving or removing it or something in it, a database there. By event:
 # where its paths are, each with where its directory descriptor is (-1 if none; a path relative to
@@ -2570,6 +2595,19 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 _ghost_data_clear(_gp.join(_gp.realpath(_gp.dirname(a)), _gp.basename(a)))
         except Exception:
             pass
+    def _ghost_removing(args, tree):
+        # os.remove of a regular file, or shutil.rmtree (tree) of a directory, that is here under
+        # the root as such (_ghost_gone): not a name known only to exist, which may be a directory
+        try:
+            d = args[1] if len(args) > 1 else None
+            a = _ghost_opened(args[0], None if d is None or d == -1 else d)
+            r = None if a is None else _ghost_rel(a)
+            if r is None or r in _ghost_named_rel or len(_ghost_gone) >= 65536:
+                return
+            if _g_lstat(a).st_mode & 0o170000 == (0o040000 if tree else 0o100000):
+                _ghost_gone.add(r)
+        except Exception:
+            pass
     def _ghost_data_symlink(args):
         try:
             a = _ghost_opened(args[1], None if args[2] == -1 else args[2])
@@ -2614,6 +2652,8 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                 _ghost_absent_moved(args)
             elif ev == "os.mkdir" and _ghost_absent_rel:
                 _ghost_made(args)
+            elif ev == "os.remove" or ev == "shutil.rmtree":
+                _ghost_removing(args, ev == "shutil.rmtree")
             if _ghost_data:
                 if ev == "os.rename" or ev == "os.link":
                     _ghost_data_follow(args, ev == "os.rename")
@@ -2683,6 +2723,11 @@ if _ghost_data_manifest and _gp.exists(_ghost_data_manifest):
                     return
             gap = _ghost_absent(rel)
             if gap and not _gp.exists(path):
+                listing = mode is None and isinstance(flags, int) and flags & getattr(_gos, "O_DIRECTORY", 0)
+                if gap[0] == "nofile" and not listing and _ghost_may_hold(rel) and not _ghost_by_importer():
+                    # read, not probed: the program would read the real repository's file (a
+                    # directory opened to list it is a listing, a tool's own file is not data)
+                    gap = ("datagap", rel)
                 _ghost_note(*gap)
         except Exception:
             pass
@@ -4195,8 +4240,9 @@ _ghost_in_ghost = bool(_ghost_root) and _gp.exists(_gp.join(_ghost_root, ".ghost
 def _ghost_shebang(prog, env, cwd):
     # The interpreter command a script's first line names, if it is a Python: console scripts
     # (flake8, pytest, black) are Python children too. A missing script that the real repository
-    # has (an ls name the reconstruction does not make) is a gap, and so is a file of the
-    # repository that cannot run: the reconstruction writes files without knowing their mode.
+    # has (an ls name the reconstruction does not make) is a gap, as is one it may have, which runs
+    # there (a data gap, as a read of it: _ghost_may_hold), and so is a file of the repository that
+    # cannot run: the reconstruction writes files without knowing their mode.
     if not _ghost_in_ghost:
         return None
     try:
@@ -4207,6 +4253,8 @@ def _ghost_shebang(prog, env, cwd):
                 gap = rel is not None and _ghost_absent(rel)
                 if gap and gap[0] == "pathgap":
                     _ghost_note(*gap)
+                elif gap and gap[0] == "nofile" and not _gp.exists(c) and _ghost_may_hold(rel):
+                    _ghost_note("datagap", rel)
                 return None
         else:
             for c in (_gp.join(d, prog) for d in _gosn.get_exec_path(_gos.environ if env is None else env)):

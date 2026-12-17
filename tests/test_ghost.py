@@ -229,7 +229,8 @@ def test_reads_of_partial_or_missing_data_are_logged(tmp_path):
                PYTHONPATH=os.pathsep.join([str(site), str(root)]))
     subprocess.run([sys.executable, "t.py"], cwd=root, env=env, check=True)
     hits = [h for h in log.read_text().split("\n") if h]
-    assert hits == ["datagap pkg/data.json", "nofile pkg/missing.yaml"]
+    # pkg/missing.yaml: nothing says the real pkg/ lacks it, and a read of it would read it there
+    assert hits == ["datagap pkg/data.json", "datagap pkg/missing.yaml"]
 
 
 def test_patch_above_unknown_header_keeps_else_branch_loud():

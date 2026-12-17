@@ -703,7 +703,7 @@ def cmd_disclose(a: argparse.Namespace) -> int:
                               {k: world[k] for k in (*WORLD_SETS, "facts", "withheld", "raw", "executable")}), fh)
     print(json.dumps({"requests": len(requests), "disclosed": {p: _ranges(ks) for p, ks in got["shown"].items()},
                       "lines": got["lines"], "facts_files": got["facts"], "absent": sorted(got["absent"]),
-                      "gone": sorted(got["gone"])}, indent=1))
+                      "gone": sorted(got["gone"]), "known_absent": sorted(got["known_absent"])}, indent=1))
     return 0
 
 
