@@ -24,7 +24,7 @@ import time
 from typing import Container, Iterable, Mapping, Optional
 
 from .footprint import AtimeReads
-from .ghost import COMPLETE_DIRS_MANIFEST, SITECUSTOMIZE
+from .ghost import COMPLETE_DIRS_MANIFEST, FILLER_QUOTE, SITECUSTOMIZE
 
 # The interpreter of every task environment (GHOST_PY): a path, used as given, or a version request
 # that uv resolves among the Python builds it manages, downloading one if none is installed. Never a
@@ -507,17 +507,21 @@ def missing_names(out: str, cap: int = 50) -> list[str]:
 
 
 # a gap's exception as a traceback, pytest's report or a repr shows it (not the name alone: a
-# listing of builtins holds that too), and a stub module's ImportError (ghost.SITECUSTOMIZE)
-_GAP_OUT_RE = re.compile(r"^.*__GhostGap__(?::|\(|$).*$", re.M)
+# listing of builtins holds that too), any filler as a reader that read it without running it
+# quotes it (ghost.FILLER_QUOTE: a compiler that refused it, a linter), and a stub module's
+# ImportError (ghost.SITECUSTOMIZE)
+_GAP_OUT_RE = re.compile(r"^.*(?:__GhostGap__(?::|\(|$)|" + FILLER_QUOTE + r").*$", re.M)
 _STUB_OUT_RE = re.compile(r"ghost repo: module (\S+) was never witnessed in the trace")
 
 
 def lost_records(out: str, kinds: Container[str]) -> list[tuple[str, str]]:
     """``(kind, what)`` records that a run's output shows and its hit log (whose kinds are
-    ``kinds``) lacks: a gap's exception without a "gap" record ("gap_out", with the output line),
-    a stub module's ImportError without a "stub" record ("stub_out", with the module). The hooks
-    log either before raising it, so the record is missing only when they could not write it (no
-    descriptor left, a full disk, a test that closed the log's descriptor)."""
+    ``kinds``) lacks: a gap's exception or a quoted filler without a "gap" record ("gap_out", with
+    the output line), a stub module's ImportError without a "stub" record ("stub_out", with the
+    module). The hooks log either before raising it, and a quote an exception pytest reports holds,
+    so the record is missing only when they could not write it (no descriptor left, a full disk, a
+    test that closed the log's descriptor) or the quote reached no such exception (a child's output,
+    a warning)."""
     recs = []
     if "gap" not in kinds:
         m = _GAP_OUT_RE.search(out)

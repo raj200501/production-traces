@@ -51,6 +51,16 @@ REMOVED_MANIFEST = ".ghost_removed"  # paths a patch deleted or renamed away: mi
 NOINIT_MANIFEST = ".ghost_noinit"  # package dirs known to have no __init__.py (never listed as nsdirs)
 PRELUDE_NAME = "__ghost_gap__"
 DATAGAP_NAME = "__ghost_datagap__"  # an unwitnessed part of a literal evaluated outside functions
+# Every filler the build writes, as a reader that reads it as text without running it (a compiler
+# that refuses it, a linter) quotes it: a call of a name of the hooks with the line it stands at
+# (``raise __GhostGap__(n)``, ``__ghost_gap__(n)``, ``__ghost_datagap__(n)``, ``__ghost_reraise__(n)``,
+# ``__ghost_tryexit__(n)``) or, after ``__file__``, the line of the definition it stands in for
+# (``__ghost_gap_at__(__file__, n)``, ``__ghost_deco__(__file__, n)``), or a name it makes up with
+# the line it stands at (``def __ghost_fn_n__``, a parameter ``__ghost_pn__``). Group 1 is the
+# ``__file__``, the line group 2 or 3. The hooks log a quote that an exception pytest reports holds
+# (_ghost_quoted), the runner one the output shows (runner.lost_records). A stub module is no
+# filler: its import logs, and a read of it is a read of data.
+FILLER_QUOTE = r"(?:__GhostGap__|__ghost_[a-z_]+__)\((__file__,\s*)?(\d+)\)|__ghost_(?:fn_|p)(\d+)__"
 
 
 def _unterminated_string(ex: tokenize.TokenError) -> bool:
@@ -4264,21 +4274,30 @@ def _ghost_patch_numba(mod):
             _ghost_note("hookfail", "numba " + type(ex).__name__)
         return self
     fi.from_function = classmethod(_ghost_like(from_function, orig))
-_ghost_quote = _ghost_raised = None
+_ghost_quote = _ghost_raised = _ghost_refs = None
 def _ghost_quoted(exc):
     # (see _ghost_patch_runner) logs the gaps whose filler an exception pytest reports quotes, or
     # its causes and contexts, or what a doctest failure (exc_info, failures; got, the example's
     # output, where it shows another exception than the one documented) or a group holds: in its
-    # message (a SyntaxError's line, its notes too), as the reconstruction's line that holds the
-    # text, or in a line of its traceback. None for one the filler raised (or that a doctest's
-    # output shows it raised): it was logged when raised.
-    global _ghost_quote, _ghost_raised
+    # message (a SyntaxError's line, its notes too), or in a line of its traceback. None for one
+    # the filler raised (or that a doctest's output shows it raised): it was logged when raised.
+    # A quote names the line of a file that holds its text, and the same filler (a number is a
+    # line, and files known in part share them) may stand in another file at a line the run never
+    # reached, or at the quote's number where a patch moved the one quoted. So the file is the one
+    # the message names (a compiler's or a traceback's 'File "...", line N', a linter's path.py:N, a
+    # SyntaxError's file), else one the exception's traceback passes through, else one the
+    # traceback of another exception of the report passes through (a cause, a context), else any
+    # that holds the text; in it the line named, else the line the filler's number names, else
+    # any that holds it. A filler that names its line after __file__ (a stand-in for a definition
+    # the build gave up) is logged at that line, as running it logs.
+    global _ghost_quote, _ghost_raised, _ghost_refs
     if not _ghost_data:  # no file known in part: no filler anywhere
         return
     if _ghost_quote is None:
         import re
-        _ghost_quote = re.compile(r"(?:__GhostGap__|__ghost_[a-z]+__)\((\d+)\)")
+        _ghost_quote = re.compile(_ghost_fillers)
         _ghost_raised = re.compile(r"(?m)^(?:\w+\.)*__GhostGap__(?::|$)")  # a traceback's last line
+        _ghost_refs = re.compile(r'File "([^"\n]+)", line (\d+)|([^\s"\'()<>\[\]]+\.py):(\d+)')
     texts = {}
     def lines(p):
         if p not in texts:
@@ -4291,7 +4310,24 @@ def _ghost_quoted(exc):
     def line(p, n):
         ls = lines(p)
         return ls[n - 1] if n and 0 < n <= len(ls) else ""
-    todo, seen, quoted, places, partly = [exc], set(), [], [], {}
+    def known(p):
+        # the real path of the Python file known in part that a message names (a relative path:
+        # from the working directory, as numba writes it, or from the root), else None
+        try:
+            for x in ([p] if _gp.isabs(p) else [_gp.join(_gosn.getcwd(), p), _gp.join(_ghost_root, p)]):
+                r = _gp.realpath(x)
+                if r in _ghost_data and r.endswith(".py"):
+                    return r
+        except Exception:
+            pass
+        return None
+    def spots(files, text, n):
+        # where the first of the files that hold the text hold it: at the line the filler's
+        # number names, else at any line (a patch moved it)
+        fs = [p for p in dict.fromkeys(files) if p]
+        return ([(p, n) for p in fs if text in line(p, n)]
+                or [(p, k) for p in fs for k, s in enumerate(lines(p), 1) if text in s])
+    todo, seen, quoted, places, partly, passed = [exc], set(), [], [], {}, []
     while todo:
         e = todo.pop()
         if not isinstance(e, BaseException) or id(e) in seen:
@@ -4300,7 +4336,7 @@ def _ghost_quoted(exc):
         if isinstance(e, __GhostGap__):
             return
         todo += [e.__cause__, e.__context__]
-        msg = ""
+        msg, named = "", []
         try:  # the program's own code (a message, a property) may fail, or reach a gap
             for a in ("exc_info", "failures", "exceptions"):
                 x = getattr(e, a, None)
@@ -4311,26 +4347,37 @@ def _ghost_quoted(exc):
                 return
             msg = "\n".join([str(e)] + [s for s in [t, got] + (notes if isinstance(notes, list) else [])
                                         if isinstance(s, str)])
+            f, k = getattr(e, "filename", None), getattr(e, "lineno", None)  # a SyntaxError's
+            if isinstance(f, str) and isinstance(k, int):
+                named.append((f, k))
         except (Exception, __GhostGap__):
             pass
-        quoted += [(m.group(0), int(m.group(1))) for m in _ghost_quote.finditer(msg)]
+        own = []  # the files known in part that its traceback passes through
         tb = e.__traceback__
         while tb is not None:
             p, n = tb.tb_frame.f_code.co_filename, tb.tb_lineno
             try:
                 if p not in partly:
-                    partly[p] = _gp.realpath(p) in _ghost_data
-                if partly[p] and _ghost_quote.search(line(p, n)):
-                    places.append((p, n))
+                    r = _gp.realpath(p)
+                    partly[p] = r if r in _ghost_data else None
+                if partly[p]:
+                    own.append(partly[p])
+                    if _ghost_quote.search(line(p, n)):
+                        places.append((p, n))
             except Exception:
                 pass
             tb = tb.tb_next
+        passed += own
+        qs = list(_ghost_quote.finditer(msg))
+        if qs:
+            named += [(m.group(1) or m.group(3), int(m.group(2) or m.group(4))) for m in _ghost_refs.finditer(msg)]
+            refs = [(r, k) for r, k in ((known(f), k) for f, k in named) if r]
+            quoted += [(m.group(0), int(m.group(2) or m.group(3)), m.group(1) is not None, refs, own) for m in qs]
     data = sorted(p for p in _ghost_data if p.endswith(".py")) if quoted else []
-    for text, n in quoted:
-        # the line the filler's number names, else any line that holds the text (a patch moved it)
-        places += ([(p, n) for p in data if text in line(p, n)]
-                   or [(p, k) for p in data for k, s in enumerate(lines(p), 1) if text in s]
-                   or [("?", None)])
+    for text, n, fixed, refs, own in quoted:
+        found = ([(p, k) for p, k in refs if text in line(p, k)] or spots([p for p, _ in refs], text, n)
+                 or spots(own, text, n) or spots(passed, text, n) or spots(data, text, n))
+        places += [(p, n if fixed else k) for p, k in found] or [("?", None)]
     for p, n in places:
         if n is not None:
             _ghost_gap_read(p, n)
@@ -6340,6 +6387,7 @@ def _ghost_where(depth=2):
     except Exception:
         return "?"
 _ghost_here = _ghost_where.__code__.co_filename
+_ghost_fillers = {FILLER_QUOTE!r}  # what a reader quotes of a filler (ghostrepo.ghost.FILLER_QUOTE)
 class {GAP_EXC}(BaseException):
     """Raised when code that the trace never witnessed is executed in a ghost repo.
 
