@@ -212,9 +212,10 @@ def test_where_the_facts_place_every_witnessed_statement_as_built_nothing_is_log
 
 
 def test_lines_a_patch_adds_are_placed_as_the_patch_places_them(tmp_path, py):
-    # the patch rewrites a def line (its facts are dropped) and adds a method after the last line
-    # of a class (past the class's span in the facts): none of it, nor the witnessed lines around
-    # it, is out of place
+    # the patch rewrites a def line (what its header decides is dropped: the facts list the def
+    # the patch put there, over the body's lines) and adds a method after the last line of a class
+    # (past the class's span in the facts): none of it, nor the witnessed lines around it, is out
+    # of place
     root, log, env = _ghost(tmp_path, PLACED, PLACED_HIDDEN)
     patch = ("diff --git a/pkg/m.py b/pkg/m.py\n--- a/pkg/m.py\n+++ b/pkg/m.py\n"
              "@@ -12,10 +12,12 @@\n"
@@ -224,7 +225,8 @@ def test_lines_a_patch_adds_are_placed_as_the_patch_places_them(tmp_path, py):
              " \n def make(n):\n     s = Square()\n     s.side = n\n")
     apply_patch_edits(str(root), patch)
     facts = json.loads((root / FACTS_MANIFEST).read_text())["pkg/m.py"]
-    assert facts["patched"] == [15, 18, 19] and "15" not in facts["scopes"] and facts["scopes"]["13"]["end"] == 17
+    assert facts["patched"] == [15, 18, 19] and facts["scopes"]["13"]["end"] == 17
+    assert facts["scopes"]["15"] == {"kind": "def", "name": "area", "end": 17, "decorators": [], "rewritten": True}
     assert set(range(13, 20)) <= set(json.loads((root / KNOWN_SIDECAR).read_text())["pkg/m.py"]["kept"])
     r = _run(py, root, env, "from pkg import m\ns = m.make(3)\nprint(s.name(), s.corners(), s.area())\n")
     assert r.stdout.strip() == "shape 4 9", r.stderr

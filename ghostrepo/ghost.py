@@ -1655,10 +1655,12 @@ class _GhostBuiltins(dict):
             return builtins.__dict__[key]
         except KeyError:
             pass
-        # with the module's static facts, only a name that a hidden line of it binds can be missing
-        # because of the reconstruction (a witnessed statement the build put in a def or class not
-        # its own does not run: _gx_placed); any other miss is the real module's own (a NameError a
-        # try/except expects, say). Without them every miss is logged.
+        # with the module's static facts, only a name that a hidden line of it binds (or a line a
+        # patch added that the reconstruction lacks) can be missing because of the reconstruction:
+        # a witnessed statement that binds or does something in the namespace, put in a def, class
+        # or branch not its own, does not run (_gx_placed); any other miss is the real module's own
+        # (a NameError a try/except expects, say), unless a witnessed raise, break or continue the
+        # build put in another branch skipped a binding. Without them every miss is logged.
         if self._unsure is None or key in self._unsure:
             _ghost_note("undef", self._where + ":" + str(key))
         raise KeyError(key)
@@ -3818,7 +3820,7 @@ def _gx_lost_sigs(A, tree):
         f.decorator_list.append(A.fix_missing_locations(A.copy_location(call, f)))
         n += 1
     return n
-def _gx_placed(A, tree, scopes, patched, kept, path):
+def _gx_placed(A, tree, facts, patched, kept, path):
     # Witnessed statements the build put in a def or class that is not theirs. It places a line by
     # its indentation in the blocks the lines before it leave open, so under a def or class header
     # it never saw the line lands in another body as deep: a class's methods in the class above,
@@ -3828,22 +3830,33 @@ def _gx_placed(A, tree, scopes, patched, kept, path):
     # holds its first line (decorators and a header run outside it, a simple statement on the
     # header's line inside); a stand-in for a definition the build gave up stands for that line.
     # Below a def whose own line is not witnessed nothing is checked: it is the filler's, never
-    # called. A line the patch added is where the patch put it, which the facts show only inside a
-    # definition (one ending in added lines does not span them): it is out of place where no def
-    # or class around it here is the one they show, or where one around it here has ended before
-    # it, the header of a def or class of the facts coming between its last line and the line (a
-    # method added after the last line of a class whose header is not witnessed lands in the class
-    # above). A statement the patch added at or left of the column of a witnessed header ends that
-    # def or class where the facts still span it: the lines after it are in another block (a def
-    # added in the middle of a method takes the method's last lines). kept: the witnessed lines
-    # (None: all).
+    # called. A def or class whose header the patch rewrote is the one the facts list under the
+    # line the patch put in its place (remap_facts: rewritten); where the patch put no def or class
+    # line there, the lines left of its body are in one the facts do not know (unplaced). A line the
+    # patch added is where the patch put it, which the facts show only inside a definition (one
+    # ending in added lines does not span them): it is out of place where no def or class around
+    # it here is the one they show, or where one around it here has ended before it, the header of
+    # a def or class of the facts coming between its last line and the line (a method added after
+    # the last line of a class whose header is not witnessed lands in the class above). A
+    # statement the patch added at or left of the column of a witnessed header ends that def or
+    # class where the facts still span it: the lines after it are in another block (a def added in
+    # the middle of a method takes the method's last lines). In a module or class body a witnessed
+    # statement is out of place too where its bindings and effects sit in other compound
+    # statements than the facts show (where): under a clause header the build never saw (an else,
+    # an except) it lands in another branch of the statement above, and runs when that one does.
+    # Where the patch changed the statements around one, the facts do not say where it sits: it
+    # is in place if the build has every line from the outermost statement around it to it. In a
+    # function nothing hidden runs unguarded (the fill raises before the lines after a gap), nor
+    # below an opener of the filler's outside one (it logs first). kept: the witnessed lines (None:
+    # all).
     if kept is None:
         return
+    scopes, unplaced = facts.get("scopes", {}), facts.get("unplaced", ())
     cols = {(n.lineno, n.name): n.col_offset for n in A.walk(tree)
             if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)) and n.lineno in kept
             and _gx_lost_line(A, n) is None}
     cut = [(n.lineno, n.col_offset) for n in A.walk(tree) if isinstance(n, A.stmt) and n.lineno in patched]
-    inner, heads, ends = {}, {}, {}
+    inner, heads, ends, marks = {}, {}, {}, {}
     for k, f in sorted(scopes.items(), key=lambda x: int(x[0])):
         s = heads[int(k)] = (int(k), f.get("name"))
         ends[s] = min([f.get("end", 0)] + [L - 1 for L, c in cut if s in cols and s[0] < L and c <= cols[s]])
@@ -3851,16 +3864,52 @@ def _gx_placed(A, tree, scopes, patched, kept, path):
             inner[L] = s
 
     def ended(s, line):
-        return s in ends and any(ends[s] < h < line for h in heads)
+        return s in ends and (any(ends[s] < h < line for h in heads) or any(ends[s] < lo <= line for lo, _ in unplaced))
 
-    def visit(lst, q, chain):
-        # q: the innermost def or class around lst whose line the patch left; chain: all of them
+    def whose(line, r, q):
+        # r, unless line is in what is left of a body within r whose header the patch replaced
+        # with no def or class line: the facts do not say which def or class that is. It is q, the
+        # one around it here, if the build has every line from q's to it; else none here is.
+        for lo, hi in unplaced:
+            if lo <= line <= hi and (r is None or r[0] < lo):
+                return q if q is not None and all(x in kept for x in range(q[0], line)) else (lo, None)
+        return r
+
+    def misplaced(lines, ns, branch):
+        # whether one of lines binds a name of the namespace or has an effect there (ns: its
+        # facts; None in a function) in other compound statements than branch, those around it
+        # here (innermost first)
+        if ns is None:
+            return False
+        if id(ns) not in marks:
+            marks[id(ns)] = ({L for ls in ns.get("names", {}).values() for L in ls}
+                             | set(ns.get("effects", ())) | set(ns.get("annotations", ())))
+        where = ns.get("where", {})
+        for L in lines:
+            w = where.get(str(L))
+            if L in patched or (w is None and (L not in marks[id(ns)] or not branch)):
+                continue
+            if w is None:
+                # nested here, where the patch changed what is around it (remap_facts drops where):
+                # in place if the build has every line from the outermost statement around it here
+                # to it, so no clause or header it lacks comes between
+                if any(x not in kept for x in range(branch[-1][0], L)):
+                    return True
+            # a header the build wrote (a try for a witnessed except) stands for a hidden one
+            elif len(w) != len(branch) or any(c != gc or t != gt or (h != gh if gh in kept else h in kept)
+                                              for (h, c, t), (gh, gc, gt) in zip(w, branch)):
+                return True
+        return False
+
+    def visit(lst, q, chain, ns, branch):
+        # q: the innermost def or class around lst that the facts show (one whose line the patch
+        # added is where the patch put it); chain: all of them; ns, branch: see misplaced
         for i, st in enumerate(lst):
             defn = isinstance(st, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef))
             decos = [d.lineno for d in getattr(st, "decorator_list", ())]
             lost = _gx_lost_line(A, st)
             if lost is not None:
-                line, r, added = lost, inner.get(lost), lost in patched
+                line, r, added, lines = lost, whose(lost, inner.get(lost), q), lost in patched, [lost]
                 tg = st.targets[0] if isinstance(st, A.Assign) else None
                 if isinstance(tg, A.Attribute):
                     # bound after the module's last line in the class its path names: in place if
@@ -3873,30 +3922,41 @@ def _gx_placed(A, tree, scopes, patched, kept, path):
                         want[:0], s = [s[1]], inner.get(s[0])
                     want = [n if not (n.startswith("__") and not n.endswith("__") and p.lstrip("_"))
                             else "_" + p.lstrip("_") + n for p, n in zip([""] + want, want)]
-                    r = q if [getattr(x, "id", None)] + got == want else ()
+                    r, lines = (q if [getattr(x, "id", None)] + got == want else ()), ()
             elif st.lineno in kept or kept.intersection(decos):
                 line, added = min(decos + [st.lineno]), st.lineno in patched
                 one = not defn and type(st).__name__ not in _GX_COMPOUND and line in heads
-                r = heads[line] if one else inner.get(line)  # one: `def f(): return 1`
+                r = heads[line] if one else whose(line, inner.get(line), q)  # one: `def f(): return 1`
+                # what it runs where it stands: its lines up to its first block (a header, its
+                # decorators; a def's line binds its name even with its body on it) that the build
+                # has: a hidden line before the first statement of a block it has is in the block
+                first = min([x.lineno for x in A.iter_child_nodes(st) if isinstance(x, (A.stmt, A.excepthandler))]
+                            + [c.pattern.lineno for c in getattr(st, "cases", None) or []] + [st.end_lineno + 1])
+                lines = [x for x in range(line, max(first, st.lineno + 1) if defn else first) if x in kept]
             else:
                 line = None  # the filler's
             if line is not None and (((r is not None and r not in chain) or any(ended(s, line) for s in chain))
-                                     if added else r != q):
+                                     if added else (r != q or misplaced(lines, ns, branch))):
                 lst[i] = _gx_at(A, path, line, st)
             elif defn:
                 if lost is None and st.lineno in kept:
                     s = (st.lineno, st.name)
-                    visit(st.body, q if st.lineno in patched else s, chain | {s})
+                    f = scopes.get(str(st.lineno)) if heads.get(st.lineno) == s else None
+                    sub = f if isinstance(st, A.ClassDef) and f is not None and f.get("kind") == "class" else None
+                    visit(st.body, s if st.lineno not in patched or f is not None else q, chain | {s}, sub, ())
             else:
+                # below an opener of the filler's (`if __ghost_datagap__(k):`, before a witnessed
+                # else) nothing runs before it logs
+                T, sub_ns = type(st).__name__, None if _gx_filler(A, st) else ns
                 for fld in ("body", "orelse", "finalbody"):
                     sub = getattr(st, fld, None)
                     if isinstance(sub, list) and sub and isinstance(sub[0], A.stmt):
-                        visit(sub, q, chain)
+                        visit(sub, q, chain, sub_ns, ((st.lineno, fld, T),) + branch)
                 for h in getattr(st, "handlers", None) or []:
-                    visit(h.body, q, chain)
+                    visit(h.body, q, chain, sub_ns, ((st.lineno, "h%d" % h.lineno, T),) + branch)
                 for c in getattr(st, "cases", None) or []:
-                    visit(c.body, q, chain)
-    visit(tree.body, None, frozenset())
+                    visit(c.body, q, chain, sub_ns, ((st.lineno, "c%d" % c.pattern.lineno, T),) + branch)
+    visit(tree.body, None, frozenset(), facts, ())
 def _ghost_lost_code(loader, name, filename, where):
     # The code of a partial module without static facts that holds such a stand-in, compiled as
     # the import compiles it but with __ghost_sig__ (_gx_lost_sigs); None for any other module, or
@@ -3965,16 +4025,18 @@ def _ghost_facts_code(src, facts, filename, kept):
     tree = A.parse(src, filename)
     patched = set(facts.get("patched", ()))
     scopes = facts.get("scopes", {})
-    _gx_placed(A, tree, scopes, patched, kept, filename)  # first: what follows takes the defs for real ones
+    _gx_placed(A, tree, facts, patched, kept, filename)  # first: what follows takes the defs for real ones
     _gx_lost_sigs(A, tree)  # before _gx_func below changes their bodies
     fillers = _gx_fillers(A, tree, scopes, patched, filename)
     defs = {}
     for n in A.walk(tree):
         if isinstance(n, (A.FunctionDef, A.AsyncFunctionDef, A.ClassDef)) and id(n) not in fillers:
             defs[(n.lineno, n.name)] = n
-    # names a hidden line of the module, or of one of its classes, binds: a lookup that misses
+    # names a hidden line of the module, or of one of its classes, binds, and those a line the
+    # reconstruction lacks or cannot place may bind (remap_facts: unsure): a lookup that misses
     # anything else misses in the real module too (unless a star import may bind it: then None)
-    mod_unsure = _gx_unsure(facts.get("names", {}), _gx_bindlines(A, tree))
+    extra = set(facts.get("unsure", ()))
+    mod_unsure = _gx_unsure(facts.get("names", {}), _gx_bindlines(A, tree)) | (extra - {"*"})
     any_unsure, cls_unsure = set(mod_unsure), {}
     for key, f in scopes.items():
         if f.get("kind") == "class":
@@ -3982,7 +4044,7 @@ def _ghost_facts_code(src, facts, filename, kept):
             cls_unsure[key] = (_gx_unsure(f.get("names", {}), _gx_bindlines(A, node)) if node is not None
                                else set(f.get("names", {})))
             any_unsure |= cls_unsure[key]
-    star = bool(facts.get("star", [0]))
+    star = bool(facts.get("star", [0])) or "*" in extra
     unsure = None if star else (mod_unsure, any_unsure)
     classes = _gx_classes(A, facts, defs, patched, filename, mod_unsure, cls_unsure, star)
     for key, f in scopes.items():
@@ -6971,7 +7033,11 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
                     side[info["path"]] = _known_entry(build_python_file.last_kept_lines, new_total,
                                                       build_python_file.last_lost)
                     if f_new is not None:
-                        facts_all[info["path"]] = f_new
+                        # what the lines the patch added and the rebuild lacks may bind (remap_facts)
+                        lacking = {i + 1 for i, o in enumerate(line_origins(total, info["hunks"]))
+                                   if o is None and i + 1 not in has}
+                        facts_all[info["path"]] = (remap_facts(f_old, total, info["hunks"], lacking)
+                                                   if lacking else f_new)
                 if held:
                     side.setdefault(info["path"], {"total": new_total})["withheld"] = held
                 get_partial().discard(old_path)
@@ -7121,18 +7187,43 @@ def _apply_patch_edits(root: str, patch: str, skip: frozenset, at: list[str]) ->
     return wrote
 
 
-def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> dict:
+def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]],
+                lacking: Container[int] = ()) -> dict:
     """A file's static facts carried through a patch: every line renumbered for the patched file;
     a fact whose line the patch removed is dropped (the patch's own lines are visible, so the
     reconstruction sees what it put there), and a definition whose header the patch rewrote loses
-    its facts. ``patched`` lists the lines the patch added: the loader never overrides them.
+    what its header decides. ``patched`` lists the lines the patch added: the loader never
+    overrides them.
+
+    The lines left of such a definition's body are still in the def or class whose line the patch
+    put in place of the header, the last one as deep as the header among the lines it added there:
+    that one is listed (``rewritten``) with its kind, name and the body's span, and for a class the
+    body's names, effects and where, for the loader to tell which def or class each witnessed line
+    runs in. Where the patch put no such line there, which def or class those lines are in is
+    unknown (``unplaced``: their first and last line), and a lookup of a name of such a class is
+    logged (``unsure``: names the loader cannot place, ``*`` for any).
 
     Where a line sits (``where``) is kept only if the patch changed nothing between the outermost
     statement around it and the line itself: an added ``else:`` moves the unchanged lines after it
-    into another branch. Without it the loader treats the line as top level, which is safe."""
+    into another branch. Without it the loader treats a hidden line as top level, and a witnessed
+    one in a branch as out of place, which is safe.
+
+    ``lacking``: the lines the patch added that the reconstruction does not have (put after a hidden
+    line, they join its gap). Each is a hidden line of the patched file, and may bind any name it
+    mentions: those names are ``unsure`` too (``*`` if it imports one). A module or class name
+    whose binding the patch rewrote there (a line that bound it is gone, and a line the patch put
+    in its place that the reconstruction lacks mentions it) is bound on that line."""
     origin = line_origins(n_old, hunks)
     new_of = {o: i + 1 for i, o in enumerate(origin) if o is not None}
     added = sorted(i + 1 for i, o in enumerate(origin) if o is None)
+    put, gone = hunk_texts(hunks)
+    run_of = {}  # base line the patch removed -> the patched-file lines it added in that place
+    prev_o, prev_i = 0, -1
+    for i, o in enumerate(origin + [n_old + 1]):
+        if o is not None:
+            for x in range(prev_o + 1, o):
+                run_of[x] = range(prev_i + 2, i + 1)
+            prev_o, prev_i = o, i
     touched, last_o = [], 0  # patched-file lines the patch added, or that follow lines it removed
     for i, o in enumerate(origin):
         if o is None:
@@ -7162,10 +7253,16 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
     def ls(xs):
         return [new_of[x] for x in xs if x in new_of]
 
-    def names(d: dict) -> dict:
+    def names(d: dict, hidden: bool = True) -> dict:
+        # hidden: a lacking line that took the place of a binding of a name, and mentions it, binds
+        # it (not for a function's locals: a name local in the reconstruction alone reads wrong)
         out = {}
         for n, xs in d.items():
             ys = ls(xs)
+            if hidden:
+                said = re.compile(r"\b%s\b" % re.escape(n))
+                ys = sorted(set(ys) | {p for x in xs if x not in new_of for p in run_of.get(x, ())
+                                       if p in lacking and said.search(put.get(p, ""))})
             if ys or not xs:
                 out[n] = ys
         return out
@@ -7177,6 +7274,13 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
            "scopes": {}}
     if "star" in facts:  # absent: unknown, which the loader treats as a star import
         out["star"] = ls(facts["star"])
+    unplaced = [[min(r), max(r)] for lo, hi in facts.get("unplaced", ()) for r in [ls(range(lo, hi + 1))] if r]
+    unsure, rewritten = set(facts.get("unsure", ())), {}
+    for p in lacking:
+        t = put.get(p, "")
+        unsure.update(x for x in re.findall(r"[^\W\d]\w*", t) if not keyword.iskeyword(x))
+        if re.search(r"\bimport\s*\*", t):
+            unsure.add("*")
     old_ind = facts.get("indent")
     if old_ind is not None and len(old_ind) == n_old:
         # unchanged lines before the first edit tokenize as before; after it an edit may have
@@ -7187,6 +7291,26 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
     for key, f in facts.get("scopes", {}).items():
         a = int(key)
         if a not in new_of:
+            span = ls(range(a + 1, f.get("end", a) + 1))
+            if not span:
+                continue
+            w = _width(gone[a]) if a in gone else None
+            heads = [p for p in run_of.get(a, ()) if p in put and _DEF_NAME.match(put[p]) and _width(put[p]) == w]
+            if heads and str(heads[-1]) not in rewritten:
+                p, t = heads[-1], put[heads[-1]].lstrip()
+                kind = "class" if t.startswith("class") else "async" if t.startswith("async") else "def"
+                g = {"kind": kind, "name": _DEF_NAME.match(t).group(1), "end": max(span), "decorators": [],
+                     "rewritten": True}
+                if kind == f.get("kind") == "class":
+                    g.update(names=names(f.get("names", {})), effects=ls(f.get("effects", [])),
+                             where=where(f.get("where", {})))
+                    if "annotations" in f:
+                        g["annotations"] = ls(f["annotations"])
+                rewritten[str(p)] = g
+            else:
+                unplaced.append([min(span), max(span)])
+                if f.get("kind") == "class":
+                    unsure.update(f.get("names", {}))
             continue
         g = dict(f)
         span = ls(range(a, f.get("end", a) + 1))
@@ -7212,9 +7336,36 @@ def remap_facts(facts: dict, n_old: int, hunks: list[tuple[int, int, list[tuple[
         else:
             g["yields"] = ls(f.get("yields", []))
             g["decls"] = {n: [k, new_of[x]] for n, (k, x) in f.get("decls", {}).items() if x in new_of}
-            g["locals"] = names(f.get("locals", {}))
+            g["locals"] = names(f.get("locals", {}), False)
         out["scopes"][str(new_of[a])] = g
+    out["scopes"].update(rewritten)  # under lines the patch added: no other definition's line
+    if unplaced:
+        out["unplaced"] = unplaced
+    if unsure:
+        out["unsure"] = sorted(unsure)
     return out
+
+
+def hunk_texts(hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> tuple[dict[int, str], dict[int, str]]:
+    """The text of each line a patch adds, by its number in the patched file (as
+    :func:`line_origins` numbers them), and of each line it removes, by its number in the base."""
+    put: dict[int, str] = {}
+    gone: dict[int, str] = {}
+    off = 0
+    for start, length, ops in sorted(hunks, key=lambda h: h[0]):
+        o = start - 1 if length > 0 else start
+        n = o + off
+        for op, txt in ops:
+            if op == "+":
+                n += 1
+                put[n] = txt
+            elif op == "-":
+                o += 1
+                gone[o] = txt
+            else:
+                o, n = o + 1, n + 1
+        off = n - o
+    return put, gone
 
 
 def line_origins(n_old: int, hunks: list[tuple[int, int, list[tuple[str, str]]]]) -> list[Optional[int]]:
