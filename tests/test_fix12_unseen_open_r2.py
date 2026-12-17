@@ -195,7 +195,7 @@ def test_a_binary_file_a_read_asks_for_is_given_whole(tmp_path):
     rc, out = gr("grade", str(tmp_path / "ghost"))
     r = json.loads(out)
     assert (rc, r["verdict"], r["hits"], r["requests"]) == (3, "abstain", {"datagap": 1},
-                                                            [["file", "data/blob.bin"]]), r
+                                                            [["dir", "data/blob.bin"], ["file", "data/blob.bin"]]), r
     (tmp_path / "grade.json").write_text(out)
     rc, out = gr("disclose", str(repo), str(world), "--needs", str(tmp_path / "grade.json"),
                  "-o", str(tmp_path / "world2.json"))

@@ -5,12 +5,13 @@ held-out task keleshev__schema-247 a test asked os.path.isfile("LICENSE-MIT") an
 os.path.exists("./hai"), and a program that decides on such a probe takes the other branch there
 silently. A probe that finds missing a path the real repository may hold is a data gap now, by
 the same test as a read (_ghost_may_hold), whoever makes it: the program's code, a library looking
-on its behalf (a configuration file in the working directory, a .pkg file), or another program
-(test -f, [ -e ], stat). Quiet stay what is known missing (a footprint's known_absent, below a
-directory known whole or a regular file, what the patch or the run removed, rm and unlink now
-included), a module file, a test's file, and the tools that probe for their own ends: pytest
-looking for its configuration and conftest files, which every regime has whole (VERIFIER_FILES,
-which now names every configuration file pytest looks for), and these hooks.
+on its behalf (a configuration file in the working directory), or another program (test -f,
+[ -e ], stat). Quiet stay what is known missing (a footprint's known_absent, below a directory
+known whole or a regular file, what the patch or the run removed, rm and unlink now included), a
+test's file, and the tools that probe for their own ends: pytest looking for its configuration and
+conftest files, which every regime has whole (VERIFIER_FILES, which now names every configuration
+file pytest looks for), and these hooks. (Module files, listings and the import machinery's own
+probes: test_fix12r2_probes_review.)
 
 Each test fails on the commit before the fix."""
 
@@ -106,17 +107,17 @@ def test_a_probe_of_a_path_the_real_repository_may_hold_is_a_main_tier_gap(tmp_p
 
 def test_a_probe_of_a_path_known_missing_from_the_real_repository_too_is_no_gap(tmp_path, py):
     # known absent (a verifier footprint's run found gone.txt missing), below a directory known
-    # whole (data/) or a regular file, what the patch removed (old.cfg) or this process removed, a
-    # test's file, a module file (a compiled one "nofile", as before): "nofile" at most. Then an
-    # unknown path probed: the gap, so the hooks were watching. And once a process of the run may
-    # have moved there what the reconstruction lacks (the run's marker: _ghost_absent_off), the path
-    # below known_absent may be held after all
+    # whole (data/, a module file or a compiled one too) or a regular file, what the patch removed
+    # (old.cfg) or this process removed, a test's file: "nofile" at most. Then an unknown path
+    # probed: the gap, so the hooks were watching. And once a process of the run may have moved
+    # there what the reconstruction lacks (the run's marker: _ghost_absent_off), the path below
+    # known_absent may be held after all
     root, log, env = _setup(tmp_path, complete_dirs={"data"}, known_absent={"gone.txt"})
     apply_patch_edits(str(root), REMOVE_OLD_CFG)
     hits = _run(py, root, env, log,
                 "import os, pathlib\n"
                 "for p in ('gone.txt', 'gone.txt/x', 'data/other.txt', 'keep.txt/x', 'old.cfg',\n"
-                "          'tests/data/x.json', 'pkg/extra.py', 'tools/gen.py', 'pkg/_speedups.so'):\n"
+                "          'tests/data/x.json', 'data/gen.py', 'data/_speedups.so'):\n"
                 "    assert not os.path.exists(p) and not pathlib.Path(p).is_file()\n"
                 "os.remove('keep.txt')\n"
                 "assert not os.path.exists('keep.txt')\n"
@@ -124,8 +125,8 @@ def test_a_probe_of_a_path_known_missing_from_the_real_repository_too_is_no_gap(
                 "open(os.environ['GHOST_HIT_LOG'] + '.absent_off', 'w').close()\n"
                 "assert not os.path.isfile('gone.txt')\n")
     assert hits == ["nofile gone.txt", "nofile gone.txt/x", "nofile data/other.txt", "nofile keep.txt/x",
-                    "nofile old.cfg", "nofile pkg/_speedups.so", "nofile keep.txt", "datagap LICENSE-MIT",
-                    "datagap gone.txt"], hits
+                    "nofile old.cfg", "nofile data/gen.py", "nofile data/_speedups.so", "nofile keep.txt",
+                    "datagap LICENSE-MIT", "datagap gone.txt"], hits
 
 
 def test_what_a_program_the_run_started_removed_is_missing_from_the_real_repository_too(tmp_path, py):
@@ -165,7 +166,8 @@ LIBS = {
                            "        if os.path.exists(p):\n"
                            "            return p\n"
                            "    return None\n",
-    # as pytest-cov asks whether coverage's configuration file is there before it starts coverage
+    # as a test plugin asks whether a configuration file is there (pytest-cov does for coverage's:
+    # a tool, as coverage is, test_fix12r2_probes_review)
     "covplug.py": "import pathlib\n\n\ndef pytest_configure(config):\n"
                   "    config.covrc = pathlib.Path('.coveragerc').exists()\n",
 }
@@ -174,20 +176,17 @@ LIBS = {
 @pytest.mark.parametrize("whole", [False, True], ids=["root_unknown", "root_whole"])
 def test_a_library_probing_on_the_programs_behalf_is_the_program(tmp_path, py, whole):
     # a library's probe decides what the program does as the program's own does: a configuration
-    # file it would read there, pkgutil.extend_path's .pkg file of a namespace package (each entry
-    # of sys.path: the root is one), a test plugin's question for coverage's configuration file.
-    # Where the root is known whole (a footprint's regimes), missing there is missing in the real
-    # repository too: nothing waits a verdict. Below data/, which the trace saw in part, the
-    # program's own probe is a gap either way: the hooks were watching
+    # file it would read there, a test plugin's question for a configuration file. Where the root
+    # is known whole (a footprint's regimes), missing there is missing in the real repository too:
+    # nothing waits a verdict. Below data/, which the trace saw in part, the program's own probe is
+    # a gap either way: the hooks were watching
     root, log, env = _setup(tmp_path, complete_dirs={"."} if whole else ())
     for p, text in LIBS.items():
         (tmp_path / "site" / p).parent.mkdir(exist_ok=True)
         (tmp_path / "site" / p).write_text(text)
     hits = _run(py, root, env, log,
-                "import os, pkgutil, sys, plotlib\n"
+                "import os, plotlib\n"
                 "assert plotlib.rc_file() is None\n"
-                f"sys.path.insert(0, {str(root)!r})\n"
-                "assert pkgutil.extend_path([], 'nspkg') == []\n"
                 "assert not os.path.exists('data/table.csv')\n")
     if _has_pytest(py):
         (root / "tests").mkdir()
@@ -197,7 +196,7 @@ def test_a_library_probing_on_the_programs_behalf_is_the_program(tmp_path, py, w
         assert r.returncode == 0, r.stdout + r.stderr
         hits = _hits(log)
     pfx = "nofile " if whole else "datagap "
-    assert hits == [pfx + "plotlibrc", pfx + "nspkg.pkg", "datagap data/table.csv"] + (
+    assert hits == [pfx + "plotlibrc", "datagap data/table.csv"] + (
         [pfx + ".coveragerc"] if _has_pytest(py) else []), hits
 
 

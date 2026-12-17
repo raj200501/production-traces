@@ -302,9 +302,10 @@ TRY = ("import os, shutil\n"
     ("os.rmdir('plugins')", "OSError", "done", ["pathgap plugins"]),
     ("os.removedirs('plugins')", "OSError", "done", ["pathgap plugins"]),
     ("os.mkdir('other'); os.rename('other', 'plugins')", "OSError", "done", ["pathgap plugins"]),
-    # what it held moves with it: below the new name nothing is unknown any more
+    # what it held moves with it: below the new name nothing is unknown any more, but a probe
+    # there finds missing what the real directory may hold (a data gap: test_fix12r2_probes_review)
     ("os.rename('plugins', 'moved'); print(os.path.exists(os.path.join('moved', '__init__.py')))",
-     "True", "False", ["pathgap plugins"]),
+     "True", "False", ["datagap moved/__init__.py", "pathgap plugins"]),
     # rmtree removes what it holds first, in the real tree too
     ("shutil.rmtree('plugins')", "done", "done", []),
 ], ids=["rmdir", "removedirs", "rename onto it", "rename it", "rmtree"])

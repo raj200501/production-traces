@@ -531,7 +531,10 @@ def requests_from_run(hit_lines: Iterable[str], unresolved_names: Iterable[str],
                 if p:
                     reqs.append(("line", p, int(m.group(2))))
             elif kind == "datagap" and what and what != "?":
+                # a file read, or a path probed or listed that may be a directory (isdir("examples"),
+                # a glob in it): the owner knows which, as for a pathgap
                 reqs.append(("file", what.lstrip("/")))
+                reqs.append(("dir", what.strip("/")))
         elif kind == "nofile" and what:
             reqs.append(("file", what.lstrip("/")))
         elif kind == "pathgap" and what:  # a file or a directory: the owner knows which

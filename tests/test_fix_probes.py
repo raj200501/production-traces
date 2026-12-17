@@ -98,7 +98,8 @@ def test_pytest_deciding_how_to_import_a_test_module_in_such_a_package_is_logged
 
 def test_unknown_paths_and_the_hooks_own_probes(tmp_path, py):
     # pkg/__init__.py is partial: a missing attribute makes the hooks probe for a submodule, which
-    # logs nothing. An unknown path probed is a data gap (test_fix12r2_probes), listed any tier
+    # logs nothing. An unknown path probed or listed is a data gap (test_fix12r2_probes,
+    # test_fix12r2_probes_review)
     root, log, env = _setup(tmp_path, {"pkg/__init__.py": {1: "A = 1"}}, {"pkg/__init__.py": 3})
     outside = tmp_path / "elsewhere" / "x.cfg"
     hits, _ = _run(py, root, env, log,
@@ -110,7 +111,7 @@ def test_unknown_paths_and_the_hooks_own_probes(tmp_path, py):
                    "assert getattr(pkg, 'helpers', None) is None\n"
                    "for name in ('elsewhere_top.sub', 'pkg.nothere'):\n"
                    "    try:\n        __import__(name)\n    except ImportError:\n        pass\n")
-    assert hits == ["datagap pkg/data/a.csv", "nofile pkg/data", "undef pkg/__init__.py.helpers",
+    assert hits == ["datagap pkg/data/a.csv", "datagap pkg/data", "undef pkg/__init__.py.helpers",
                     "nomodule pkg.nothere"]
 
 

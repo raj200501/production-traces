@@ -2,11 +2,12 @@
 repository lacks it too. In the held-out task keleshev__schema-247 (regime trace_f0_files) a test
 opened LICENSE-MIT, a file at the root that no trace showed: the open failed, the hooks logged only
 "nofile" (the lowest tier), and the grader gave a verdict, a silent false reject in 6 runs. A read
-of such a path is a data gap now (main tier), and so is a probe of it (test_fix12r2_probes). A
-listing of it stays "nofile", as does a read of a path known to be missing from the real repository
-too (a footprint's known_absent, below a directory known whole or a regular file, what the patch or
-the run removed); and the owner's answer to the request such a data gap makes, that the checkout
-has nothing there, is recorded as known absent, so that disclosure ends it."""
+of such a path is a data gap now (main tier), and so is a probe or a listing of it
+(test_fix12r2_probes, test_fix12r2_probes_review). A read of a path known to be missing from the
+real repository too stays "nofile" (a footprint's known_absent, below a directory known whole or a
+regular file, what the patch or the run removed); and the owner's answer to the request such a data
+gap makes, that the checkout has nothing there, is recorded as known absent, so that disclosure
+ends it."""
 
 import json
 import os
@@ -75,14 +76,15 @@ def test_reading_a_file_no_trace_showed_is_a_main_tier_gap_however_it_is_read(tm
                 # the repository's code reading it (as schema's Use(open)), and configparser, which
                 # skips a file it cannot open
                 "gap('data/table.csv', pkg.core.load, 'data/table.csv')\n"
-                "gap('setup.cfg', configparser.ConfigParser().read, ['setup.cfg'])\n")
-    assert set(hits) == {"datagap LICENSE-MIT", "datagap data/table.csv", "datagap setup.cfg"}, hits
+                "gap('config.ini', configparser.ConfigParser().read, ['config.ini'])\n")
+    assert set(hits) == {"datagap LICENSE-MIT", "datagap data/table.csv", "datagap config.ini"}, hits
     assert all(h.split()[0] in SIGNAL_MAIN for h in hits)
 
 
-def test_probing_it_is_a_gap_too_but_listing_it_stays_any_tier(tmp_path, py):
+def test_probing_or_listing_it_is_a_gap_too(tmp_path, py):
     # (b) the same paths probed: a data gap too, once for each path (test_fix12r2_probes); listed,
-    # or opened as a directory to list it: "nofile"; written: nothing. Then read, the gap (as above)
+    # or opened as a directory to list it, a data gap each time (test_fix12r2_probes_review);
+    # written: nothing. Then read, the gap (as above)
     root, log, env = _setup(tmp_path)
     hits = _run(py, root, env, log,
                 "import os, pathlib\n" + MISSING +
@@ -94,16 +96,17 @@ def test_probing_it_is_a_gap_too_but_listing_it_stays_any_tier(tmp_path, py):
                 "missing(os.open, 'docs', os.O_RDONLY | os.O_DIRECTORY)\n"
                 "with open('new.txt', 'w') as fh:\n    fh.write('x')\n"
                 "missing(open, 'LICENSE-MIT')\n")
-    assert hits == ["datagap LICENSE-MIT", "datagap data/table.csv", "datagap docs", "nofile docs",
-                    "nofile docs", "nofile docs", "datagap LICENSE-MIT"], hits
+    assert hits == ["datagap LICENSE-MIT", "datagap data/table.csv", "datagap docs", "datagap docs",
+                    "datagap docs", "datagap docs", "datagap LICENSE-MIT"], hits
 
 
 def test_reading_a_path_known_missing_from_the_real_repository_too_logs_no_gap(tmp_path, py):
     # (c) known absent (a verifier footprint's run found gone.txt missing), below a directory known
-    # whole (data/) or a regular file, what the patch removed (old.cfg) or this process removed (a
-    # file, a tree), a Python file, a test's file, and a tool's own reads (coverage's configuration,
-    # the debugger's .pdbrc, which a doctest run looks for): nothing that waits a verdict. Then an
-    # unknown path read: the gap, so the hooks were watching
+    # whole (data/, a Python file too) or a regular file, what the patch removed (old.cfg) or this
+    # process removed (a file, a tree), a test's file, the verifier's (tox.ini: nothing), and a
+    # tool's own reads (coverage's configuration, the debugger's .pdbrc, which a doctest run looks
+    # for): nothing that waits a verdict. Then an unknown path read: the gap, so the hooks were
+    # watching
     root, log, env = _setup(tmp_path, complete_dirs={"data"}, known_absent={"gone.txt"})
     apply_patch_edits(str(root), "diff --git a/old.cfg b/old.cfg\ndeleted file mode 100644\n"
                                  "--- a/old.cfg\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n")
@@ -115,7 +118,7 @@ def test_reading_a_path_known_missing_from_the_real_repository_too_logs_no_gap(t
     (root / "build" / "sub" / "a.txt").write_text("x")
     hits = _run(py, root, env, log,
                 "import doctest, os, shutil, coverage\n" + MISSING +
-                "for p in ('gone.txt', 'gone.txt/x', 'data/other.txt', 'keep.txt/x', 'old.cfg', 'pkg/extra.py',\n"
+                "for p in ('gone.txt', 'gone.txt/x', 'data/other.txt', 'keep.txt/x', 'old.cfg', 'data/extra.py',\n"
                 "          'tests/data/x.json'):\n"
                 "    missing(open, p)\n"
                 "os.remove('keep.txt')\n"
@@ -127,8 +130,8 @@ def test_reading_a_path_known_missing_from_the_real_repository_too_logs_no_gap(t
                 "assert doctest.DocTestRunner().run(test).failed == 0\n"
                 "missing(open, 'LICENSE-MIT')\n")
     assert hits == ["nofile gone.txt", "nofile gone.txt/x", "nofile data/other.txt", "nofile keep.txt/x",
-                    "nofile old.cfg", "nofile keep.txt", "nofile build/sub/a.txt", "nofile .coveragerc",
-                    "nofile tox.ini", "nofile .pdbrc", "datagap LICENSE-MIT"], hits
+                    "nofile old.cfg", "nofile data/extra.py", "nofile keep.txt", "nofile build/sub/a.txt",
+                    "nofile .coveragerc", "nofile .pdbrc", "datagap LICENSE-MIT"], hits
 
 
 def test_running_a_script_no_trace_showed_is_a_gap(tmp_path, py):
@@ -187,7 +190,8 @@ def test_a_test_that_opens_such_a_file_abstains_until_disclosure_answers(tmp_pat
     rc, out = gr("grade", str(tmp_path / "ghost"))
     r = json.loads(out)
     assert (rc, r["verdict"], r["hits"]) == (3, "abstain", {"datagap": 2}), r
-    assert sorted(map(tuple, r["requests"])) == [("file", "LICENSE-MIT"), ("file", "NON-EXISTENT")]
+    assert sorted(map(tuple, r["requests"])) == [("dir", "LICENSE-MIT"), ("dir", "NON-EXISTENT"),
+                                                 ("file", "LICENSE-MIT"), ("file", "NON-EXISTENT")]
     (tmp_path / "grade.json").write_text(out)
     rc, out = gr("disclose", str(repo), str(world), "--needs", str(tmp_path / "grade.json"),
                  "-o", str(tmp_path / "world2.json"))
@@ -200,5 +204,6 @@ def test_a_test_that_opens_such_a_file_abstains_until_disclosure_answers(tmp_pat
 
 
 def test_requests_for_a_read_gap_name_the_file(tmp_path):
+    # (and a directory: a probe's or a listing's data gap may name one, test_fix12r2_probes_review)
     assert requests_from_run(["datagap LICENSE-MIT", "nofile hai"], [], str(tmp_path)) == [
-        ("file", "LICENSE-MIT"), ("file", "hai")]
+        ("file", "LICENSE-MIT"), ("dir", "LICENSE-MIT"), ("file", "hai")]
