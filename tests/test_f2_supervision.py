@@ -264,7 +264,8 @@ from ghostrepo.runner import run_watched, sh
 
 
 def task(args):
-    task_file, out_dir = args[0], args[-2]
+    # a job: (pickle, out dir, timeout scale, recheck) for dyn_run, (pickle, audit, out dir, scale) for ask_run
+    task_file, out_dir = args[0], args[1 if {script!r} == "dyn_run" else 2]
     iid = os.path.basename(task_file)[:-4]
     mark = os.path.join(out_dir, iid)
     with open(mark + ".started", "w") as fh:

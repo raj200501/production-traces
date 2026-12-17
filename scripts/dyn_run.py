@@ -9,6 +9,12 @@ Per task:
   3. record the verifier footprint (lines executed + files opened) of the base and gold runs;
   4. build one environment per disclosure regime and grade base, gold and every candidate in it.
 
+A test whose outcome varies from run to run decides nothing on one run. A base and gold pair that
+does not tell base from gold is run twice more before the environment is rebuilt or the task found
+not to reproduce (step 2), and a candidate's run in a regime whose verdict differs from its real one
+with no main-tier record is made again, with the real run, ``--recheck`` more times (step 4): the
+analysis counts it as a silent error only if neither side's verdict varies.
+
 The verifier (test files, conftest, pytest configuration), the binary files and what the install
 wrote into the checkout are given in full in every regime; the regimes differ only in how much of
 the rest of the repository (the *world*) they contain.
@@ -21,7 +27,7 @@ it dies). A task whose process dies without finishing it (the OOM killer) gets t
 "worker_died", with the error that ended it, and runs again the next time dyn_run is started.
 Two dyn_runs never run one task at once (a lock beside its work directory): the second skips it.
 
-Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N] [--limit N]
+Usage: python scripts/dyn_run.py TASKS_DIR OUT_DIR [--only IID ...] [--workers N] [--limit N] [--recheck K]
 """
 
 from __future__ import annotations
@@ -46,14 +52,15 @@ import traceback
 from multiprocessing.connection import wait
 from typing import Iterable, Optional
 
+import analyze_dyn
 from common import REPOS
 
 from ghostrepo.footprint import access_facts, disclosed_lines, function_lines, layout_lines, no_statements
 from ghostrepo.ghost import (GhostRepo, PatchFailed, apply_patch_edits, line_origins, rewritten_lines,
                              split_patch_ops, through_file, write_unknown_inits)
 from ghostrepo.gitrepo import is_text_path, split_lines
-from ghostrepo.runner import (RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text, remove_tree,
-                              run_tmpdirs, sh, stop_processes, task_python, unresolved)
+from ghostrepo.runner import (SIGNAL_MAIN, RepoTops, TaskEnv, copytree, importable_tops, module_tops, python_text,
+                              remove_tree, run_tmpdirs, sh, stop_processes, task_python, unresolved)
 from ghostrepo.scope import scope_facts
 
 WORK = os.path.abspath(os.environ.get("GHOST_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-dyn")))
@@ -61,6 +68,8 @@ TEST_RE = re.compile(r"(^|/)(tests?|testing)(/|$)")
 HARNESS = {"pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml", "conftest.py"}
 MAX_PASS = 6
 MAX_FAIL = 6
+# how many more times a quiet disagreement's two runs are made (--recheck; 0: none)
+RECHECK = 3
 
 
 def is_verifier(p: str) -> bool:
@@ -465,21 +474,23 @@ def attempt(iid: str, out_path: str, res: dict, body, work: Optional[str] = None
 
 
 def run_task(args) -> str:
-    task_file, out_dir, timeout_scale = args
+    # TASKS_DIR/<iid>.pkl, OUT_DIR, the timeout scale and, if given, --recheck
+    task_file, out_dir, timeout_scale = args[:3]
+    recheck = args[3] if len(args) > 3 else RECHECK
     with open(task_file, "rb") as fh:
         d = pickle.load(fh)
     meta, trajs = d["meta"], d["trajs"]
     iid = meta["instance_id"]
     res: dict = {"instance_id": iid, "repo": meta["repo"], "stage": "start"}
     why = attempt(iid, os.path.join(out_dir, iid + ".json"), res,
-                  lambda work: _run(meta, trajs, work, res, timeout_scale, out_dir))
+                  lambda work: _run(meta, trajs, work, res, timeout_scale, out_dir, recheck))
     if why:
         return f"{iid}: {why}"
     return f"{iid}: {res['stage']} {res.get('valid')} {res['secs']}s"
 
 
 def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: float = 1.0,
-         out_dir: str = ".") -> None:
+         out_dir: str = ".", recheck: int = RECHECK) -> None:
     iid = meta["instance_id"]
     rng, sources = pick_sources(iid, trajs)
     repo_git = os.path.join(REPOS, meta["repo"].replace("/", "__") + ".git")
@@ -508,8 +519,9 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
 
     # -- environment ----------------------------------------------------------------------------
     # Dependencies are resolved as of the default cutoff. If that environment cannot be installed,
-    # or the gold patch does not validate in it, it is rebuilt once with dependencies resolved as of
-    # the task's creation date (old commits break on newer releases of their dependencies).
+    # or the gold patch does not validate in it (in most of three runs: ``confirm``), it is rebuilt
+    # once with dependencies resolved as of the task's creation date (old commits break on newer
+    # releases of their dependencies).
     cutoff = task_cutoff(meta)
     res["install_ok"] = env.install()
     res["stage"] = "install"
@@ -580,17 +592,39 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
     def discriminates(rb: dict, rg: dict) -> bool:
         return any(rg["status"].get(t) == "PASSED" and rb["status"].get(t) != "PASSED" for t in F2P)
 
-    rb, rg = validate()
+    def confirm(rb: dict, rg: dict) -> tuple:
+        """A base and gold pair that does not tell base from gold decides nothing on its own: a test
+        whose outcome varies from run to run (flake8's, on the order in which its worker processes
+        report) passes on the base now and then, and the environment was then rebuilt with other
+        dependencies, or the task found not to reproduce. Base and gold run twice more, and the pair
+        stands only if most of the three pairs do not tell them apart; otherwise the first that does
+        is kept. Every pair's fail-to-pass outcomes are recorded (``validation_reruns``)."""
+        if discriminates(rb, rg) or not rg["applied"]:
+            return rb, rg
+        pairs = [(rb, rg)] + [(run(tree, "", "git", 600), run(tree, meta["patch"], "git", 600)) for _ in range(2)]
+        told = [i for i, (b, g) in enumerate(pairs) if discriminates(b, g)]
+        kept = told[0] if 2 * len(told) > len(pairs) else 0
+        res.setdefault("validation_reruns", []).append({
+            "exclude_newer": env.exclude_newer, "kept": kept,
+            "discriminates": [discriminates(b, g) for b, g in pairs], "rc": [[b["rc"], g["rc"]] for b, g in pairs],
+            "base": [{t: b["status"].get(t, "MISSING") for t in F2P} for b, _ in pairs],
+            "gold": [{t: g["status"].get(t, "MISSING") for t in F2P} for _, g in pairs]})
+        return pairs[kept]
+
+    rb, rg = confirm(*validate())
     if not discriminates(rb, rg) and cutoff and env.exclude_newer != cutoff:
         res["first_resolution"] = {"exclude_newer": env.exclude_newer, "packages": list(env.installed),
-                                   "gold_tail": rg["tail"][-1500:]}
+                                   "dists": env.dists(), "gold_tail": rg["tail"][-1500:]}
         env.reset_venv(cutoff)
         res["exclude_newer"] = cutoff
         if env.install():
-            rb, rg = validate()
+            rb, rg = confirm(*validate())
         else:
             res["install_log"] = "\n".join(env.log)[-2000:]
     res["extra_packages"] = env.installed
+    # every distribution of the environment every later run uses, as name==version: a replay of the
+    # task that resolved others ran in another environment, and can tell
+    res["dists"] = env.dists()
     # what every regime has whole besides the verifier and the binary files, saved in full: a count
     # of what the regimes' worlds name of it needs all of it
     artifacts, artifact_dirs = install_outputs(tree, manifest)
@@ -848,6 +882,49 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         return dst, {"kinds": kinds, "py_witnessed": wit, "py_kept": kept, "whole_files": len(whole_files),
                      "facts_files": len(fx), "facts_bytes": len(json.dumps(fx)) if fx else 0}
 
+    # -- rechecks -------------------------------------------------------------------------------
+    # A candidate's run in a regime that gives the abstaining grader a verdict (no main-tier record,
+    # not stopped) other than the candidate's real one is a silent error, unless one of the two is a
+    # draw: a test whose outcome varies from run to run fails in the real checkout and passes in the
+    # reconstruction by chance (flake8's, on the order in which its worker processes report). Before
+    # it counts, both runs are made ``recheck`` more times (the real ones once per candidate, for every
+    # regime that needs them), and every verdict is kept, the graded run's first, None for a run that
+    # gave none (``rechecks[regime][candidate]``). The analysis counts a disagreement where either
+    # side's verdict varies apart, as nondeterministic ground truth.
+    res["recheck"] = recheck
+    rechecks: dict[str, dict] = {}
+    res["rechecks"] = rechecks
+    truth = {h: verdict(r["status"]) for h, r in real_runs.items() if not analyze_dyn.stopped(r, REQ)}
+    real_again: dict[str, list] = {}
+
+    def regime_hits(r: dict, name: str, repo_tops: RepoTops, before: str) -> tuple[dict, list]:
+        """A regime run's records, with the names a failing run looked up that the reconstruction
+        defines nowhere (``undef_out``, read from the run directory: before the next run replaces it)."""
+        hits = dict(r["hits"])
+        un = unresolved(run_dir, r["missing_names"], repo_tops, before) if (
+            name != "control_full" and r["missing_names"]) else []
+        if un:
+            hits["undef_out"] = len(un)
+        return hits, un
+
+    def graded(r: dict, hits: dict, name: str) -> Optional[bool]:
+        """The verdict the abstaining grader takes from a regime run, None if it takes none: the run
+        logged a main-tier record (a listing is no gap in the complete control) or was stopped before
+        every required test had an outcome."""
+        if analyze_dyn.has_signal(hits, SIGNAL_MAIN, complete=name == "control_full") or analyze_dyn.stopped(r, REQ):
+            return None
+        return verdict(r["status"])
+
+    def real_rechecked(h: str) -> list:
+        """The verdicts of ``recheck`` more runs of candidate ``h`` in the real checkout, made once (None:
+        a run stopped before every required test had an outcome)."""
+        if h not in real_again:
+            real_again[h] = []
+            for _ in range(recheck):
+                x = run(tree, uniq[h]["patch"], "git", timeout)
+                real_again[h].append(None if analyze_dyn.stopped(x, REQ) else verdict(x["status"]))
+        return real_again[h]
+
     res["regimes"] = {}
     # which missing modules are the repository's, decided as a grader without its file list would
     # (RepoTops): from the reconstruction, its world and what the environment imports without a tree
@@ -862,11 +939,7 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
         repo_tops = RepoTops(importable, dst, shown, env.import_roots)
         for label, patch in [("base", ""), ("gold", meta["patch"])] + [(h, uniq[h]["patch"]) for h in cands]:
             r = run(dst, patch, "edits", timeout)
-            hits = dict(r["hits"])
-            un = unresolved(run_dir, r["missing_names"], repo_tops, before) if (
-                name != "control_full" and r["missing_names"]) else []
-            if un:
-                hits["undef_out"] = len(un)
+            hits, un = regime_hits(r, name, repo_tops, before)
             reg["runs"][label] = {
                 "status": {t: r["status"].get(t, "MISSING") for t in REQ},
                 "verdict": verdict(r["status"]), "applied": r["applied"], "secs": r["secs"],
@@ -876,6 +949,13 @@ def _run(meta: dict, trajs: list[dict], work: str, res: dict, timeout_scale: flo
             }
             if label == "gold" and not reg["runs"][label]["verdict"]:
                 reg["gold_tail"] = r["tail"][-1500:]
+            v = graded(r, hits, name)
+            if recheck and label in truth and v is not None and v != truth[label]:
+                ghost = [v]
+                for _ in range(recheck):
+                    x = run(dst, patch, "edits", timeout)
+                    ghost.append(graded(x, regime_hits(x, name, repo_tops, before)[0], name))
+                rechecks.setdefault(name, {})[label] = {"real": [truth[label]] + real_rechecked(label), "ghost": ghost}
         res["regimes"][name] = reg
         if not os.environ.get("GHOST_KEEP"):
             shutil.rmtree(dst, ignore_errors=True)
@@ -891,7 +971,13 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--timeout-scale", type=float, default=1.0)
+    ap.add_argument("--recheck", type=int, default=RECHECK, metavar="K",
+                    help="make a candidate's quiet disagreement (its run in a regime gives a verdict other than "
+                         f"its real one and logs no main-tier record) K more times, with its real run (default "
+                         f"{RECHECK}; 0: never)")
     a = ap.parse_args()
+    if a.recheck < 0:
+        ap.error("--recheck: K must be 0 or more")
     try:
         print("task interpreter:", task_python(), flush=True)
     except RuntimeError as ex:  # stop before any task rather than record every task as failed
@@ -902,7 +988,7 @@ def main() -> None:
         order = [i for i in order if i in set(a.only)]
     if a.limit:
         order = order[: a.limit]
-    jobs = [(os.path.join(a.tasks_dir, i + ".pkl"), a.out_dir, a.timeout_scale) for i in order]
+    jobs = [(os.path.join(a.tasks_dir, i + ".pkl"), a.out_dir, a.timeout_scale, a.recheck) for i in order]
     supervise(jobs, a.workers)
 
 

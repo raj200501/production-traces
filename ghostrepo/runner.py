@@ -937,6 +937,24 @@ class TaskEnv:
         out = p.stdout.strip().splitlines()  # the last line: a .pth file may print at startup
         return out[-1] if p.returncode == 0 and out else ""
 
+    def dists(self) -> list[str]:
+        """Every distribution the environment holds, as ``name==version`` (the name normalized as pip
+        compares names), sorted, [] without one: what its dependencies resolved to. Another set is
+        another environment (a resolution as of another date runs another pytest), so a replay of a
+        task compares its own with the one its result records."""
+        code = ("import importlib.metadata as m, json, re\n"
+                "print(json.dumps(sorted({re.sub(r'[-_.]+', '-', d.metadata['Name']).lower() + '==' + d.version\n"
+                "                         for d in m.distributions() if d.metadata['Name']})))\n")
+        try:
+            p = subprocess.run([self.py, "-I", "-c", code], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        out = p.stdout.strip().splitlines()  # the last line: a .pth file may print at startup
+        try:
+            return json.loads(out[-1]) if p.returncode == 0 and out else []
+        except ValueError:
+            return []
+
     def install(self) -> bool:
         if not os.path.exists(self.py) and not self.make_venv():
             return False

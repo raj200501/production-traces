@@ -11,7 +11,16 @@ candidate patches compare with the real repository's, under three grading polici
   unpatched base; a candidate passes iff every kept test passes;
 * abstaining: strict, except that a run that logged a main-tier signal (it reached something the
   reconstruction does not know) returns no verdict. A *silent error* is a verdict that differs
-  from the real repository's in a run that logged no such signal.
+  from the real repository's in a run that logged no such signal. dyn_run makes such a run and
+  the candidate's real run again (``rechecks``); if either side's verdict then varies, the two
+  disagreed by chance (a test whose outcome varies from run to run): nondeterministic ground
+  truth, counted apart (``n_nondeterministic_FR``, ``n_nondeterministic_FA``) and not as a silent
+  error. Results written before dyn_run made them again have no such count.
+
+A regime built from a degenerate footprint is left out for the task and counted
+(``excluded_degenerate_footprint``), and so, in results that record it, is one built from a
+footprint whose run could not see what C code or another program read (``footprint_atime``
+False: ``excluded_atime_footprint``).
 
 A patch the reconstruction cannot take (``patchfail``) fails under the strict and validated
 graders, as a pipeline rejects a patch it cannot apply; the abstaining grader gives it no verdict.
@@ -122,12 +131,51 @@ def fp_footprints(name: str) -> set[str]:
     return {lab + grain for lab in {"base": ["base"], "gold": ["gold"], "both": ["base", "gold"]}[body]}
 
 
-def left_out(name: str, task: dict) -> bool:
-    """Whether the analysis leaves this task out of a regime: a degenerate footprint (dyn_run's
-    ``footprint_degenerate``: its traced run was stopped or killed, gave no status for a required
-    test that the plain run gave one, or ran its tests with nothing traced) says nothing about what
-    the tests need, so the regimes built from it are not graded for the task."""
-    return bool(fp_footprints(name) & set(task.get("footprint_degenerate") or []))
+def left_out(name: str, task: dict) -> str:
+    """Why the analysis leaves this task out of a regime, "" if it grades it there. A degenerate
+    footprint (dyn_run's ``footprint_degenerate``: its traced run was stopped or killed, gave no status
+    for a required test that the plain run gave one, or ran its tests with nothing traced) says nothing
+    about what the tests need ("degenerate"). A footprint whose run could not see what C code or
+    another program read or listed of the tree (dyn_run's ``footprint_atime`` False: a noatime,
+    nodiratime or read-only mount) may lack files the tests read that way, and a run of the
+    reconstruction then misses them with nothing logged ("atime"). Either way the regimes built from
+    it are not graded for the task."""
+    built_from = fp_footprints(name)
+    if built_from & set(task.get("footprint_degenerate") or []):
+        return "degenerate"
+    blind = {run for run, seen in (task.get("footprint_atime") or {}).items() if seen is False}
+    if {fp.replace("_funcs", "") for fp in built_from} & blind:  # base_funcs is the base run's footprint
+        return "atime"
+    return ""
+
+
+def atime_recorded(tasks) -> bool:
+    """Whether the results record if their footprints saw what C code or other programs read
+    (``footprint_atime``: results written before dyn_run took footprints from access times lack it,
+    and the reports then say nothing of it)."""
+    return any("footprint_atime" in t for t in tasks)
+
+
+def rechecked(tasks) -> bool:
+    """Whether the results come from a dyn_run that made quiet disagreements again (``recheck`` above
+    0: results written before it did lack it, and the reports then say nothing of it)."""
+    return any(t.get("recheck") for t in tasks)
+
+
+def varies(verdicts) -> bool:
+    """Whether runs of one program gave different verdicts (None: a run that gave none)."""
+    return len({v for v in verdicts if v is not None}) > 1
+
+
+def nondeterministic(task: dict, name: str) -> set[str]:
+    """The candidates whose run in regime ``name`` gave a verdict other than their real one with no
+    main-tier record, and whose verdict on either side varied when dyn_run made both runs again
+    (``rechecks``): the real run and the reconstruction's disagreed by chance, as a test whose outcome
+    varies from run to run can make them. Nondeterministic ground truth, counted apart from the silent
+    errors. A disagreement whose two sides each kept their verdict stays a silent error, as does one
+    that was not made again."""
+    again = (task.get("rechecks") or {}).get(name) or {}
+    return {h for h, x in again.items() if varies(x.get("real", ())) or varies(x.get("ghost", ()))}
 
 
 def refused(run: dict) -> bool:
@@ -240,17 +288,26 @@ def selection_effect(cs: list) -> dict:
                 rows, lambda x: _ratio(_ratio(x[2], x[2] + x[3]), _ratio(x[0], x[0] + x[1])))}
 
 
-def grade(task: dict, reg: dict) -> dict:
-    """Per-task counts for one regime."""
+def grade(task: dict, reg: dict, name: str = "") -> dict:
+    """Per-task counts for one regime, ``name`` (the regime whose rechecks dyn_run recorded)."""
     req = task["REQ_F2P"] + task["REQ_P2P"]
     f2p = set(task["REQ_F2P"])
     # in the control every file is present, so every directory is complete: a listing there is no
     # gap. The audit did not mark them complete; the log only notes listings and changes no run,
     # so leaving its "dirgap" notes out is what marking them would have given
     complete = bool(reg.get("_complete"))
+    # a quiet disagreement whose real or reconstruction verdict varied when both runs were made
+    # again is a draw, not a silent error: counted apart, as nondeterministic ground truth
+    flaky = nondeterministic(task, name)
 
     def signal(hits: dict, tier) -> bool:
         return has_signal(hits, tier, complete)
+
+    def outcome(h: str, real: bool, v: bool) -> str:
+        """TP, FN, FP or TN of a verdict ``v`` the abstaining grader gives candidate ``h``; a wrong one
+        whose ground truth proved nondeterministic is nondet_FN or nondet_FP."""
+        k = "TP" if real and v else "FN" if real else "FP" if v else "TN"
+        return "nondet_" + k if k in ("FN", "FP") and h in flaky else k
 
     disc = set(task["discriminative"])
     runs = reg["runs"]
@@ -298,7 +355,8 @@ def grade(task: dict, reg: dict) -> dict:
     # per test: an outcome that differs from the real run's, in a run that logged no signal. A
     # verdict can agree while tests disagree (a candidate failing for another reason), and a test
     # flip is what a per-test reward (or a training signal built from test names) would inherit.
-    # A stopped run's tests have no outcome: each counts as not passed, never as a silent flip.
+    # A stopped run's tests have no outcome: each counts as not passed, never as a silent flip. Nor
+    # are the flips of a run whose verdict proved nondeterministic: counted apart.
     for h, x in runs.items():
         rs = real_status.get(h)
         if rs is None or h in no_truth:
@@ -310,7 +368,7 @@ def grade(task: dict, reg: dict) -> dict:
             c["test_flips"] += int(flip)
             if quiet:
                 c["tests_unsignalled"] += 1
-                c["test_flips_silent"] += int(flip)
+                c["test_flips_nondet" if h in flaky else "test_flips_silent"] += int(flip)
     # a patch two source traces both wrote is "own" for each of them
     own: dict[str, set[str]] = defaultdict(set)
     for k, src in task.get("sources", {}).items():
@@ -365,14 +423,14 @@ def grade(task: dict, reg: dict) -> dict:
             c[f"abst_skip_{pos}"] += 1
         else:
             c[f"abst_{pos}"] += 1
-            c[f"abst_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
+            c[f"abst_{outcome(h, real, v_strict)}"] += 1
         # the same grader abstaining on every logged signal (any tier): it also abstains where a
         # module or file nobody disclosed was missing, which A2 assumes does not exist
         if not cut and sig_any:
             c[f"absany_skip_{pos}"] += 1
         elif not cut:
             c[f"absany_{pos}"] += 1
-            c[f"absany_{'TP' if real and v_strict else 'FN' if real else 'FP' if v_strict else 'TN'}"] += 1
+            c[f"absany_{outcome(h, real, v_strict)}"] += 1
         if not v_strict:  # triage: does the signal separate environment faults from wrong patches?
             kind = "FR" if real else "TR"
             c[f"rej_{kind}"] += 1
@@ -438,19 +496,26 @@ def main() -> None:
 
     regs: dict[str, dict] = {}
     # per regime, the tasks left out for a degenerate footprint, also of a regime left with no task
-    # to grade (which has no entry in "regimes")
+    # to grade (which has no entry in "regimes"), and, in results that record whether footprints saw
+    # native reads, those left out for a footprint that could not
     summary["excluded_degenerate_footprint"] = excluded = {}
+    blind = atime_recorded(done)
+    if blind:
+        summary["excluded_atime_footprint"] = {}
+    again = rechecked(done)
     for name in REGIME_ORDER:
         per = []
-        n_degenerate = 0
+        n_out: Counter = Counter()
         for t in done:
             reg = t["regimes"].get(name)
             if reg is None:
                 continue
-            # a degenerate footprint (left_out) says nothing about what the tests need: leave those
-            # tasks out of the regimes built from it (and count them)
-            if left_out(name, t):
-                n_degenerate += 1
+            # a degenerate footprint, or one blind to native reads (left_out), says nothing reliable
+            # about what the tests need: leave those tasks out of the regimes built from it (and
+            # count them)
+            why = left_out(name, t)
+            if why:
+                n_out[why] += 1
                 continue
             if name.startswith("trace_") and not name.endswith("_files"):
                 reg = dict(reg, _source=name.split("_")[1])
@@ -458,12 +523,17 @@ def main() -> None:
                 reg = dict(reg, _source="f0")
             elif name == "control_full":
                 reg = dict(reg, _complete=True)
-            per.append((t, reg, grade(t, reg)))
+            per.append((t, reg, grade(t, reg, name)))
+        n_degenerate = n_out["degenerate"]
         if n_degenerate:
             excluded[name] = n_degenerate
+        if n_out["atime"]:
+            summary["excluded_atime_footprint"][name] = n_out["atime"]
         if not per:
             continue
         r: dict = {"n_tasks": len(per), "n_excluded_degenerate_footprint": n_degenerate}
+        if blind:
+            r["n_excluded_atime_footprint"] = n_out["atime"]
         fr = [reg["disclosure"]["frac_bytes"] for _, reg, _ in per]
         r["disclosure_median"] = float(np.median(fr))
         r["disclosure_mean"] = float(np.mean(fr))
@@ -534,6 +604,13 @@ def main() -> None:
         r["n_tests_unsignalled"] = sum(c["tests_unsignalled"] for _, _, c in per)
         r["n_test_flips_silent"] = sum(c["test_flips_silent"] for _, _, c in per)
         r["test_flip_silent_rate"] = boot_ci([(c["test_flips_silent"], c["tests_unsignalled"]) for _, _, c in per])
+        if again:
+            # quiet disagreements whose real or reconstruction verdict varied when dyn_run made both
+            # runs again: nondeterministic ground truth, in none of the silent counts above
+            r["n_nondeterministic_FR"] = sum(c["abst_nondet_FN"] for _, _, c in per)
+            r["n_nondeterministic_FA"] = sum(c["abst_nondet_FP"] for _, _, c in per)
+            r["n_nondeterministic_any"] = sum(c["absany_nondet_FN"] + c["absany_nondet_FP"] for _, _, c in per)
+            r["n_test_flips_nondet"] = sum(c["test_flips_nondet"] for _, _, c in per)
         r["n_strict_FR"] = sum(c["strict_FN"] for _, _, c in per)
         r["n_strict_FA"] = sum(c["strict_FP"] for _, _, c in per)
         r["triage_recall"] = boot_ci([(c["rej_sig_FR"], c["rej_FR"]) for _, _, c in per])
@@ -601,6 +678,12 @@ def main() -> None:
               f"{r.get('facts_bytes_median', 0):8.0f} {r['n_silent_FR'] + r['n_silent_FA']:>7d}/{r['n_answered']:<8d} {fmt(r['silent_rate']):>24s} "
               f"{fmt(r['silent_task_rate']):>24s} {r['n_gold_wrong_silent']:>3d}/{r['n_gold_wrong']:<2d} {r['n_base_wrong_silent']:>3d}/{r['n_base_wrong']:<2d} "
               f"{r['n_test_flips_silent']:>8d}/{r['n_tests_unsignalled']:<9d} {fmt(r['test_flip_silent_rate']):>24s}")
+    if again:
+        print("nondeterministic ground truth (quiet disagreements whose verdict varied when made again; not silent "
+              "errors), FR/FA:", {name: f"{r['n_nondeterministic_FR']}/{r['n_nondeterministic_FA']}"
+                                  for name, r in regs.items()})
+    if blind:
+        print("left out (a footprint that could not see native reads):", summary["excluded_atime_footprint"])
 
     if fig_dir and not regs:
         print("no figure: no regime has a task to grade", file=sys.stderr)
