@@ -152,23 +152,45 @@ if _log and _root:
             except Exception:
                 pass
         elif ev == "import" and isinstance(args[0], str):
-            n = args[0]
-            while "." in n:  # each package above the module (not yet imported at the first import below it)
-                n = n.rpartition(".")[0]
-                if n not in _ns_done and n in _sys.modules:
-                    _ns_done.add(n)
-                    _note_ns(_sys.modules[n])
+            try:
+                n = args[0]
+                while n:  # the module and each package above it
+                    if n not in _ns_done:
+                        _ns_wait[n] = None
+                    n = n.rpartition(".")[0]
+            except Exception:
+                pass
+        if _ns_wait and ev in _NS_LOOK:
+            _ns_look()
     # A namespace package of the repository that the run imported: the import system found no
     # __init__.py in its directory (a stat that no hook here sees), and listed the directory only if
     # it imported a module from it. Each directory of it in the repository that lacks that file
     # gets a "U" record, so the footprint knows so (known_absent) and its reconstruction makes no
-    # stand-in there whose import is logged (write_unknown_inits). Looked for at each import below
-    # a package, and in every module left at exit; a plain module only (another kind may load
-    # itself when asked). A directory that has the file is no record: a .pth line (setuptools'
-    # namespace lines) may have added it to the path of a namespace package made elsewhere,
-    # without running the file, and the run used nothing there (a "U" record of a file that exists
-    # would disclose it whole).
+    # stand-in there whose import is logged (write_unknown_inits). Looked for in every module left
+    # at exit, and, for a run that ends without exit handlers (os._exit: a forked child, a
+    # timeout), in each module an import names: it raises its event for the module, then for each
+    # package above it not imported yet, before it imports the first of them, so each is looked at
+    # once it is there, at the events that follow (the import system lists the directories it
+    # searches, opens a module's file, runs its code; a package imported alone, last, is seen at
+    # exit only). A plain module only (another kind may load itself when asked). A directory that
+    # has the file is no record: a .pth line (setuptools' namespace lines) may have added it to the
+    # path of a namespace package made elsewhere, without running the file, and the run used
+    # nothing there (a "U" record of a file that exists would disclose it whole).
     _ns_done = set()
+    _ns_wait = {}  # (in order; one whose import failed never is there: only the last 64 wait)
+    _NS_LOOK = frozenset(("import", "open", "os.listdir", "os.scandir", "exec"))
+    def _ns_look():
+        try:
+            for n in list(_ns_wait):
+                m = _sys.modules.get(n)
+                if m is not None:
+                    _ns_wait.pop(n, None)
+                    _ns_done.add(n)
+                    _note_ns(m)
+            while len(_ns_wait) > 64:
+                _ns_wait.pop(next(iter(_ns_wait)), None)
+        except Exception:
+            pass
     def _note_ns(m):
         try:
             if type(m) is not type(_sys):
