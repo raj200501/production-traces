@@ -33,7 +33,10 @@ repositories that played no part in its development, it answered 80% of their ca
 footprint, with 10 silent errors in 816 verdicts. Over all its reconstructions it made 86 silent
 errors in 5,848 verdicts there, against 1 in 8,861 on the development tasks with the same frozen
 code: the new repositories found five holes the development tasks never reached. A grader that
-abstains is only as sound as its last audit against repositories it has not seen.
+abstains is only as sound as its last audit against repositories it has not seen. The holes have
+since been fixed, each checked by regression tests and by replaying the runs that showed it, but the
+fixed harness has not yet met new repositories: a second held-out set of 32 repositories and its
+protocol are committed, and that run is still to do.
 
 ## Findings
 
@@ -95,7 +98,13 @@ abstains is only as sound as its last audit against repositories it has not seen
    footprint did not see, a gap that numba compiled) and one flaky test. From one failed trace
    (`trace_f0`) the grader answered none of the candidates, and with static facts its 20 verdicts
    were all the same crash, caused by the first hole. ([causes](results/heldout_causes.md),
-   [every regime](results/heldout_table.md))
+   [every regime](results/heldout_table.md)) After the run, each hole was fixed with regression
+   tests that fail before the fix and pass after it, and checked by replaying the runs that showed
+   it; what each fix leaves open is listed with it ([fixes](results/heldout_causes.md#fixes)). These
+   numbers stay those of the frozen harness. The fixed harness is to be measured on a second
+   held-out set of 32 repositories that neither the development, the first held-out run nor the
+   fixes used, under a [protocol](results/heldout2_protocol.md) committed before any of its tasks was
+   built or run; that run has not been done yet.
 
 ## What this gives a trace-to-environment pipeline
 
@@ -108,7 +117,8 @@ abstains is only as sound as its last audit against repositories it has not seen
   repository's verdict under three stated assumptions. The assumptions leak, and the harness has
   known bugs ([Known holes](docs/soundness.md#soundness-contract)); the audits count what they cost: on
   the development tasks, 118 silent errors in 8,458 verdicts, all false rejects, before the fixes
-  they led to, and 1 in 8,861 after; on 100 held-out repositories, 86 in 5,848.
+  they led to, and 1 in 8,861 after; on 100 held-out repositories, 86 in 5,848, before the fixes
+  that run led to, which are not yet measured on repositories the harness has not seen.
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; a directory's entries,
@@ -142,9 +152,11 @@ static facts, and the rebuilt reconstruction gives every test the real repositor
 * [Held-out validation](results/heldout_protocol.md): the protocol and task list, fixed before the
   run, and the [freeze record](results/heldout_freeze.txt) of the harness it ran; the
   [run](results/heldout_run.txt), its [report](results/heldout_report.txt) and
-  [table](results/heldout_table.md), and the [cause of each silent error](results/heldout_causes.md).
+  [table](results/heldout_table.md), and the [cause of each silent error](results/heldout_causes.md)
+  with the [fixes](results/heldout_causes.md#fixes) made after the run.
   The same frozen harness on the development tasks: [run](results/devfrozen_run.txt),
-  [table](results/devfrozen_table.md).
+  [table](results/devfrozen_table.md). A second held-out set: its
+  [protocol and task list](results/heldout2_protocol.md), committed before any of its tasks was run.
 * [Soundness contract](docs/soundness.md): what a run that logged nothing guarantees, under which
   assumptions, and the known holes.
 * [Self-audit log](docs/self-audit.md): every flaw the reviews found, how, and its fix.
@@ -176,6 +188,9 @@ static facts, and the rebuilt reconstruction gives every test the real repositor
   (flake8 and numba reading the filler). Nor were the harness's own hooks, which the interpreter
   sees too: the audit found a silent bug there as well (EZyRB's builtins), and a review of its fix
   found more, some still open ([Known holes](docs/soundness.md#soundness-contract)).
+* The fixes made after the held-out run are checked by regression tests and by replaying the runs
+  that showed each hole, not by a run on new repositories: how often the fixed harness errs
+  silently on repositories it has not seen is not measured yet.
 * The LLM fills come from one model family, and the memorization test uses string literals as the
   probe. The link between recall and grading errors is a correlation across 23 repositories: it
   does not show that recall causes the accuracy (repositories a model knows well may also be easier
