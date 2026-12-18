@@ -289,7 +289,7 @@ replay of build-339 is given here.
 A stub (28 bytes) or an init stub (30 bytes) still differs in size from the real file, and a probe
 of its size alone logs nothing (reading it logs `datagap`).
 
-**C (schema): `d7ac49e`, `39258f9`.** A read of a missing path that the real repository may hold
+**C (schema): `d7ac49e`, `39258f9`, `9acceae`.** A read of a missing path that the real repository may hold
 (one the reconstruction does not know to be missing) now logs `datagap` (main tier), not `nofile`:
 an `open`, `os.open` or `io.open_code`, a read through pathlib or py.path, an open for reading and
 writing without create or truncate, a read through a link (judged where the link leads), running a
@@ -319,20 +319,82 @@ and `4eb44332` (both pass in the real repository): the base, gold and candidate 
 grader abstains; with `39258f9` the probe of `hai` logs `datagap` too, and only `datagap` is logged.
 `trace_f0` is unchanged (`undef`, `undef_out`).
 
-A module that `importlib.util.spec_from_file_location` and `exec_module` load from a missing path
-that the real repository may hold still logs only `nofile` (any tier), as the import machinery's
-frames count as a tool's. A use of such a path other than a probe, read or listing still logs
-nothing at the main tier, though its outcome differs where the real repository holds the path:
-`os.mkdir` and an exclusive create (`open(..., "x")`) succeed in the reconstruction and would fail
-there, and `os.remove`, `os.rename` and `rm` without `-f` fail in the reconstruction and would
-succeed there. Some shell forms of a probe are still missed: a probe after a move in the same
-command line is judged as the tree was before the line (where the root is known whole, `mv data out
-&& test -f out/table.csv` logs `nofile`), `[[ a && b ]]` loses its second test, and `realpath` and
-`readlink` are not taken as probes. A path outside the tree that leads nowhere in it is still
-settled at its first probe, so once the run links it into the tree, a later probe of it logs
-nothing. Programs outside the table (`xxd`, `jq`, `unzip`, `patch`, compilers) still log only
-`extproc` (any tier). A real `.pkg` file that `pkgutil.extend_path` would read, and a coverage
-configuration that pytest-cov uses, count as the tools' own reads and are not seen.
+`9acceae` merges `499e641`, which closes holes that `39258f9` left open, and `f9e0724`, which
+addresses the review of `499e641`. A module file that the program names, by loading it by its path
+(`importlib.util.spec_from_file_location` and `exec_module`, a `SourceFileLoader`,
+`imp.load_source`) or, since `f9e0724`, by importing a name that a finder other than the import
+system's maps to it, is now the program's read, not the import system's, so a missing one that the
+real repository may hold logs `datagap`, not `nofile`; pytest's `--import-mode=importlib` is a
+tool's, and stays quiet. A use of a missing path whose outcome the real repository decides now logs
+what a probe of it logs (`datagap` where the real repository may hold the path, else `nofile`):
+making or adding to it (`os.mkdir`, an exclusive create, an append, a link's new name,
+`sqlite3.connect`), removing, moving, changing or entering it (`os.remove`, `os.rename`, `os.chmod`,
+`os.chdir`, a child's working directory), and the same in a shell line (`mkdir`, `rm`, `mv`, `ln`,
+`chmod`, `>>`, and, since `f9e0724`, `cd` and `pushd`). Uses taken to come out the same whatever is
+there log no gap (a file written anew in a directory that exists here, `os.makedirs` with
+`exist_ok`, `rm -f`, `mkdir -p`, a name `tempfile` picks), and the look of `os.makedirs` at the
+directories above the one it makes, which decides only which steps it takes, is now `nofile`, not
+`datagap`. A missing path below a directory that the process made where the real repository has
+nothing is `nofile`, until a process of the run may have moved something there. A shell line is now
+read in order, each command on the tree that the commands before it leave, so where the root is
+known whole `mv data out && test -f out/table.csv` logs `datagap data/table.csv`, not
+`nofile out/table.csv`; a change by a command that may not run (in a branch, a loop or a pipe, after
+`||`) is not taken as made, and after a program whose changes are not followed (`make`, `tar`, a
+Python, one the hooks do not know) a missing path later in the line is a `datagap`. `[[ ]]` keeps
+its `&&` and `||`; `os.readlink`, `readlink` and `realpath` (but with `-m`) are probes, and since
+`f9e0724` so is `ls -d`. A probe outside the tree that was settled as leading nowhere is asked again
+after its process makes a link, renames or starts a program.
+
+The review of `499e641` reported eight findings, one of them a regression: with `499e641`,
+`rm -f docs; test -d docs` logged nothing, where `39258f9` logged `datagap docs` (`docs` may be a
+directory there, which `rm -f` leaves). `f9e0724` counts `rm` without `-r`, `unlink` and `rmdir`
+as removing a name only where it is here as the line leaves it and is no directory (for `rmdir`, an
+empty one), so a name missing here is judged afterwards as the line found it. It also takes
+`mv data/ out/`, where nothing is at `out`, to make `out` of `data`, as GNU `mv` does; logs
+`pathgap` and `nsinit` for a shell's uses, and `nsinit` for a Python's use of a namespace
+stand-in's `__init__.py`, as for a probe; takes a `zipimport.zipimporter` that the program makes of
+a missing archive as a probe of it; makes `rmdir` of a directory empty here that may hold more
+there a gap; and counts only the standard library's `tempfile`, not a repository's `tempfile.py`,
+as picking its own names.
+
+Tests: `tests/test_fix12r2c_holes.py` (32 cases, 16 tests each run under Python 3.13 and 3.9: the
+first commit's 18 all fail on `39258f9`, the commit it was made on, and the 14 that `f9e0724` added
+and the 2 it changed fail on `499e641`); cases of seven earlier test files that pinned what the fix
+changes on purpose were updated, each with a comment saying why. Replays with `499e641` and again
+with `f9e0724` of schema-247's `trace_f0_files` with candidates `0a3a5fdc` and `4eb44332`,
+porespy-809's `control_full` and `fp_base_files` with `43b1c6dd`, and, with every candidate,
+openeo-pg-parser-python-7's `control_full` and `stitch_all`, isort-1995's and statick-436's
+`control_full` and `fp_base_files`, operator-860's `fp_base_files`, promnesia-277's `control_full`,
+`fp_base_files` and `trace_f1`, and the `control_full` of git-machete-330, filesystem_spec-1452,
+edk2-pytool-extensions-41, ubelt-64 and build-339: every run gives the return code, verdict and
+records of the same run replayed before the fix (on `39258f9` where such a replay was made, else
+with `39258f9`'s probes fix on its branch), and with `f9e0724` those of `499e641`'s replay.
+Replayed with `f9e0724` and with `499e641`, dnry-config-4's `control_full` and `trace_f0` give the
+same runs but for the random file names in their `nofile` records. Return codes, verdicts and real
+verdicts are the frozen run's throughout. Of the records that differ from the frozen run's, those
+that withhold a verdict it gave come from earlier fixes: schema-247's `datagap` (above),
+`datagap process_graphs/does_not_exist.json` in openeo-pg-parser-python-7's `stitch_all` (a probe,
+`39258f9`; in the gold patch's run, which opens the file instead, a read, `d7ac49e`), and
+`nsinit src/promnesia` in promnesia-277's `trace_f1` (`ffca875`, which the probes fix's branch
+lacks), for candidate `7e693d94`, which the frozen run and that branch's replay graded right.
+
+An extension module that the program loads by its path from a missing file still logs nothing, as
+do `os.mkfifo` and `os.mknod`, which raise no audit event, and `sqlite3.connect` of a `file:` URI.
+The uses that log no gap assume that the real repository holds no regular file where a directory is
+made that may be there already (`os.makedirs` with `exist_ok`, `mkdir -p`), and no directory where a
+file is written anew, moved onto a name (`os.rename`, which the review raised and which was left
+so) or removed if it is there (`rm -f`). `runpy.run_module` of a missing module logs what an import
+of that name logs (nothing for an unknown top-level name), as it finds the module as an import does;
+this too was left so after the review. In a shell line, an operand the hooks cannot read
+(`rm $(echo f)`) is passed over, the command that `sudo` runs is not followed, `git mv -n` is taken
+as a move, and a deep or sized listing (`ls -R`, `du`) of a directory above a name the line moved
+or copied content known in part to is judged on the tree before the line. A link or move made by a
+process this one did not start, by a forked child, or later by a child still running does not
+unsettle a probe outside the tree. Programs outside the table (`xxd`, `jq`, `unzip`, `patch`,
+compilers) still log only `extproc` (any tier). A real `.pkg` file that `pkgutil.extend_path` would
+read, and a coverage configuration that pytest-cov uses, count as the tools' own reads and are not
+seen. The full list is under Known holes in the
+[soundness contract](../docs/soundness.md#soundness-contract).
 
 **D (geopandas): `1f145d6`.** A footprint now also learns, from access times, the reads its hooks
 cannot see. Before the footprint run, the access time of every file and directory in the run's tree
@@ -479,6 +541,7 @@ stitch regime of both tasks: every run abstains (`undef`, `undef_out` or `stub`)
 limit named under the leak still holds.
 
 The first held-out set run again on the fixed harness, and the second held-out set
-([heldout2_protocol.md](heldout2_protocol.md)), are reported separately below.
+([heldout2_protocol.md](heldout2_protocol.md)), are to be reported separately below. Neither has
+been run yet: until then, the fixes are checked by their tests and replays only.
 
 <!-- POSTFIX RESULTS -->

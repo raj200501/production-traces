@@ -23,7 +23,7 @@ Part of [Ghost repos](../README.md).
 ## Method
 
 Where the harness has changed since it was frozen for the held-out run (`77d100a`), the text names
-the commit that changed it, one of `858f98e` to `bef5a4c`. The audit and the runs on the frozen
+the commit that changed it, one of `858f98e` to `9acceae`. The audit and the runs on the frozen
 harness predate those changes, and their numbers are those of the harness that made them; runs
 after the fixes are reported apart.
 
@@ -75,12 +75,15 @@ formatter ran are taken as shown; `scripts/fidelity.py` measures what that costs
   `src`, is listed apart (`.ghost_nsimport`), and importing it as a package is logged the same way;
 * a path the reconstruction lacks that the real repository may hold (one it does not know to be
   missing: not below a directory it has whole or a regular file, not found missing by the verifier
-  footprint's run, not removed by the patch or the run) is logged when the program reads it, probes
+  footprint's run, not removed by the patch or the run, and since `499e641` not in a directory the
+  process made where the real repository has nothing) is logged when the program reads it, probes
   it (whether it exists, its size, mode or times, through `os`, `pathlib`, a literal `glob`,
   `shutil.which`, or `test`, `[`, `[[` or `stat` on a command line), lists it as a directory, or
   probes, reads or runs it as a Python or compiled module (reads since `d7ac49e`, the rest since
   `39258f9`; before, all of these were logged at a lower tier only: cause C in
-  [heldout_causes.md](../results/heldout_causes.md)). The import system and
+  [heldout_causes.md](../results/heldout_causes.md)); since `499e641` also when the program loads a
+  module from it by its path or uses it otherwise: makes, adds to, changes, moves, links, removes or
+  enters it (below, with the forms of probe added since). The import system and
   the tools that look for files of their own (pytest, coverage and its pytest plugin,
   `importlib.metadata`, `traceback` and `linecache`, `pdb`, `imp.find_module`, `pkgutil.extend_path`)
   stay at the lower tier, as they find such paths
@@ -106,19 +109,85 @@ shows in the test output, which is read after the run (`gap_out`, `stub_out`). A
 passes, fails, or logs the unknown code or data it reached, except through the holes listed under
 [Known holes](soundness.md#soundness-contract) (in the audit, 70 of the 118 silent errors left the hit log empty).
 
-Four ways a run can reach a missing path that the real repository may hold are still not logged at
-the main tier. A module run from such a path through `importlib.util.spec_from_file_location` and
-`exec_module` is not: the read comes from the import machinery, which stays at the lower tier. A use
-of such a path other than probing, reading, listing or running it (`os.mkdir`, an exclusive create,
-`os.rename`, `os.remove`, `os.rmdir`, `os.chmod`, `os.utime`, `os.truncate`) is not, though it can
-succeed in the reconstruction and fail in the real repository, or the reverse. On a shell command
-line, a probe that follows a move, link or copy in the same line is judged as the tree was before the
-line ran, the second test of `[[ a && b ]]` is not seen, and `readlink -e` and `realpath -e`, like
-Python's `os.readlink`, are not taken for probes. A probe of a path in the tree is decided again
-until it logs a gap (`datagap`, `pathgap` or `nsinit`), so a move or link later in the run counts
-(since `39258f9`). A probe of a path outside the tree that
-leads nowhere is settled at once, so if the run later links that path into the tree, a later probe of
-it is not logged at the main tier.
+Since `9acceae`, which merged `499e641` and its follow-up `f9e0724` (made after a review of the
+first), the hooks log four more ways a run can reach a missing path that the real repository may
+hold: a module loaded from it by its path, another use of it, the forms uses and probes take on a
+shell command line, and a path outside the tree, found leading nowhere, that the run then links into
+the tree. Each logs what a probe of the path logs: `datagap`, or `pathgap` or `nsinit` where those
+apply, and `nofile` where the reconstruction knows the path to be missing.
+
+A module the program loads by its path (`importlib.util.spec_from_file_location` or
+`spec_from_loader` with `exec_module`, a `SourceFileLoader`'s `load_module`, `imp.load_source`) is
+the program's read of that file (`499e641`; before, the read of its code counted as the import
+system's, whoever named the file, and logged `nofile`). The read of a module's code counts as the
+import system's only where an import named the module or the hooks' partial loader runs it, and as a
+tool's where a tool loads by path (pytest's `importlib` import mode, loading test modules). Since
+`f9e0724`, a missing file read under an import counts for whoever imported it: the import system's
+own finders name no file that is not there, so a finder someone else put on `sys.meta_path` named it
+(a plugin finder of the program's, say); and a `zipimport.zipimporter` the program makes of a
+missing archive is a probe of it.
+
+A use of a missing path whose outcome the real repository decides is logged too (`499e641`): making
+it (`os.mkdir`, an exclusive create, a link's new name, a directory renamed onto it: they fail where
+something is), adding to it (an append, `os.open` with `O_CREAT` and without `O_TRUNC`, `pathlib`'s
+`touch`, `sqlite3.connect`: what is there is kept), changing, moving, linking, removing or entering
+it (`os.chmod`, `os.chown`, `os.utime`, `os.truncate`, `os.rename`, `os.link`, `os.remove`,
+`os.rmdir`, `os.chdir`, a child's working directory: they fail here, and may not there), and making
+anything in a directory missing here. Uses that come out the same whatever is there stay quiet:
+making a file anew (`"w"`, `O_TRUNC`, a file renamed onto a name), making a directory where one may
+be (`exist_ok`) and the directories above it that `os.makedirs`, or `pathlib`'s `mkdir` with
+`parents`, makes, removing what may not be there (`missing_ok`, `shutil.rmtree` with
+`ignore_errors`) and a name the standard library's `tempfile` picks; so does a tool's own use. The
+probes that `os.makedirs` and `shutil.rmtree` with `ignore_errors` make for themselves decide only
+which steps the call takes, and log `nofile`. These rules take it to be implausible that the real
+repository holds a file where the run makes a directory that may be there, or a directory where it
+makes a file anew or removes a file that may not be there. A directory a process makes where the
+real repository has nothing (in a directory the reconstruction has whole, at or below a path the
+verifier footprint's run found missing, in a directory it made so, or with `tempfile.mkdtemp`) holds
+nothing of the real repository for that process: what it finds missing there is missing from the
+real repository too, until a process of the run may have moved there what the reconstruction lacks
+(as section 5 describes for listings). Since `f9e0724`, each of these uses of a stand-in's
+`__init__.py` logs `nsinit`, as a probe of it does (a Python's removal or renaming of it did
+before), and `os.rmdir` of a directory that is empty here is checked as a listing of it is, since it
+removes the directory only if it is empty: a gap where the real one may hold more.
+
+A program the run starts, directly or on a shell command line, is held to the same rules as far as
+its words tell (`499e641`): `mkdir` without `-p`; `touch` and `truncate`; `rm` without `-f`, `rmdir`
+and `unlink`; `chmod`, `chown` and `chgrp`; `tee`; what `mv` (or `git mv`) moves and a hard `ln`
+links, and where `mv`, `cp` and `ln` put it (a directory there takes it in); and a file a
+redirection adds to (`>>`, `<>`) or makes anew (`>`, `&>`). Since `f9e0724` so are the shell's `cd`
+and `pushd`, which enter a directory (`popd` follows `pushd` back), and `rmdir` and `rm -d` of a
+directory that is empty as the line leaves it; and a program's use of a path below a directory whose
+entries are unknown, or of a stand-in's `__init__.py`, logs `pathgap` or `nsinit` as a Python's
+does. A command line is read in order before it runs (`499e641`): what a command tests, reads, lists
+or uses is judged as the commands before it leave the tree, past their moves, copies, links, makes
+and removals (`mv data out && test -f out/table.csv` probes `data/table.csv`). After a program whose
+changes are not followed (one the hooks do not know, a Python, a script, `xargs`, `make`, `tar`,
+`unzip`, `rsync`, `git checkout` and the like), a path missing here that a later command in the line
+names is a gap, `datagap` even where the reconstruction knows it to be missing. A change holds for
+the commands after it in the line, unless the command that makes it may not run: one made after `&&`
+holds only to the end of its chain, and one made in a branch, a loop, a `case` or a braced group (a
+function's body), in a pipe or in the background, on either side of `||`, or in a subshell that may
+not run holds for no command. Where a change does not hold, a name it made or removed is as the line
+found it, and what it moved, copied or linked may be at the new name. A removal is taken as made
+only where it removes the same in the real repository (`f9e0724`): `rm -r` always; `rm` without
+`-r`, and `unlink`, what is there as the line leaves it and is no directory (nor a name a trace
+showed only by name, which may be one); `rmdir`, a directory that holds nothing as the line leaves
+it. So `rm -f docs; test -d docs` probes `docs`, which may be a directory there that `rm` leaves. A
+destination that ends in `/` and is no directory is the new name of a directory moved or copied
+there, as GNU `mv` and `cp` take it (`f9e0724`). Each test of `[[ ]]` probes (its `&&`, `||`,
+parentheses, `<` and `>` are its own words), as do `readlink` and `realpath` (but with `-m`) and
+Python's `os.readlink` (`499e641`), and `ls -d` (`f9e0724`).
+
+A probe of a path in the tree is decided again until it logs a gap (`datagap`, `pathgap` or
+`nsinit`), so a move or link later in the run counts (since `39258f9`). A probe of a path outside
+the tree that leads nowhere in it is settled at once; since `499e641` a process asks its settled
+probes again after it makes a symbolic link or renames something (`os.symlink`, `os.rename`, which
+`os.replace` and `shutil.move` call) or starts a program, which may do either. Left open, among
+others (see [Known holes](soundness.md#soundness-contract)): a link or move that another process
+makes, or that a program this process started makes later, while it runs on; a compiled module
+loaded by its path; and a use that a command line makes through a program the hooks do not follow
+into (`sudo rm f`), or of an operand that a command substitution gives (`rm $(echo f)`).
 
 ### 3. Static facts: what hidden lines change without running
 
@@ -343,10 +412,13 @@ lacks: a gap, a stub module or an init stub was run (`gap`, `stub`), a partial m
 known only in part was read, run, or named to a program other than a Python with the hooks that reads
 it, under its own name or one the run moved or linked it to, a partial module was run as a program or
 renamed, or the run, not the import system or a tool, read, probed, listed or ran a missing path
-that the real repository may hold (`datagap`; section 2, since `d7ac49e` and `39258f9`), a
+that the real repository may hold, loaded a module from it by its path or used it otherwise
+(`datagap`; section 2, since `d7ac49e` and `39258f9`, loads and other uses since `499e641`), a
 directory not known to be complete was listed, by path or through a descriptor, or by a program the
 run started as far as its words tell (`ls`, `find`, `cp -r`, a shell
-pattern) (`dirgap`; not `shutil.rmtree`'s own listing, which removes whatever it finds, nor a listing
+pattern), or, since `f9e0724`, removed while empty here (`os.rmdir`, `rmdir`, `rm -d`: they remove
+only an empty directory) (`dirgap`; not `shutil.rmtree`'s own listing or removal, which removes
+whatever it finds, nor a listing
 at or below a path the verifier footprint's run found missing, whose entries the run, the patch or
 the test patch made: that holds until a process of the run renames a directory of the repository
 that may hold what the reconstruction lacks, or starts a program that may put such a thing there
@@ -359,7 +431,9 @@ holds Python files but no `__init__.py`, or one made whose entries are unknown: 
 owner's listing named, a path known only to exist that a file copied in below it made, or a
 directory a footprint knows only to exist, with nothing known below it, files given whole
 counting as known; not one whose `__init__.py` a footprint's run found missing) was on `sys.path`
-where an import searched it, or was probed for that file, or such a package was imported (since
+where an import searched it, or was probed for that file, or that file was created exclusively,
+added to, changed, moved, linked or removed (since `f9e0724`; removed or moved by a Python before),
+or such a package was imported (since
 `ffca875`; also a directory listed in `.ghost_nsimport`, section 2) or asked for what that file
 gives (`nsinit`; a name it lacks logs `undef`), a path known to exist that the
 reconstruction does not make (a name an `ls` showed without an extension), or a path below one or
@@ -419,9 +493,11 @@ old path. In the whole-repository control, the hooks log directory listings, whi
 does not count there because every directory of the control is complete, and a use of a directory
 a patch empties (`pathgap`), which it counts, as it counts the parts above (`patchfail`): the
 control can then withhold a verdict where the real run does not differ. The *any* tier adds failed imports of an unknown submodule of a package
-the reconstruction has (`nomodule`), probes and reads of missing files (`nofile`; since `d7ac49e`
-and `39258f9` only of a path the reconstruction knows to be missing, or by the import system or a
-tool looking for files of its own, section 2) and other programs a test starts (`extproc`). Real
+the reconstruction has (`nomodule`), probes, reads and other uses of missing files (`nofile`; since
+`d7ac49e`, `39258f9` and `499e641` only of a path the reconstruction knows to be missing, by the
+import system or a tool looking for files of its own, or by `os.makedirs` and `shutil.rmtree` with
+`ignore_errors` probing for their own steps, section 2) and other programs a test starts
+(`extproc`). Real
 repositories produce these too (optional dependencies, probes for files), so they do not withhold a
 verdict: abstaining on them as well would answer 50% of candidates
 instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control.
