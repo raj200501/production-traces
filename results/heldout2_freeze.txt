@@ -1,0 +1,94 @@
+# Second held-out set: freeze record
+
+Written and committed before any task of the second held-out set is built, run or graded.
+
+harness commit: 23638ed159db02b5823e16917e3fb412e59219ff
+frozen: 2026-12-22 02:47 UTC
+ghostrepo/ tree: ffb1c0a977abf9f682424a445fde7f93fcb3f7d6
+
+To check a copy of the commit (an archive has no .git), from its root:
+  sed -n '/^sha256:$/,/^$/p' results/heldout2_freeze.txt | sed '1d;/^$/d;s/^  //' | sha256sum -c
+
+sha256:
+  173d6eb943ea4b4f7f2fdd9cfb59797070f33c0519f7874ae1a4e74dd68178b8  results/heldout2_tasks.json
+  f1ed01f4d35f292342b5c54f6c098dd0e79d5b2d6e967f5b30d1b023db6153b0  results/heldout2_protocol.md
+  04d1c23bd32a16906bdb049ce7ae833eeeef8538fc7629669d520ffa66502b16  scripts/heldout2_tasks.py
+  08e899fff433b503419e78fe18b12522dba2154aaca78c0d28d4e9bce148bbcd  scripts/dyn_eligible.py
+  f6b256d32eb0709bb6b87c86bb93ec171e4c710aa34055f3c91923c71e7d2404  scripts/common.py
+  e527362d954779f3990494bf144627005bb5ad688f4766832bd4b7fb45c01c77  scripts/dyn_extract.py
+  34a1d40e5b88a3484ee6ecaf653c5be83805bdf6a478364213428372bafa452f  scripts/dyn_run.py
+  707db69942e6c7d26d6ee56ef6e3c3102ddb2bed576e63fabe8cf8792ae0e3b7  scripts/analyze_dyn.py
+  dafca8e49ba24053e61c107002db5fc91da3cd284d80fa384c85dc788415302a  scripts/dyn_silent.py
+  16f0da216822faa6f8cce88a19153e62717c6ebb42f5208a46788a5973377c35  scripts/dyn_table.py
+  dba12afb62b73e72c6f75d4bf75d0e1dbd05125277af9f042c75e5db77899768  scripts/heldout_report.py
+  6b5133edb7ff566a10fea289d8c8c9c73bb44dbe36b6e6504532423c532ef7f9  scripts/compare_runs.py
+  b06ca5e58fe5490329c34df9d6fe0373f62321d653fe1f5f8f595ce04e58e9d3  scripts/ask_run.py
+  356806fb4714f03de0706ba35dea84edda680da42ae7ee76d0948d24039b0f23  scripts/analyze_ask.py
+  f7588b158b7f17eb0396869e81fa52f7601c5d2f86183fad82733ee65903f94f  ghostrepo/__init__.py
+  13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e  ghostrepo/__main__.py
+  a66a01c50392daa0566ff1e4d65b5b734f3420ee8fe5ce72b254022c125946a6  ghostrepo/ask.py
+  600ce3aab479898c320ef3ff86380e6432aaa7acc042e6997775e3b1d67d3206  ghostrepo/cli.py
+  97cfe95a46ce48e30dca2a81de02c712b8dffa644209eb17d035797ff6697210  ghostrepo/footprint.py
+  77482713c2d51e2518825da264b90970b213f0d15078d6a0b8299efaa9b9db8a  ghostrepo/ghost.py
+  1af10a21daf2b883d1be0664767e8e588e03beca11535c0190fc999a0eafe739  ghostrepo/gitrepo.py
+  a7dc22167ef7595aa7dbd01bfee9e75d0e76f0c359c70842ec783ac269f0029f  ghostrepo/metrics.py
+  8ce5680bb302bab6530bba85b657287a5f6f3527d3f36d72194bc90d913a6353  ghostrepo/patches.py
+  581503f2b2ef4f164cf9d19d82cc3b50bc01862fd70198b1aef00c05ee75ff3e  ghostrepo/runner.py
+  1679597c217c425bdd77397e4eaf88ded99065f4abab890e59b31a07e2b4a2cf  ghostrepo/scope.py
+  89dc2f5303846dd691a43366db2ee1e1cd1403f2c785348c357cb21650873a4d  ghostrepo/sweagent.py
+  93b83c2e206fa7820a4299c3281a8ea414cc883d5c60c353e78ecba86ad8ef58  ghostrepo/world.py
+
+Commands (from the repository root; with --ids, dyn_extract.py reads ELIGIBLE, the output of
+scripts/dyn_eligible.py, but extracts exactly the listed tasks):
+  python scripts/heldout2_tasks.py results/heldout2_tasks.json
+  python scripts/dyn_extract.py ELIGIBLE TASKS_HELDOUT2/ --ids results/heldout2_tasks.json
+  python scripts/dyn_run.py TASKS_HELDOUT2/ OUT_HELDOUT2/ --workers 4 --timeout-scale 2
+  python scripts/heldout_report.py OUT_HELDOUT2/ --tasks results/heldout2_tasks.json
+
+Interpreters:
+  harness: Python 3.13.18 (Linux x86_64, 4 CPUs)
+  tasks: Python 3.9.25, uv-managed (uv 0.11.32 (x86_64-unknown-linux-gnu))
+
+Disclosures. These are all the uses of this set's tasks and repositories before this record;
+none of them built, ran or graded a task of the set.
+
+1. The static study (2026-12-09 and 2026-12-10) parsed the trajectories of all 1,372 tasks of
+   results/instances.json, these 32 among them, and compared the lines their agents witnessed
+   with the base commit and with what the gold and test patches change.
+2. The checks of the ls-parsing fix on 2026-12-15 (results/heldout_freeze.txt, disclosure 1)
+   ran over all 80,036 trajectories and the trees of all 733 local clones. Of the 103
+   directories they looked up in clones, two were in repositories of this set, for other
+   tasks of them: stage/generic/default/builtin in reframe-hpc/reframe (for
+   reframe-hpc__reframe-2927) and config in Sceptre/sceptre (for Sceptre__sceptre-1277).
+   Neither was there.
+3. On 2026-12-17 the set was chosen by scripts/heldout2_tasks.py, from the dataset's task
+   metadata and its counts of distinct agent patches. After that, the names of the local
+   clones were listed, to check that each of the 32 repositories is cached, and this
+   repository's files and the work's logs were searched for the 32 names. Apart from that
+   search, the logs name three of the repositories, each only in a listing of clone names.
+   Nothing since has read, built, run or graded a task or repository of the set.
+
+Checks of this commit before this record. Its test suite passed (1,870 tests, on a fresh clone).
+With this harness, 17 tasks of the first held-out set were graded again from the frozen run's
+extracted inputs (scripts/dyn_run.py --workers 4 --timeout-scale 2; reported apart from that run,
+whose numbers stand): among them the tasks that showed holes A, B, C, D and F of
+results/heldout_causes.md (esper-81, com2ann-21, planet-client-python-768, schema-247,
+geopandas-1336, flake8-1726), the two whose set-up defect was fixed (python-datastore-115,
+python-spanner-316) and the one whose runs read the real checkout (python-bigquery-66). All 17 were
+graded, with 0 silent errors in the 1,143 verdicts of the reconstruction regimes, 0 in the 162 of
+the control and no run that read the real checkout; on these tasks the frozen harness had graded
+15, with 54 silent errors in 884 verdicts and 170 runs that read the real checkout. porespy-809
+(hole E), whose task ran 2.5 hours in the frozen run, was not graded again; its fix is checked by
+its tests and by replays of the runs that showed it.
+
+Known open before this run. Besides the cases each fix leaves open (results/heldout_causes.md,
+Fixes, and docs/soundness.md), one class of hole was found after those fixes and is not fixed in
+this harness. A link to a directory that the checkout tracks (docs/samples -> ../samples/) is
+copied only into the whole-repository control (scripts/dyn_run.py, write_regime); a footprint's
+complete directories omit it, so in the other regimes the directory that holds it can be judged
+whole and the link's path known absent, and a run that uses a path through the link, or lists
+that directory, can differ from the real run with no main-tier record. 4 of the first set's 115
+tasks have such a link (andrasmaroy__pconf-32, canonical__operator-860,
+googleapis__python-bigquery-66, pedrokiefer__aiostomp-17); none of them made a silent error in
+the first held-out run. A fix is written but not reviewed, and is not part of this harness. A
+silent error of this run that comes through such a link is reported as this hole's.
