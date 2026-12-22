@@ -1,0 +1,32 @@
+NOT DONE click-contrib__sphinx-click-94 install 
+NOT DONE commitizen-tools__commitizen-497 validated 
+NOT DONE duosecurity__duo_client_python-86 install 
+STOPPED python-lsp__python-lsp-server-454 fp_base 31f38a58 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_base 4b59031a rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_base 6628e6fa rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_base 675388e3 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_base b0e806fc rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_base ffe85c3c rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold 31f38a58 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold 4b59031a rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold 6628e6fa rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold 675388e3 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold b0e806fc rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_gold ffe85c3c rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both 31f38a58 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both 4b59031a rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both 6628e6fa rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both 675388e3 rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both b0e806fc rc= timeout hits= {'tryexit': 3, 'gap': 3}
+STOPPED python-lsp__python-lsp-server-454 fp_both ffe85c3c rc= timeout hits= {'tryexit': 3, 'gap': 3}
+reconstruction regimes: {'graded': 2860, 'abstain': 1730, 'stopped': 18, 'silentFR': 0, 'silentFA': 0}
+control_full: {'graded': 186, 'abstain': 0, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}
+draws of the reconstruction (quiet disagreements whose reconstruction verdict alone varied when made again, mostly giving the real one; not silent errors): reconstruction regimes 0, control_full 0
+nondeterministic ground truth (quiet disagreements whose real verdict varied when made again, both sides mostly giving the same; not silent errors): reconstruction regimes 0, control_full 0
+left out (degenerate footprint): 9 task-regimes, 63 candidate runs, 0 silent errors among them
+left out (a footprint that could not see native reads): 0 task-regimes, 0 candidate runs, 0 silent errors among them
+left out (real run stopped, no real verdict): 0 candidates
+left out (real runs made again did not mostly give the verdict of the one graded, no real verdict): 0 candidates
+rc of the real run not recorded (graded): 0 candidates
+leak runs: 0
+per task: {}

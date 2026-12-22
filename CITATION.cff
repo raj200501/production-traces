@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Ghost repos: grading agents in environments rebuilt from a trace, without the repository"
+type: software
+authors:
+  - family-names: Kashikar
+    given-names: Raj
+version: 0.1.0
+date-released: 2026-12-22
+license: MIT
+repository-code: "https://github.com/raj200501/production-traces"
+abstract: >-
+  A coding agent's trace shows about 1% of its repository. This study measures, against the real
+  repositories, what an environment rebuilt from a trace is worth as a grader of agent patches, and
+  builds one (a ghost repo) that keeps the lines the trace witnessed, makes the rest loud, and
+  abstains instead of guessing. LLM completion of the same traces grades public repositories well
+  but partly by recitation. The ghost repo's grader was tested on two pre-registered held-out sets
+  of repositories: the first found five holes, which were then fixed; the second, smaller, found
+  none. The raw results and an independent recount are included.
+keywords:
+  - coding agents
+  - agent traces
+  - reinforcement learning environments
+  - reward fidelity
+  - SWE-bench

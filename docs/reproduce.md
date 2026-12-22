@@ -80,8 +80,26 @@ access times on reads (Linux's default, `relatime`, does): on a `noatime`, `nodi
 mount a task's result records `footprint_atime` false, and the analysis leaves the task out of the
 regimes built from that footprint ([Regimes](method.md#4-regimes)).
 
+The second held-out run ran `23638ed`, the fixed harness frozen again, from an archive of `352ea62`
+whose files matched the hashes `results/heldout2_freeze.txt` records
+([heldout2_run.txt](../results/heldout2_run.txt)); its numbers come from that commit, with
+`--recheck 3`, `dyn_run.py`'s default. The first held-out set has not been run again in full on the
+fixed harness (`OUT_HELDOUT_POSTFIX` below): before the freeze, only the 17 tasks in the freeze
+record's Checks were graded again with `23638ed`, from the frozen run's extracted inputs.
+
+The raw results of these three runs (each task's result file; not the pickled footprints, which no
+report reads) are committed: `results/data/dyn_devfrozen.tar.gz`, `dyn_heldout.tar.gz` and
+`dyn_heldout2.tar.gz` unpack into `out_devfrozen/`, `out_heldout/` and `out_heldout2/`. Given as
+`OUT_DEVFROZEN/`, `OUT_HELDOUT/` and `OUT_HELDOUT2/` to the report commands below, they give the
+committed reports, tables and figures without running a task (in the JSON files of the first two,
+the fields added since are 0 or empty). The paths of the machine that ran them are replaced in them:
+a task's working directory by `GHOST_WORK/` and the home directory by `~/`; the reports do not
+depend on them. `scripts/recount_dyn.py` counts the verdicts and silent
+errors again from them with code of its own, which imports nothing of the harness or of the
+analysis; `tests/test_recount_dyn.py` checks that its counts are the reports'.
+
 ```
-pip install duckdb numpy scipy matplotlib pytest      # plus uv, which builds each task's environment,
+pip install duckdb numpy scipy matplotlib "pytest<9.2"   # plus uv, which builds each task's environment,
                                                       # and GNU patch, for patches git apply refuses
 python -m pytest -q                                   # unit and soundness tests
 
@@ -136,7 +154,8 @@ python scripts/dyn_table.py results/devfrozen_fidelity.json # results/devfrozen_
 python scripts/dyn_silent.py OUT_DEVFROZEN/           # results/devfrozen_silent.txt
 
 # the first held-out set again, on the fixed harness, from the same extracted tasks into a new
-# directory: not a held-out measurement, and reported apart from the frozen run
+# directory: not a held-out measurement, and to be reported apart from the frozen run. Not run in full:
+# only the 17 tasks of the Checks in results/heldout2_freeze.txt were graded again (23638ed, before its freeze)
 python scripts/dyn_run.py TASKS_HELDOUT/ OUT_HELDOUT_POSTFIX/ --workers 4 --timeout-scale 2   # --recheck 3, the default
 python scripts/heldout_report.py OUT_HELDOUT_POSTFIX/ --tasks results/heldout_tasks.json
 python scripts/analyze_dyn.py OUT_HELDOUT_POSTFIX/ postfix_results.json
@@ -144,15 +163,21 @@ python scripts/dyn_table.py postfix_results.json
 python scripts/dyn_silent.py OUT_HELDOUT_POSTFIX/
 python scripts/compare_runs.py OUT_HELDOUT/ OUT_HELDOUT_POSTFIX/   # regime by regime, over the tasks both runs finished
 
-# second held-out set (results/heldout2_protocol.md; the harness: the commit results/heldout2_freeze.txt
-# records, committed before the run)
+# the three runs' raw results instead of running them: tar -xzf results/data/dyn_heldout2.tar.gz gives out_heldout2/,
+# the OUT_HELDOUT2/ below (dyn_heldout and dyn_devfrozen likewise); then, besides the report commands,
+python -I scripts/recount_dyn.py out_heldout2/ results/heldout2_tasks.json   # an independent recount, by regime
+
+# second held-out set (results/heldout2_protocol.md; the fixed harness, frozen at 23638ed: results/heldout2_freeze.txt;
+# the run, from an archive of 352ea62: results/heldout2_run.txt)
 python scripts/heldout2_tasks.py results/heldout2_tasks.json   # the task list
 python scripts/dyn_extract.py eligible.json TASKS_HELDOUT2/ --ids results/heldout2_tasks.json
 python scripts/dyn_run.py TASKS_HELDOUT2/ OUT_HELDOUT2/ --workers 4 --timeout-scale 2   # --recheck 3, the default
-python scripts/heldout_report.py OUT_HELDOUT2/ --tasks results/heldout2_tasks.json
-python scripts/analyze_dyn.py OUT_HELDOUT2/ heldout2_results.json
-python scripts/dyn_table.py heldout2_results.json
-python scripts/dyn_silent.py OUT_HELDOUT2/
+python scripts/heldout_report.py OUT_HELDOUT2/ --tasks results/heldout2_tasks.json --json results/heldout2_report.json
+                                                      # prints results/heldout2_report.txt
+python scripts/analyze_dyn.py OUT_HELDOUT2/ results/heldout2_fidelity.json --fig FIG_HELDOUT2/
+                                                      # FIG_HELDOUT2/reward_fidelity.png: results/figures/heldout2_fidelity.png
+python scripts/dyn_table.py results/heldout2_fidelity.json   # results/heldout2_table.md
+python scripts/dyn_silent.py OUT_HELDOUT2/            # results/heldout2_silent.txt
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json

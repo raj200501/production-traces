@@ -17,8 +17,15 @@ Part of [Ghost repos](../README.md).
   (`results/heldout_tasks.json`, chosen by the audit's rule; [protocol](../results/heldout_protocol.md)),
   run on the harness frozen at `77d100a` ([the run](../results/heldout_run.txt)), which then ran the
   120 development tasks too ([the run](../results/devfrozen_run.txt)). A second set of 32 tasks from
-  32 repositories that neither the development, the first held-out run nor the fixes after it used
-  (`results/heldout2_tasks.json`; [protocol](../results/heldout2_protocol.md)) is for the fixed harness.
+  32 repositories none of whose tasks the development, the first held-out run or the fixes after it
+  had built, run or graded (`results/heldout2_tasks.json`; [protocol](../results/heldout2_protocol.md);
+  the [freeze record](../results/heldout2_freeze.txt) lists the earlier uses of their trajectories and
+  clones) ran on the fixed
+  harness, frozen again at `23638ed` ([the run](../results/heldout2_run.txt)): on the 29 tasks
+  graded it made no silent error in the 1,112 verdicts of its 16 reconstruction regimes or the 186 of
+  the control, but 28 tasks given a verdict are too few to show that it errs on fewer tasks than the
+  frozen harness did, and the two sets differ
+  ([results](../results/heldout_causes.md#the-fixed-harness-on-the-second-held-out-set)).
 
 ## Method
 

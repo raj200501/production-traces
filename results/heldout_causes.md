@@ -540,8 +540,80 @@ both, every run gets the real verdict and none logs `leak`. The review replayed 
 stitch regime of both tasks: every run abstains (`undef`, `undef_out` or `stub`). The import-root
 limit named under the leak still holds.
 
-The first held-out set run again on the fixed harness, and the second held-out set
-([heldout2_protocol.md](heldout2_protocol.md)), are to be reported separately below. Neither has
-been run yet: until then, the fixes are checked by their tests and replays only.
+The second held-out set ([heldout2_protocol.md](heldout2_protocol.md)) has since been run on the
+fixed harness, and is reported separately below. The first held-out set has not been run again in
+full on that harness: 17 of its tasks were graded again before the harness was frozen (below).
 
 <!-- POSTFIX RESULTS -->
+
+## The fixed harness on the second held-out set
+
+The harness with the fixes above, frozen again at `23638ed`
+([heldout2_freeze.txt](heldout2_freeze.txt), committed in `352ea62`), ran on one task from each of 32
+repositories none of whose tasks the development, the first held-out run or the fixes had built, run
+or graded (the freeze record lists the earlier uses of their trajectories and clones), under a
+protocol committed before any of its tasks was built, run or graded
+([heldout2_protocol.md](heldout2_protocol.md)). The run, from an archive of `352ea62` whose files
+matched the record's hashes: [heldout2_run.txt](heldout2_run.txt); its numbers:
+[heldout2_report.txt](heldout2_report.txt) and [heldout2_table.md](heldout2_table.md); every silent
+error and every stopped candidate run: [heldout2_silent.txt](heldout2_silent.txt).
+
+Of the 32 tasks, 29 were graded, with 186 candidate patches, 62 of which pass in the real repository.
+The 16 reconstruction regimes made 0 silent errors in 1,112 verdicts, in the 28 tasks given a verdict
+(task-clustered 95% interval 0 to 12.3%), and the whole-repository control 0 in 186. No run logged a
+read of the real checkout (`leak`), and no regime disagreed quietly with a real run, so the recheck
+(`--recheck 3`, fix F) ran no candidate again. With no silent error there is nothing to trace: the
+protocol's investigation reduces to checking the count. A recount from the raw result files
+([data/dyn_heldout2.tar.gz](data/dyn_heldout2.tar.gz)), by a script that imports nothing of the
+harness or of the analysis ([recount_dyn.py](../scripts/recount_dyn.py)), found the same counts as
+the report, the table and [heldout2_fidelity.json](heldout2_fidelity.json), and no quiet
+disagreement in any run of any regime; on the raw results of the first held-out set and of the
+development tasks on the frozen harness it gives their reports' counts too
+([test_recount_dyn.py](../tests/test_recount_dyn.py)).
+
+The verifier footprint with static facts (`fp_both_funcs`, a median 44.2% of the Python source
+disclosed) answered 157 of its 179 candidates (88%); on the first set it answered 816 of 1,016 (80%),
+with 10 silent errors (the sets differ: below). From one failed trace (`trace_f0`) the grader again
+answered none of the 186. It answered none in `trace_f0_facts` (186 candidates), `trace_f1` (133, in
+19 tasks) or `trace_s0` (186) either; on the first set these gave 20 verdicts (8 of them the silent
+errors of A), 8 and 1. The whole-file baselines, `fp_base_files` and `fp_gold_files` (the footprint
+at file grain, a median 76.6% of the Python source disclosed), answered 177 of the 179 each; on the
+first set they made 6 silent errors in 963 verdicts and 7 in 961.
+
+Left out, as the protocol allows, with no re-run rule applied: sphinx-click-94 and
+duo_client_python-86 did not install, each on the task itself (the first's build takes its version
+from pbr, which needs an sdist or a git repository, and the checkout has no `.git`; the second's
+`setup.py` imports the package, which imports `six`, which the build does not install), and
+commitizen-497 did not reproduce (with the packages published by `dyn_run.py`'s default cutoff, its
+base and gold gave the same outcome in three runs; with those published before the task's date, its
+dependencies do not resolve). reframe-2656's footprint is degenerate, so the task is left out of the
+9 regimes built from it (63 candidate runs, none a silent error). Not left out, but given no
+verdict: python-lsp-server-454's 6 candidates were stopped by the timeout in `fp_base`, `fp_gold` and
+`fp_both` (18 runs, counted among those regimes' 179 candidates), each after logging `gap` and
+`tryexit` (main tier), so had they ended they would have got no verdict either.
+
+A zero on 28 tasks does not show that no hole is left. The frozen harness made a silent error in 7 of
+the 97 tasks of the first set given a verdict. If the fixed harness still erred on that share of
+tasks, a run of 28 would show none 12% of the time ((90/97)^28 = 0.123); a one-sided Fisher exact
+test of 0 of 28 against 7 of 97 gives p = 0.16. So the run found no hole, but it is too small to show
+that the fixed harness errs on fewer tasks than the frozen one did. The sets also differ: this one
+holds tasks the eligibility rule had left out for their number of distinct patches, and 124 of its
+186 candidates are wrong patches, where 540 of the first set's 1,016 were.
+
+Before the freeze, this harness graded 17 tasks of the first set again, from the frozen run's
+extracted inputs ([heldout2_freeze.txt](heldout2_freeze.txt), Checks), among them the six that
+showed causes A, B, C, D and F, the two whose set-up defect was fixed (datastore-115, spanner-316)
+and bigquery-66, whose runs read the real checkout in the frozen run. All 17 were graded, with 0
+silent errors in the 1,143 verdicts of the reconstruction regimes, 0 in the 162 of the control
+and no run that logged a read of the real checkout; on these tasks the frozen harness had graded
+15, with 54 silent errors in 884 verdicts and 170 runs that read the real checkout. porespy-809
+(hole E) was not graded again. This is not a held-out measurement, and the first set as a whole
+has not been run again.
+
+Besides the cases each fix leaves open, one class of hole, found after the fixes, was registered as
+open in the freeze record before the run: a link to a directory that the checkout tracks is copied
+only into the whole-repository control, so in the other regimes a run that uses a path through the
+link, or lists the directory that holds it, can differ from the real run with no main-tier record; a
+fix is written but not reviewed, and is not part of this harness. This run made no silent error, so
+none came through such a link. The hole is open, as are the cases each fix leaves open (above, and
+[Known holes](../docs/soundness.md#soundness-contract)).

@@ -1,0 +1,54 @@
+# Second held-out set: the run
+
+Harness: frozen at 23638ed (results/heldout2_freeze.txt), run from an archive of 352ea62, the
+commit that records the freeze; the archive's files matched the record's hashes (27 files) before
+anything was extracted.
+
+Inputs: extracted once, at the start (2026-12-22 02:58:58 to 02:59:09 UTC), with the frozen
+extractor: 32 tasks, 1,131 trajectories, in 33 files (order.json and one file per task). Their list
+of sha256 hashes hashes to 38a35d18c972c5e94c783d9068a919df0c8f3355c58f32e0b188effbfba74173.
+order.json lists the tasks of results/heldout2_tasks.json, in its order.
+
+Run: python scripts/dyn_run.py TASKS_HELDOUT2/ OUT_HELDOUT2/ --workers 4 --timeout-scale 2 (with
+--recheck 3, dyn_run's default), from 2026-12-22 02:59:09 to 04:45:56 UTC, exit code 0, in one
+launch (no restart, no result that did not parse). Free disk space, logged every minute, never fell
+below 14,626 MiB.
+
+Re-run rules (results/heldout_protocol.md, Running): none applied, so every task ran once.
+- 2 tasks did not install, and 1 did not reproduce. No install log among them shows a request to a
+  package index or a download that failed, or a full disk (a search for network errors matched one
+  line, "line 503" in a Python traceback). The 2 installs failed on the task itself:
+  click-contrib/sphinx-click-94: its build takes its version from pbr, which needs an sdist or a
+  git repository, and the checkout has no .git;
+  duosecurity/duo_client_python-86: its setup.py imports the package, which imports six, and the
+  build does not install six.
+- Free disk space never fell below 1 GiB.
+
+The task that did not reproduce, commitizen-tools/commitizen-497: with the packages published by
+2024-09-01, dyn_run's default cutoff, it installs, but in three runs the base and the gold checkouts
+gave the same outcome (exit code 1; the gold run: 2 passed, 26 errors), so base and gold were not
+told apart; with the packages published before the task's date, which dyn_run then tries, its
+dependencies do not resolve (commitizen 2.29.0 requires chardet>=5.0.0, and only chardet<=4.0.0 is
+available then).
+
+Rechecks: no candidate's verdict in a reconstruction differed from its real one without a main-tier
+record, so no candidate was run again (0 silent errors, 0 draws of a reconstruction, 0 cases of
+nondeterministic ground truth).
+
+Graded: 29 tasks, 186 candidate patches (62 pass in the real repository), all with the task
+interpreter Python 3.9.25. reframe-hpc/reframe-2656's footprint is degenerate, so it is left out of
+the 9 regimes built from its footprint (63 candidate runs, none of them a silent error).
+python-lsp/python-lsp-server-454's 6 candidates were stopped by the timeout in fp_base, fp_gold and
+fp_both (18 runs), each after logging `gap` and `tryexit` (main tier). No run read the real
+checkout (`leak`).
+
+Outputs, with the paths of this machine replaced by OUT_HELDOUT2 and FIG_HELDOUT2:
+- results/heldout2_report.txt and .json: python scripts/heldout_report.py OUT_HELDOUT2/ --tasks
+  results/heldout2_tasks.json --json results/heldout2_report.json (the protocol's measures)
+- results/heldout2_fidelity.json: python scripts/analyze_dyn.py OUT_HELDOUT2/
+  results/heldout2_fidelity.json --fig FIG_HELDOUT2/ (every regime)
+- results/heldout2_table.md: python scripts/dyn_table.py on it
+- results/heldout2_silent.txt: python scripts/dyn_silent.py OUT_HELDOUT2/ (every silent error, every
+  stopped candidate run, every run that touched the real checkout)
+- results/figures/heldout2_fidelity.png: FIG_HELDOUT2/reward_fidelity.png, written by the analyze_dyn.py
+  command above
