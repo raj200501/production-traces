@@ -9,6 +9,9 @@ are unlogged at every tier:
     shutil.copytree. These do raise os.listdir/os.scandir audit events, but _ghost_list_hook returns
     without logging when the listed directory does not exist in the ghost (``if isdir(rp) ...``).
 A read of such a path, by contrast, is logged (``nofile``, any tier).
+That was the audit's harness. Since ``39258f9`` (probes and listings) and ``d7ac49e`` (the read), each
+of these logs ``datagap`` (main tier): the trace never listed ``mypkg/``, so the real repository may
+hold the paths (redteam/README.md, Fixes).
 
 Usage: python repro.py [INTERPRETER] [EXTRA_SITE_PACKAGES]  (jinja2, if importable, adds a case)."""
 import json, os, shutil, subprocess, sys, tempfile
@@ -89,7 +92,8 @@ except ImportError:
 else:
     probe("jinja2 FileSystemLoader get_template", lambda: jinja2.Environment(loader=jinja2.FileSystemLoader("mypkg/templates")).get_template("page.html").render(n=1))
     probe("jinja2 PackageLoader(mypkg, templates)", lambda: jinja2.Environment(loader=jinja2.PackageLoader("mypkg", "templates")).get_template("page.html").render(n=1))
-# for contrast: a read of the same unknown path is logged (nofile, any tier)
+# for contrast: a read of the same unknown path (logged nofile, any tier, on the audit's harness;
+# datagap, main tier, since d7ac49e)
 probe("open(a.csv).read()", lambda: open(D + "/a.csv").read())
 print(json.dumps(out))
 '''

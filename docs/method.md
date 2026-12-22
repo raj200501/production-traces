@@ -47,9 +47,13 @@ formatter ran are taken as shown; `scripts/fidelity.py` measures what that costs
 
 * every witnessed line is written verbatim at its original line number, so tracebacks, coverage and
   line-addressed patches line up with the real repository. When a sound fill needs more lines than
-  a gap has, the filler gives up the witnessed lines after it, which join the gap (inside a function
-  they then raise; a definition given up this way disappears, see yamlsettings under
-  [Reward fidelity](dev-audit.md#reward-fidelity));
+  a gap has, the filler widens the gap: back over the lines of the function the gap ends, where the
+  next witnessed line lies outside that function, else over the witnessed lines after it, which join
+  the gap (inside a function they then raise). A def or class line given up this way is put back
+  where the file can keep it, else a use of its name logs: its name is bound to a stand-in that logs
+  when used, or, at module level where nothing else in the module could answer a lookup of it, the
+  partial module logs the failed lookup. In the audit's harness such a definition disappeared (see
+  yamlsettings under [Reward fidelity](dev-audit.md#reward-fidelity));
 * inside a function, an unwitnessed run of lines (a *gap*) becomes `raise __GhostGap__(n)` at the
   indentation the code needs, and the fill is sound by construction: every path out of the code before
   the gap and every way into the code after it passes a raise, and an open `try` gets a `finally` that

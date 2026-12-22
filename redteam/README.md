@@ -66,6 +66,12 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 | `filesystem/nsinit_standin_no_file.py` | a package whose `__init__.py` is unknown has no `__file__`, and `importlib.resources` and `pkgutil.get_data` fail on it | the namespace stand-in logs missing names but not dunders | a harness bug |
 | `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |
 | `filesystem/pytest_init_probe.py` (needs pytest) | pytest imports a test in a package directory not named `tests/` as a top-level module when its `__init__.py` is unknown, and its relative import fails | pytest finds `__init__.py` with `Path.is_file`; the `nsinit` hook, fixed for nipype, sits in a meta-path finder that this import never reaches | a harness bug, a variant of a case the self-audit log lists as fixed |
+| `filesystem/modes_links_manifests.py` | `os.access(..., X_OK)` on a script the trace showed whole, `os.path.islink` and `realpath` on a tracked link the trace read through, and a listing of a root known whole, which shows the `.ghost_*` manifests | a trace shows no modes and no links, so the script is written without its execute bit and the link as a plain file; the reconstruction keeps its manifests in its root | a harness bug, listed under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract) (a verifier footprint's regimes copy the mode and link of every file its run touched) |
+
+`modes_links_manifests.py` is not the red team's: it was added in `f62d526`, with the Known holes
+entry on modes, links and the root's manifests, and run then on Python 3.13 and 3.9, where all three
+cases answered otherwise than in the real checkout with nothing logged. It prints its JSON
+indented, with `"differs"` the list of the probes that differ.
 
 ## The harness's own hooks
 
@@ -106,14 +112,18 @@ asked for its `__subclasses__()`.
 
 Made since the audit, for the file system: `os.stat`, `os.lstat` and `os.access` are wrapped (and
 pathlib's accessor on Python 3.9 and 3.10). A probe of a path the reconstruction lacks logs `nofile`
-(any tier); a probe, read, listing or run of a path known to exist but not written (`.ghost_unmade`:
+(any tier); since `39258f9`, a probe of one that the real repository may hold logs `datagap` (main
+tier), and so does a listing of a missing directory that it may hold, as a read of such a path has
+since `d7ac49e`; a probe, read, listing or run of a path known to exist but not written (`.ghost_unmade`:
 names an `ls` showed without an extension, and directories only above them) logs `pathgap` (main
 tier), and so does a probe, read, listing, run or other use of a path below a name with a dot known
 only to exist (`.ghost_name_only`: written empty, it may be a directory, `changelog.d`). A namespace
 stand-in logs `nsinit` when its `__file__`, `__cached__`, `spec.origin` or its loader's data is asked
 for, and so does a probe of its unknown `__init__.py` (pytest's). With these, `lsname_paths_dropped`,
-`nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both Pythons;
-`absent_path_probes` logs `nofile` only, by design (the trace never saw those paths).
+`nsinit_standin_no_file` and `pytest_init_probe` log at the main tier on both Pythons.
+`absent_path_probes` logged `nofile` only; since `39258f9` its probes and listings log `datagap`
+(main tier), and since `d7ac49e` its read does: the trace never listed `mypkg/`, so the real
+repository may hold `mypkg/data` and `mypkg/templates`.
 
 A path known to exist but not written exists after all once the build copies a file in below it (a
 verifier's, a binary one, one the install wrote) or makes an empty directory the install made there.
@@ -132,5 +142,8 @@ named only the text files directly in the directory before, and the directory wa
 whole, so its listing lacked the directories in it, and a tracked file below one of them was logged
 as `nofile` only.
 
-Not yet made: `present_file_bytes`. A file known to exist but never shown is still written empty and
-its size probes read 0; a file shown whole still loses its carriage returns and gains a final newline.
+Not yet made: `present_file_bytes` and `modes_links_manifests`. A file known to exist but never shown
+is still written empty and its size probes read 0; a file shown whole still loses its carriage returns
+and gains a final newline; a script a trace showed whole is still written without its execute bit and
+a tracked link as a plain file (a verifier footprint's regimes copy the mode and link of every file
+its run touched), and a listing of a root known whole still shows the `.ghost_*` manifests.

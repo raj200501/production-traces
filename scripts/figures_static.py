@@ -37,7 +37,8 @@ def main() -> None:
     os.makedirs(fig_dir, exist_ok=True)
     recs = [json.loads(ln) for ln in open(src)]
 
-    # 1. stitching, fixed composition: only tasks with at least K_MAX traces
+    # 1. stitching, fixed composition: only tasks with at least K_MAX + 1 traces (a task with n traces
+    #    has a point for k = 1 .. n - 1)
     keep = [r for r in recs if len((r.get("stitch") or {}).get("k", [])) >= K_MAX]
     ks = np.arange(1, K_MAX + 1)
 
@@ -73,7 +74,7 @@ def main() -> None:
     ax.set_ylabel("% of repository source bytes")
     ax.set_title("…and so does disclosure", fontsize=10, color=INK, loc="left")
     style(ax)
-    fig.suptitle(f"Stitching traces of one task (n = {len(keep)} tasks with ≥ {K_MAX} traces; bands: 95% CI)",
+    fig.suptitle(f"Stitching traces of one task (n = {len(keep)} tasks with ≥ {K_MAX + 1} traces; bands: 95% CI)",
                  fontsize=9, color=INK2, x=0.01, ha="left")
     fig.tight_layout()
     fig.savefig(os.path.join(fig_dir, "stitching.png"), dpi=200)

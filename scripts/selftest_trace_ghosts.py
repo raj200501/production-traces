@@ -7,12 +7,14 @@ Usage: python scripts/selftest_trace_ghosts.py PARSED_SHARD.pkl [N_TRAJ]
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import random
 import sys
 import warnings
 
-from ghostrepo.ghost import build_python_file
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the repository root
+from ghostrepo.ghost import build_python_file  # noqa: E402
 
 warnings.filterwarnings("ignore")
 

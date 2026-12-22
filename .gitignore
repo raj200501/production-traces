@@ -7,3 +7,22 @@ __pycache__/
 *.egg-info/
 /build/
 /dist/
+# outputs of docs/reproduce.md, run from the repository root
+/PARSED/
+/static.jsonl
+/eligible.json
+/TASKS*/
+/OUT*/
+/out_devfrozen/
+/out_heldout/
+/out_heldout2/
+/FIG*/
+/results.json
+/ASK_OUT/
+/ask_results.json
+/postfix_results.json
+/PKG/
+/FILL_OUT/
+/MEMO/
+# the transcripts of the LLM-fill agents, which scripts/audit_fill_agents.py reads
+/TRANSCRIPTS/

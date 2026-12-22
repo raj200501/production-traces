@@ -6,6 +6,7 @@ verdicts that nothing changed."""
 
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -103,13 +104,16 @@ def test_using_a_path_known_to_exist_that_the_ghost_lacks_is_a_gap(tmp_path, py,
 
 
 def test_asking_whether_a_package_has_a_resource_known_to_exist_is_a_gap(tmp_path, py):
-    # on Python 3.9 the package's loader answers, and it stats through posix, not os
+    # on Python 3.9 the package's loader answers, and it stats through posix, not os; on 3.11 and
+    # 3.12 is_resource lists the package's directory (importlib.resources._legacy), which the
+    # reconstruction does not hold whole, and elsewhere it asks for the path: both are main tier
     root, log, env = _setup(tmp_path, {"pkg/__init__.py": {1: ""}}, exists={"pkg/__init__.py", "pkg/VERSION"})
     hits = _run(py, root, env, log,
                 "import importlib.resources, warnings\n"
                 "warnings.simplefilter('ignore', DeprecationWarning)\n"
                 "assert not importlib.resources.is_resource('pkg', 'VERSION')\n")
-    assert hits == ["pathgap pkg/VERSION"]
+    lists = py == sys.executable and (3, 11) <= sys.version_info[:2] < (3, 13)
+    assert hits == (["dirgap pkg"] if lists else ["pathgap pkg/VERSION"])
 
 
 def test_a_file_of_the_repository_that_cannot_run_is_a_gap_however_it_is_started(tmp_path, py):

@@ -9,7 +9,8 @@ reproduce the task: no `FAIL_TO_PASS` test both passed with the gold patch and f
 99.7% of them, the real checkout's verdict matches the outcome the trajectory dataset records. The
 audit was interrupted once by a container restart and resumed from its saved per-task results with
 unchanged code. The builder crashed on the 120th task (EXtra-data). The crash is fixed (self-audit log), but the
-task's re-run did not finish in time for these results, so it is not among them.
+task's re-run did not finish in time for these results, so it is not among them. The held-out
+protocol ([`results/heldout_protocol.md`](../results/heldout_protocol.md)) calls the audit `out7`.
 
 | regime | tasks | Python source disclosed (median) | strict: correct patches rejected | strict: wrong patches accepted | validated pipeline: envs kept, wrong accepts | abstaining: candidates with a verdict | abstaining: silent errors / verdicts |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -73,8 +74,9 @@ and every silent error, by task and regime, in
   from 8 tasks:
   * submitit, in every one-trace regime (30 runs): with `submitit/auto/__init__.py` unknown, pytest
     imports the test module as a top-level module and its relative import fails at collection.
-    pytest's probe for `__init__.py` is an existence check, which A2 does not log
-    ([`redteam/filesystem/pytest_init_probe.py`](../redteam/filesystem/pytest_init_probe.py)).
+    pytest's probe for `__init__.py` is an existence check, which A2 did not log
+    ([`redteam/filesystem/pytest_init_probe.py`](../redteam/filesystem/pytest_init_probe.py)). Fixed
+    since: pytest's probe of an unknown `__init__.py` logs `nsinit` (`d749d60`).
   * yamlsettings, in the line-grain footprints (24): a harness bug. The filler gave a hidden
     line at the end of a method three lines of fill (a `finally` for an open `try`, a raise in the
     loop around it, a raise in the method body) where the gap had one, so it widened the gap over
@@ -84,8 +86,12 @@ and every silent error, by task and regime, in
     defines the name; `yamlsettings/yamldict.py` defines a module-level `load`
     ([`redteam/classbody/class_attribute_miss_unlogged.py`](../redteam/classbody/class_attribute_miss_unlogged.py)).
     The file's indentation profile puts the hidden line after both blocks, so one raise would have
-    been enough; the filler did not use it here. The fix is open: it changes other builds too, and
-    the audit would have to be run again.
+    been enough; the filler did not use it here. Fixed since, before the harness was frozen for the
+    held-out run (`77d100a`): where such a gap ends a function, it grows back over the function's
+    own lines instead of over what follows the function, and a def or class line still given up is
+    put back where the file can keep it, else a use of its name logs (`8a3e6df`, `2f74e29`,
+    `c9e936b`). Run again on the development tasks, that harness made no silent error on this task
+    ([`results/devfrozen_run.txt`](../results/devfrozen_run.txt)).
   * EZyRB, in `fp_base`, `fp_gold` and `fp_both` (12): a harness bug. At line grain
     `reducedordermodel.py` lacks two lines of `save()`, in branches the tests never take (at
     function grain it is whole), so it is a partial module, and the loader runs it with a builtins
@@ -103,16 +109,21 @@ and every silent error, by task and regime, in
     compiles never runs as Python; the footprint leaves out the bodies it did not see run, and
     numba's compiler rejects the filler's `raise` (`TypingError`) without running it. bugbear's
     `test_selfclean_bugbear` runs flake8 on the package's own source, which then holds the filler's
-    lines. bugbear's runs are logged at the any tier (an external process); vector's at no tier.
+    lines. bugbear's runs were logged at the any tier (an external process); vector's at no tier.
+    Fixed since: filler in the code numba compiles logs a `gap`, and a read of a module known in
+    part through `tokenize.open`, as flake8 reads it, logs `datagap` (`8c603ab`;
+    [`redteam/readers/code_read_not_run.py`](../redteam/readers/code_read_not_run.py)).
   * diff_cover and mkdocs, in the whole-file baselines (24): these were built without the
     footprint's knowledge of the tree, so a `templates` directory was missing. The audit script now
     gives them that knowledge (self-audit log).
   * ipopo, in `stitch_files` (6): a harness bug. 13 of the task's 67 traces list
     `pelix/ipopo/constants.py`, but one of them also yields a malformed path through it
-    (`pelix/ipopo/constants.py/pelix/ipopo/constants.py`). The builder takes any path with a child
+    (`pelix/ipopo/constants.py/pelix/ipopo/constants.py`). The builder took any path with a child
     for a directory, so `constants.py` became a directory and the whole-file copy landed inside it.
-    The import fails with `ModuleNotFoundError`, logged only at the any tier, and the check after the
-    run sees the path as present. Such paths occur in the traces of 5 of the 102 graded tasks.
+    The import failed with `ModuleNotFoundError`, logged only at the any tier, and the check after
+    the run saw the path as present. Such paths occur in the traces of 5 of the 102 graded tasks.
+    Fixed since: a path through a `.py` name, or through a file the world knows or the regime copies
+    whole, is dropped (`b258276`).
 
   At trace level the few verdicts given are not reliable: in `trace_f0` 6 of 85
   are silent errors, all from submitit.

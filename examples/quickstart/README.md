@@ -5,6 +5,15 @@ agent working on the issue "`mean([])` raises `ZeroDivisionError`; it should ret
 opened `calc/__init__.py`, opened `calc/stats.py` (the viewer showed lines 1–10 of 21) and searched
 the file for `def `, which showed line 12, `def median(xs):`. It never saw the body of `median`.
 
+You need Python 3.10 or later with pytest installed for the same interpreter: `grade` runs the tests
+with `python -m pytest` on the interpreter `--python` names (by default the one running ghostrepo),
+and without pytest every grade below comes out `"verdict": "fail"`. Install it with
+`pip install "pytest<9.2"`, or from the repository root install the package with it
+(`pip install -e . "pytest<9.2"`), after which the `PYTHONPATH` export below is not needed. (This
+example grades the same with pytest 9.2, but other tests may not:
+[The grading pytest](../../docs/soundness.md#soundness-contract).) Either way,
+run every command below from this directory.
+
 From this directory:
 
 ```bash

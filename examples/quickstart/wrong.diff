@@ -1,9 +1,8 @@
 diff --git a/calc/stats.py b/calc/stats.py
 --- a/calc/stats.py
 +++ b/calc/stats.py
-@@ -6,4 +6,4 @@
-     total = 0.0
-     for x in xs:
+@@ -8,3 +8,3 @@
          total += x
 -    return total / len(xs)
 +    return total / max(len(xs), 1) or None
+ 

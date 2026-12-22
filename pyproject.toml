@@ -7,7 +7,7 @@ name = "ghostrepo"
 version = "0.1.0"
 description = "Grade coding-agent patches in environments rebuilt from a trace, with a grader that abstains when a run reaches code or data the trace did not show"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Raj Kashikar" }]
 # the package itself uses the standard library only; the experiment scripts need the extras
@@ -15,7 +15,8 @@ dependencies = []
 
 [project.optional-dependencies]
 scripts = ["duckdb", "numpy", "scipy", "matplotlib"]
-test = ["pytest", "numpy"]
+# pytest 9.2 adds a lookup the reconstructions log (docs/soundness.md, The grading pytest)
+test = ["pytest<9.2", "numpy", "scipy", "duckdb"]
 
 [project.scripts]
 ghostrepo = "ghostrepo.cli:main"

@@ -6,7 +6,17 @@ Part of [Ghost repos](../README.md).
 
 Paths to the data and repositories are set with `GHOST_DATA` (the trajectory parquet files and
 `swe_bench_extra.parquet`; default `data/nebius`) and `GHOST_REPOS` (bare clones; default
-`data/repos`); see `scripts/common.py`. The audit's working directories (`GHOST_WORK`,
+`data/repos`); see `scripts/common.py`. The data are not in the repository; both are datasets
+on the Hugging Face Hub, which keeps their parquet files in a `data/` folder. Put in the
+`GHOST_DATA` directory itself, not in a subdirectory, every parquet shard of the trajectory
+dataset `nebius/SWE-agent-trajectories` ([Data](method.md#data); the static study read
+12, and the Hub holds 12, `data/train-000NN-of-00012.parquet`), each under a name that
+matches `train-*.parquet`, and the one file of the SWE-bench-extra task table, the dataset
+`nebius/SWE-bench-extra` (`data/train-00000-of-00001.parquet`: each task's repository, base commit,
+gold patch, test patch, `FAIL_TO_PASS` and `PASS_TO_PASS`), renamed `swe_bench_extra.parquet`:
+under a name that matches `train-*.parquet` it would be read as a trajectory shard.
+`scripts/select_and_fetch.py` then fetches from GitHub the base commit of each task it selects
+into a bare repository under `GHOST_REPOS`. The audit's working directories (`GHOST_WORK`,
 `GHOST_ASK_WORK`) default to the system's temporary directory. Every task's environment is built by
 [uv](https://docs.astral.sh/uv/) (`GHOST_UV`, a path or a command, by default the `uv` on `PATH`)
 with the interpreter `GHOST_PY` names: a path, used as given, or a version request that uv resolves
@@ -57,7 +67,7 @@ The held-out run and the run of the development tasks on the frozen harness ran 
 archive of `26720dd` whose files matched the hashes `results/heldout_freeze.txt` records
 ([heldout_run.txt](../results/heldout_run.txt), [devfrozen_run.txt](../results/devfrozen_run.txt));
 their numbers come from that commit, whose `dyn_run.py` has no `--recheck`. The fixes after it
-(`858f98e` to `bef5a4c`, [method](method.md#method)) change what a run gives, so a run at HEAD is
+(`858f98e` to `9acceae`, [method](method.md#method)) change what a run gives, so a run at HEAD is
 reported apart from them. The analysis at HEAD grades the frozen runs' results as before: they lack
 the fields the fixes added (among them `real_leak`, `rechecks`, `footprint_atime`). Run at HEAD on
 those runs' output directories, the report commands below give the committed reports, apart from the
@@ -79,9 +89,16 @@ python -m pytest -q                                   # unit and soundness tests
 python scripts/select_and_fetch.py                    # results/instances.json, repositories at base commits
 python scripts/parse_all.py PARSED/                   # trajectories -> witnessed worlds, one shard per parquet file
 python scripts/static_metrics.py PARSED/ static.jsonl
+# without the data: gunzip -c results/data/static_per_instance.jsonl.gz > static.jsonl gives the study's output of the
+# line above (1,372 tasks, 43,920 trajectories; results/static_summary.json was computed from it); then run the next two lines
 python scripts/analyze_static.py static.jsonl         # results/static_summary.json
 python scripts/figures_static.py static.jsonl results/figures
 python scripts/fidelity.py 150                        # witnessed lines vs real lines, on a sample
+# two self-tests of the builder, not run by pytest; no reported number depends on them
+python scripts/selftest_trace_ghosts.py PARSED/<shard>.pkl   # how often a witnessed view of a Python file, in 1,500 of
+                                                      # the shard's trajectories, becomes a ghost file that parses, and how many witnessed lines survive repair
+python scripts/selftest_footprint.py                  # whether a verifier footprint, simulated on 3,000 real Python files,
+                                                      # becomes a ghost file that parses without repair
 
 # reward-fidelity audit (tasks: results/audit_tasks.json)
 python scripts/dyn_eligible.py eligible.json

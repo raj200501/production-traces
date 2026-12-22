@@ -88,6 +88,16 @@ matched it; the rule asks for a majority of the runs, not a rate; and `compare_r
 `ask_run.py` and `llmfill_grade.py` still compare with the first real run. The frozen held-out run
 made no run again, and counts cause F among its silent errors.
 
+**The grading pytest.** pytest 9.2 (released 2026-10-27) looks up `_mock_name` on every object
+a test module names while it collects fixtures (`safe_getattr` in
+`FixtureManager._find_wrapped_fixture_def`), to skip mocks. On a module of the reconstruction the
+lookup is logged (`undef`), since lines the trace did not show could bind the name, so the grader
+abstains on every run whose test modules name such a module, where with pytest 9.1 it gave a
+verdict: fewer verdicts, not a silent error. The runs measured here are not affected: each task's
+environment installs only packages published before 2024-09-01 at the latest (pytest 8.3.2 or older).
+The test suite pins pytest below 9.2 (28 of its tests see the extra record with 9.2). Leaving this
+one probe unlogged would end it; no harness here does.
+
 **Known holes.** After the audit, agents were asked to find runs that diverge from the real
 repository with no main-tier signal. Every repro they left was re-run on Python 3.13, and on the
 tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that holds pytest; the
@@ -364,14 +374,24 @@ script, and fall into three classes.
 
 The audit itself found four more:
 
-* **Definitions the filler gives up.** When a sound fill needs more lines than a gap has, the filler
-  widens the gap over the witnessed lines after it. If one of them is a `def` or `class` line outside
-  a function, the definition disappears; a failed lookup of its name on a class is counted after the
-  run only if no file of the reconstruction defines that name (yamlsettings, under
-  [Reward fidelity](dev-audit.md#reward-fidelity)).
+* **Definitions the filler gives up.** When a sound fill needed more lines than a gap had, the
+  filler widened the gap over the witnessed lines after it. If one of them was a `def` or `class`
+  line outside a function, the definition disappeared; a failed lookup of its name on a class is
+  counted after the run only if no file of the reconstruction defines that name (yamlsettings, under
+  [Reward fidelity](dev-audit.md#reward-fidelity)). Since `8a3e6df`, `2f74e29` and `c9e936b`, before
+  the held-out run, a gap that ends a function grows back over the function's own lines instead,
+  where the next witnessed line lies outside that function. A def, class or decorator line still
+  given up is put back where the file can keep it, else its name is bound to a stand-in that logs
+  when used (at module level only where something else in the module could answer a lookup of it;
+  otherwise the partial module logs the failed lookup). Still open: a kept decorator that reads the
+  stand-in's code object and fails without quoting it (under Code read without being run).
 * **Paths through a file.** A trace can yield a malformed path that runs through a file. The builder
-  takes any path with a child for a directory, so the file becomes a directory and imports of it fail
-  with only an any-tier signal (ipopo, under [Reward fidelity](dev-audit.md#reward-fidelity)).
+  took any path with a child for a directory, so the file became a directory and imports of it
+  failed with only an any-tier signal (ipopo, under [Reward fidelity](dev-audit.md#reward-fidelity)).
+  Since `b258276`, before the held-out run, a path through a `.py` name, or through a file the world
+  has lines of or knows to be a file, is dropped (`through_file`), and so is one through a file a
+  regime copies whole. A path through any other name known only to exist can still make that name a
+  directory, as such a name may be one (`changelog.d`).
 * **Code read without being run.** numba compiles a function from its bytecode, so a function it
   compiles never runs as Python. The coverage-based footprint therefore lacks the parts of it the
   tests did not run in Python, and the compiler rejects the filler's `raise` without running it
@@ -437,7 +457,7 @@ The audit itself found four more:
   for a partial module's, so `resource_exists`, `resource_isdir` and `resource_listdir` fail on it.
 
 The audited harness has these holes. The silent errors reported above are what they cost on the
-audit's sample. The fixes sketched in `redteam/README.md` cost coverage, and only a new audit can
+audit's sample. The fixes listed in `redteam/README.md` cost coverage, and only a new audit can
 measure how much.
 
 A review of how the harness runs tests, before the held-out run, found eight more, and a review of
@@ -527,13 +547,23 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   diffs, `git diff -C`, a type change) fail the patch (`patchfail`) where the real checkout takes it,
   as the test patch's files replace what the candidate did there: loud, at a cost in coverage. A
   header is split at its first ` b/` and loses trailing whitespace, so a path that holds ` b/` or
-  ends in a space is misread, and the reconstruction's file is not the real one, silently. A tracked
-  link to a directory is copied into the whole-repository control only: elsewhere a path through
-  one is missing unless the world knows something at the link's own path (`datagap` where the real
-  repository may hold it, since `d7ac49e` and `39258f9`, else `nofile`, any tier), and a footprint
-  discloses nothing through it. None of the development data's 1,547 graded patches has
-  such a part or header, and 1 of its 120 repositories (qibo) tracks links to directories, under
-  `doc/`, which its tests do not use.
+  ends in a space is misread, and the reconstruction's file is not the real one, silently. None of
+  the development data's 1,547 graded patches has such a part or header. A tracked link to a
+  directory is copied into the whole-repository control only (`scripts/dyn_run.py`, `write_regime`):
+  elsewhere a path through one is missing unless the world knows something at the link's own path
+  (`datagap` where the real repository may hold it, since `d7ac49e` and `39258f9`, else `nofile`,
+  any tier), and a footprint discloses nothing through it. A footprint's complete directories omit
+  the link, so in a footprint regime the directory that holds it can be judged whole and the link's
+  path known absent, as a test directory that holds one is in every regime but the control: a use of
+  a path through the link then logs `nofile` (any tier) at most, and a listing of that directory
+  lacks the link with nothing logged, so a run that does either can differ from the real run with no
+  main-tier record. This hole was found after the held-out holes were fixed and is open: the harness
+  frozen for the second held-out set (`23638ed`) does not fix it, and a fix is written but not
+  reviewed, and is not merged ([`results/heldout2_freeze.txt`](../results/heldout2_freeze.txt)).
+  2 of the development data's 120 repositories track links to directories: qibo, under `doc/`,
+  which its tests do not use, and toil (`examples` -> `src/toil/test/docs/scripts/`), whose task
+  never installed and was not graded; 4 of the first held-out set's 115 tasks track such a link, and none of
+  them made a silent error in the first held-out run.
 * **Supervision.** A process that leaves the run's session and drops `GHOST_HIT_LOG` from its
   environment is not stopped with the run (its records cannot reach another run's log). SIGKILL to
   a script and its task processes at once (`kill -9` to the process group) leaves their runs going,
