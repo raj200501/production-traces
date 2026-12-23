@@ -3,30 +3,35 @@
 SF Data works on turning production traces (in its words, "the chronology of AI working on a real
 task") into reproducible tasks, starting with coding agents. Here an environment can tell a fix from
 a failure when, for its task, the abstaining grader gives the real verdict on at least one correct
-candidate (it passes) and one wrong candidate (it fails). Counted per regime: the tasks graded,
-those in which the grader answered any candidate, those with a correct and a wrong candidate to
-grade, those in which it answered one of each, those in which it gave the real verdict on one of
-each, and those in which it answered every candidate. The regimes differ in what they are built from
+candidate (it passes) and one wrong candidate (it fails). Counted per regime: the tasks graded that
+have a candidate to grade (one with a real verdict; the column "tasks graded"), those in which the
+grader answered any candidate, those with a correct and a wrong candidate to grade, those in which
+it answered one of each, those in which it gave the real verdict on one of each, and those in which
+it answered every candidate. The regimes differ in what they are built from
 ([method](../docs/method.md#4-regimes)): what traces showed (`trace_*`, `stitch_*`), or what the
 repository's owner discloses of what the verifier's tests ran (`fp_*`, which hold nothing of a
 trace; `fp_base+trace_f0` adds one failed trace). `scripts/abstention_kinds.py` counts them from
 `scripts/dyn_run.py`'s raw results with `scripts/recount_dyn.py`'s rules, as for [why the grader
-abstains](abstention_kinds.md). No protocol named the last three counts in advance; the tasks
-graded, and for `fp_both_funcs` and `trace_f0` the tasks given a verdict, are in the protocols'
-reports.
+abstains](abstention_kinds.md). No protocol named the last three counts in advance; the protocols'
+reports give the tasks graded (on held-out set 3, 5 more than that column in every regime but
+`trace_s0`: see below) and, for `fp_both_funcs` and `trace_f0`, the tasks given a verdict.
 
 What it shows:
 
 * **From what traces showed, at most a quarter, and almost none on the held-out sets.** With what
   one failed trace showed (`trace_f0`), 6 of the 104 development tasks can tell a fix from a
   failure, and none of the 100 tasks of held-out set 1 or the 29 of held-out set 2. Stitching every
-  trace of the task (`stitch_all`, `stitch_files`) gives at most 25, 12 and 2.
+  trace of the task (`stitch_all`, `stitch_files`) gives at most 25, 12 and 2. Held-out set 3 has
+  only 2 tasks with both a correct and a wrong candidate (22 of its 649 candidates are correct), and
+  no regime built from what traces showed tells a fix from a failure in either.
 * **From the functions the verifier's tests ran, with their static facts, most do.** With whole
   functions from the base and gold runs and their facts (`fp_both_funcs`), 91 of 104 (88%), 80 of
   100 (80%) and 23 of 28 (82%); it answers every candidate in 65, 59 and 19 tasks. With whole files
   (`fp_base_files`), 99, 94 and 28. With the executed lines only, not whole functions (`fp_both`,
-  with facts), it is 63 of 104, and fewer than half of the held-out tasks (40 of 100, 13 of 28);
-  without the facts (`fp_both_funcs_nofacts`), 63, 43 and 12.
+  with facts), it is 63 of 104, and fewer than half of the tasks of held-out sets 1 and 2 (40 of
+  100, 13 of 28); without the facts (`fp_both_funcs_nofacts`), 63, 43 and 12. On held-out set 3
+  every footprint regime does it in both of the 2 tasks that can, and `fp_both_funcs` answers every
+  candidate in 65 of 117 tasks (56%).
 * **A verdict on one of each is not always a right one.** On held-out set 1, `fp_both_funcs` answers
   a correct and a wrong candidate in 82 tasks and gives the real verdict on one of each in 80. Its
   10 silent errors on that set fall in two tasks (`geopandas__geopandas-1336`,
@@ -34,18 +39,24 @@ What it shows:
   porespy it answered every candidate.
 
 Each regime's silent errors are in [`devfrozen_table.md`](devfrozen_table.md),
-[`heldout_table.md`](heldout_table.md) and [`heldout2_table.md`](heldout2_table.md)
-(`fp_both_funcs`: 0 of 1,056 answered candidates on the development tasks, 10 of 816 on held-out set
-1, 0 of 157 on held-out set 2). On held-out set 2 the footprint regimes have 28 tasks: they are left
-out of `reframe-hpc__reframe-2656`, whose footprint is degenerate ([selection
-effect](selection_effect.md)).
+[`heldout_table.md`](heldout_table.md), [`heldout2_table.md`](heldout2_table.md) and
+[`heldout3_table.md`](heldout3_table.md) (`fp_both_funcs`: 0 of 1,056 answered candidates on the
+development tasks, 10 of 816 on held-out set 1, 0 of 157 on held-out set 2, 0 of 425 on held-out set
+3). On held-out set 2 the footprint regimes have 28 tasks: they are left out of
+`reframe-hpc__reframe-2656`, whose footprint is degenerate ([selection
+effect](selection_effect.md)). On held-out set 3 the tables count 118 of the 123 tasks the report
+counts as graded: the real checkout could take none of the other 5 tasks' candidates (25 patches).
+Each of those 5 has a failed trace and no successful one, so the report counts them in every regime
+but `trace_s0`. Of the 118, 113 have a failed trace and 5 only a successful one, so `trace_s0` has 5
+tasks and the regimes built from a failed trace at most 113; the regimes built from the gold run's
+footprint are left out of `Parallel-in-Time__pySDC-235`, whose gold footprint is degenerate.
 
 ```
 python -I scripts/abstention_kinds.py OUT/ results/<set>_tasks.json --tables tasks
 ```
 
-`<set>_tasks.json` is `heldout_tasks.json` or `heldout2_tasks.json`, and for the development run
-`audit_tasks.json`.
+`<set>_tasks.json` is `heldout_tasks.json`, `heldout2_tasks.json` or `heldout3_tasks.json`, and for
+the development run `audit_tasks.json`.
 
 ## development, frozen (`77d100a`)
 
@@ -112,3 +123,25 @@ python -I scripts/abstention_kinds.py OUT/ results/<set>_tasks.json --tables tas
 | `fp_base_files` | 28 | 28 (100%) | 28 | 28 (100%) | 28 (100%) | 26 (93%) |
 | `fp_gold_files` | 28 | 28 (100%) | 28 | 28 (100%) | 28 (100%) | 26 (93%) |
 | `control_full` | 29 | 29 (100%) | 29 | 29 (100%) | 29 (100%) | 29 (100%) |
+
+## held-out set 3 (`23638ed`)
+
+| regime | tasks graded | with any candidate answered | with a correct and a wrong candidate | of those, one of each answered | of those, the real verdict on one of each | with every candidate answered |
+|---|---:|---:|---:|---:|---:|---:|
+| `trace_f0` | 113 | 3 (3%) | 2 | 0 (0%) | 0 (0%) | 3 (3%) |
+| `trace_f0_facts` | 113 | 3 (3%) | 2 | 0 (0%) | 0 (0%) | 3 (3%) |
+| `trace_f1` | 111 | 5 (5%) | 2 | 0 (0%) | 0 (0%) | 4 (4%) |
+| `trace_s0` | 5 | 0 (0%) | 0 | 0 (–) | 0 (–) | 0 (0%) |
+| `trace_f0_files` | 113 | 6 (5%) | 2 | 0 (0%) | 0 (0%) | 6 (5%) |
+| `stitch_all` | 118 | 9 (8%) | 2 | 0 (0%) | 0 (0%) | 7 (6%) |
+| `stitch_files` | 118 | 12 (10%) | 2 | 0 (0%) | 0 (0%) | 10 (8%) |
+| `fp_base` | 118 | 66 (56%) | 2 | 2 (100%) | 2 (100%) | 36 (31%) |
+| `fp_gold` | 117 | 64 (55%) | 2 | 2 (100%) | 2 (100%) | 36 (31%) |
+| `fp_both` | 117 | 67 (57%) | 2 | 2 (100%) | 2 (100%) | 38 (32%) |
+| `fp_base+trace_f0` | 113 | 66 (58%) | 2 | 2 (100%) | 2 (100%) | 38 (34%) |
+| `fp_base_funcs` | 118 | 86 (73%) | 2 | 2 (100%) | 2 (100%) | 63 (53%) |
+| `fp_both_funcs` | 117 | 86 (74%) | 2 | 2 (100%) | 2 (100%) | 65 (56%) |
+| `fp_both_funcs_nofacts` | 117 | 62 (53%) | 2 | 2 (100%) | 2 (100%) | 48 (41%) |
+| `fp_base_files` | 118 | 99 (84%) | 2 | 2 (100%) | 2 (100%) | 84 (71%) |
+| `fp_gold_files` | 117 | 99 (85%) | 2 | 2 (100%) | 2 (100%) | 84 (72%) |
+| `control_full` | 118 | 117 (99%) | 2 | 2 (100%) | 2 (100%) | 115 (97%) |

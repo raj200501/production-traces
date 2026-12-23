@@ -48,18 +48,21 @@ graded, and is graded under a protocol committed before its run. A *frozen harne
 build-and-grade code at the named commit, unchanged during the run.
 
 **Result.** From one failed trace alone the grader gave almost no verdicts on the held-out sets: in
-`trace_f0` it answered none of their 1,202 candidate patches. What makes it answer is the
+`trace_f0` it answered none of the first two sets' 1,202 candidate patches, and 16 of the third
+set's 630, in 3 of its 118 tasks. What makes it answer is the
 repository's owner, not the trace. The function-grain footprint regimes are rebuilt from the source
 of every function the tests execute in the real repository, and every other file they open, whole
 (the verifier footprint: on the base commit, `fp_base_funcs`; on the base and with the gold patch,
 `fp_both_funcs`), a median 44-55% of the held-out repositories' Python source outside the tests,
 plus static facts about the lines they still hide, and they hold no line of any trace.
-`fp_both_funcs` answered 80% of held-out set 1's candidates and 88% of set 2's ¹, `fp_base_funcs`
-77% and 82% ¹. Whole files instead of functions (`fp_base_files`) answered 95% and 99% ¹, at a
-median 79% and 77% of that source, with 6 silent errors in 963 verdicts on set 1 and none in 177 on
-set 2. Among the candidates `fp_both_funcs` answers, the share of correct patches is within 2.3
-points of the share among all candidates; with the line-grain footprint (`fp_base`) it is 5 to 11
-points lower.
+`fp_both_funcs` answered 80% of held-out set 1's candidates, 88% of set 2's ¹ and 66% of set 3's,
+`fp_base_funcs` 77%, 82% ¹ and 65%. Whole files instead of functions (`fp_base_files`) answered
+95%, 99% ¹ and 76%, at a median 79%, 77% and 75% of that source, with 6 silent errors in 963
+verdicts on set 1 and none in 177 on set 2 or in 494 on set 3. Among the candidates `fp_both_funcs`
+answers, the share of correct patches is within 2.3 points of the share among all candidates in
+every run; with the line-grain footprint (`fp_base`) it is 5 to 11 points lower on the first three
+runs, and 2.6 points higher on set 3, where 3.4% of the candidates are correct
+([selection effect](results/selection_effect.md)).
 
 Every run, real and rebuilt, had the task's test patch applied, and the footprint runs ran the test
 files that hold the required tests. A failed production trace brings neither the test patch nor the
@@ -115,12 +118,21 @@ tasks the study had built, run or graded, were each graded under a protocol comm
 frozen harness, the second on the harness fixed after the first and frozen again
 ([`23638ed`](https://github.com/raj200501/production-traces/commit/23638ed)). Those two protocols
 fixed what would be reported but set no threshold to meet. `ghostrepo/` and `scripts/dyn_run.py` are
-the same in this checkout as at `23638ed`. A third held-out set, one task from each of 145
-repositories none of whose tasks the study had built, run or graded, was pre-registered before any
-of its tasks ran, under the first protocol with a decision rule
-([protocol](results/heldout3_protocol.md), [freeze record](results/heldout3_freeze.txt)), to be
-graded on the same frozen harness (`23638ed`) in a run that ends by 2026-12-31 00:00 UTC at the
-latest (a task without a result then is listed as not run); no result of it is reported here yet.
+the same in this checkout as at `23638ed`, except `ghostrepo/ask.py`, which no report reads. A
+third held-out set, one task from each of 145 repositories none of whose tasks the study had built,
+run or graded, was pre-registered before any of its tasks ran, under the first protocol with a
+decision rule ([protocol](results/heldout3_protocol.md), [freeze
+record](results/heldout3_freeze.txt)), and graded on the same frozen harness (`23638ed`): on its
+123 graded tasks the 16 reconstruction regimes made 0 silent errors in 3,479 verdicts, on the 99
+tasks given a verdict (exact 95% interval for the share of tasks: 0 to 3.66%), and the control 0 in
+643. Out of sample, the reconstructions quietly rejected the gold patch in 0 of 118 tasks (upper end
+3.08%), which excludes the first set's 7 of 98 by the rule the protocol fixed in advance. Only 22
+of its 649 candidates pass in the real repository, so it bounds false rejects of candidates only
+loosely. And 2,098 of its 3,479 verdicts come from reconstructions with a partly rebuilt module; the
+runs behind the other 1,381, among them all 190 of the trace and stitch regimes (187 of those in 11
+small repositories) and all 988 of the whole-file footprints, ran only modules held whole, so they
+do not test missing code. It is reported apart from the table, in its
+[summary](results/heldout3_summary.md).
 
 ![Second held-out set, every regime: Python source disclosed, correct patches the strict grader
 rejects, candidates the abstaining grader answers, silent
@@ -187,11 +199,11 @@ at scale).
   size of its source (over 5,339 non-test Python files of the development repositories,
   `scripts/facts_size.py`). The verifier, the binary files and the files the install generates are
   given whole and not counted either; the verifier alone is a median 19-22 files per task in the
-  three runs on frozen harnesses, 28-31% of the repository's files. `fp_both_funcs` also needs the
-  gold patch; `fp_base_funcs` does not. But both footprints ran the task's test patch and the test
-  files that hold the tests its `FAIL_TO_PASS` and `PASS_TO_PASS` lists name, which come with the
-  fix and which a failed production trace does not bring. Without facts the same footprint answered
-  44-59%.
+  first three runs on frozen harnesses, 28-31% of the repository's files. `fp_both_funcs` also needs
+  the gold patch; `fp_base_funcs` does not. But both footprints ran the task's test patch and the
+  test files that hold the tests its `FAIL_TO_PASS` and `PASS_TO_PASS` lists name, which come with
+  the fix and which a failed production trace does not bring. Without facts the same footprint
+  answered 44-59%.
 * **Abstention is not neutral.** Among the candidates the grader answers, the share of correct
   patches differs from that among all candidates: by −5.0 to −10.6 points with the line-grain
   footprint (`fp_base`), by +1.7 to +2.3 points with `fp_both_funcs` (−0.3 on set 2), and by an
@@ -229,14 +241,15 @@ at scale).
   discloses.)
 * **Verdicts depend on the grading pytest**, the one in the environment that runs the tests
   ([The grading pytest](docs/soundness.md#the-grading-pytest)). The measured runs used pytest 8.3.2
-  or older, which makes a lookup that the grader counts against a verdict: in the three runs on
-  frozen harnesses, 226 candidate runs on the development tasks, 174 on set 1 and 19 on set 2
+  or older, which makes a lookup that the grader counts against a verdict: in the first three runs
+  on frozen harnesses, 226 candidate runs on the development tasks, 174 on set 1 and 19 on set 2
   abstained for that lookup alone with all their records known, and the verdicts they would have had
   agree with the real ones; 79 more are undecided, their records not all known
   ([third protocol](results/heldout3_protocol.md), item 6). pytest 8.4 to 9.1 do not make it, so
-  with them the grader would also answer these runs. No run used those versions, the agreement above
-  was found after the runs, and the third set tests it out of sample. pytest 9.2 makes another
-  lookup.
+  with them the grader would also answer these runs. No run used those versions, and the agreement
+  above was found after the runs; on the third set, out of sample, 95 more runs abstained for that
+  lookup alone and none of the verdicts they would have had differs from the real one (16 undecided;
+  [summary](results/heldout3_summary.md#6-the-fixture-probe)). pytest 9.2 makes another lookup.
 
 ## Try it
 
@@ -303,7 +316,7 @@ suite.
   logs the import. A trace names no dependencies. The audit installed each task's dependencies from
   the real checkout (`TaskEnv.install`, resolved as of 2024-09-01 or the task's creation date) and
   then removed the editable install's import hooks, so a pipeline must get them from the owner (a
-  lock file) or guess them. The three runs on frozen harnesses ran their tests on CPython 3.9.25
+  lock file) or guess them. The four runs on frozen harnesses ran their tests on CPython 3.9.25
   (`task_interpreters` in their `results/*_fidelity.json`; the first development run did not record
   its interpreter; [Reproduce](docs/reproduce.md)).
 * `grade` runs the tests differently from the audit. The audit applied the task's test patch and
@@ -605,11 +618,13 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   [report](results/heldout2_report.txt) and [table](results/heldout2_table.md), and
   [what it shows](results/heldout_causes.md#the-fixed-harness-on-the-second-held-out-set). An
   [addendum](results/heldout_addendum.md) to the first two freeze records lists earlier uses of their
-  repositories that the records missed. The third held-out set, not yet graded: its
-  [protocol](results/heldout3_protocol.md), [task list](results/heldout3_tasks.json) and
-  [freeze record](results/heldout3_freeze.txt), committed before any of its tasks was built, run or
-  graded.
-* Post hoc, from the raw results of the three runs on frozen harnesses: [how many tasks get an
+  repositories that the records missed. The third held-out set: its
+  [protocol](results/heldout3_protocol.md), [task list](results/heldout3_tasks.json) and [freeze
+  record](results/heldout3_freeze.txt), committed before any of its tasks was built, run or graded,
+  the [run](results/heldout3_run.txt), its [report](results/heldout3_report.txt) and
+  [table](results/heldout3_table.md), and [what the protocol asked,
+  answered](results/heldout3_summary.md).
+* Post hoc, from the raw results of the four runs on frozen harnesses: [how many tasks get an
   environment that can tell a fix from a failure](results/task_yield.md), [what a learner trained on
   the abstaining grader's verdicts sees](results/selection_effect.md), [why the grader
   abstains](results/abstention_kinds.md), [what a verdict costs](results/grading_cost.md), [what
@@ -617,7 +632,8 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   kept](results/reference_check.md), and, from those results with the extracted tasks and the
   repositories' clones, what the holes known open could have touched
   ([development](results/known_open_devfrozen.json), [held-out set
-  1](results/known_open_heldout.json), [held-out set 2](results/known_open_heldout2.json)).
+  1](results/known_open_heldout.json), [held-out set 2](results/known_open_heldout2.json), [held-out
+  set 3](results/known_open_heldout3.json)).
 * [Rebuilding a repository from your own traces](docs/own-traces.md): the converter for another
   agent's traces, what each fact in a world claims and what to leave out, with
   [an example](examples/own_traces/README.md) run end to end.
@@ -625,7 +641,7 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   assumptions, and the [known holes](docs/soundness.md#known-holes).
 * [Self-audit log](docs/self-audit.md): every flaw the reviews found, how, and its fix, or that it
   is still open.
-* [Reproduce](docs/reproduce.md): the commands behind every number, and the raw results of the three
+* [Reproduce](docs/reproduce.md): the commands behind every number, and the raw results of the four
   runs on frozen harnesses ([results/data](results/data/)), from which their reports, tables and
   figures regenerate without running a task.
 * [Tests](tests/README.md): the smoke tests, the full suite and what it needs.
@@ -651,10 +667,11 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   file list ([Reward-fidelity audit](docs/method.md#5-reward-fidelity-audit)); a grader without it
   would have made 30 more silent errors there. Since `e5eb882`, before the first freeze, the harness
   and `ghostrepo grade` decide it without that list (`RepoTops` in `ghostrepo/runner.py`), so the
-  three runs on frozen harnesses were graded without it, and their numbers include what that costs.
-* The self-audit log shows that every round of auditing but the second held-out run found something,
-  the first held-out run included: five holes that had caused no silent error on the development
-  tasks ([causes](results/heldout_causes.md)); the second, on fewer tasks, found none. The red team
+  four runs on frozen harnesses were graded without it, and their numbers include what that costs.
+* The self-audit log shows that every round of auditing but the second and third held-out runs found
+  something, the first held-out run included: five holes that had caused no silent error on the
+  development tasks ([causes](results/heldout_causes.md)); the second, on fewer tasks, found none,
+  and neither did the third. The red team
   attacked two surfaces, class bodies and the file system (the import system only through
   file-system probes). Introspection of hidden text, control flow around gaps, patch application and
   process boundaries were not attacked, and the audit itself found silent errors in the first of
@@ -665,7 +682,10 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
 * The second held-out set is small: with no silent error on its 28 tasks given a verdict, it puts
   the share of tasks on which the fixed harness errs silently below 12.3% (the upper end of the
   exact 95% interval), which does not exclude the 7% of the frozen harness on the first set, and its
-  verdicts came almost all from the footprint regimes ([Finding 7](#findings)). The first set was
+  verdicts came almost all from the footprint regimes ([Finding 7](#findings)). The third set, on
+  99 tasks given a verdict, puts it below 3.66%, and the two pooled below 2.86% (0 of 127), but its
+  candidates are lopsided: 22 of 649 pass in the real repository, in 7 tasks
+  ([summary](results/heldout3_summary.md)). The first set was
   not run again in full on the fixed harness (17 of its tasks were, before the freeze).
 * Besides what each fix leaves open, three holes found after the fixes are open in the frozen
   harness (`23638ed`). A link to a directory is copied only into the control, so in the other
@@ -678,8 +698,8 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   the positions it names is applied at different places in the two runs. And a patch whose removed
   or context lines are the filler is not refused ([third freeze
   record](results/heldout3_freeze.txt), "Known open before this run"; [Known
-  holes](docs/soundness.md#known-holes)). Counted post hoc on the three runs on frozen harnesses
-  (`scripts/known_open_counts.py`): 2 of 120, 4 of 115 and 1 of 32 tasks track a link to a
+  holes](docs/soundness.md#known-holes)). Counted post hoc on the first three runs on frozen
+  harnesses (`scripts/known_open_counts.py`): 2 of 120, 4 of 115 and 1 of 32 tasks track a link to a
   directory (set 2's one, reframe-hpc__reframe-2656, got no verdict in any reconstruction regime:
   its footprint was unusable and its trace regimes answered nothing, so set 2 did not exercise this
   hole); no candidate of the graded tasks (1,242, 1,018 and 186, 3 of them without a real

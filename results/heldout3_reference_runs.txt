@@ -1,0 +1,100 @@
+Item 4 of results/heldout3_protocol.md for the three earlier runs on frozen harnesses, from their
+committed raw results (results/data/dyn_devfrozen.tar.gz, dyn_heldout.tar.gz, dyn_heldout2.tar.gz):
+the reference runs, the base and the gold patch that every regime also runs, as
+python -I scripts/recount_dyn.py prints them for each run, and every quiet disagreement of a
+reference run that it lists. The third set's are in results/heldout3_recount.txt. The pooled
+verdicts and quiet disagreements below are also in results/heldout3_freeze.txt (Checks), and the
+per-regime quiet counts equal analyze_dyn.py's n_base_wrong_silent and n_gold_wrong_silent in
+results/devfrozen_fidelity.json, results/heldout_fidelity.json and results/heldout2_fidelity.json.
+
+Development tasks, frozen harness 77d100a:
+python -I scripts/recount_dyn.py out_devfrozen/ results/audit_tasks.json
+== reference runs: the base and the gold patch in each regime (runs, verdicts of the abstaining grader, abstentions, stopped, quiet disagreements; not made again by dyn_run, whose rechecks are of candidates)
+  control_full           base: runs=104 verdicts=104 abstained=0 stopped=0 quiet=0  gold: runs=104 verdicts=104 abstained=0 stopped=0 quiet=0
+  trace_f0               base: runs=104 verdicts=6 abstained=98 stopped=0 quiet=0  gold: runs=104 verdicts=5 abstained=99 stopped=0 quiet=0
+  trace_f0_facts         base: runs=104 verdicts=6 abstained=98 stopped=0 quiet=0  gold: runs=104 verdicts=5 abstained=99 stopped=0 quiet=0
+  trace_f1               base: runs=104 verdicts=5 abstained=99 stopped=0 quiet=0  gold: runs=104 verdicts=5 abstained=99 stopped=0 quiet=0
+  trace_s0               base: runs=104 verdicts=4 abstained=100 stopped=0 quiet=0  gold: runs=104 verdicts=3 abstained=101 stopped=0 quiet=0
+  trace_f0_files         base: runs=104 verdicts=17 abstained=87 stopped=0 quiet=0  gold: runs=104 verdicts=17 abstained=87 stopped=0 quiet=0
+  stitch_all             base: runs=104 verdicts=19 abstained=85 stopped=0 quiet=0  gold: runs=104 verdicts=21 abstained=83 stopped=0 quiet=0
+  stitch_files           base: runs=104 verdicts=24 abstained=80 stopped=0 quiet=0  gold: runs=104 verdicts=27 abstained=77 stopped=0 quiet=0
+  fp_base                base: runs=104 verdicts=76 abstained=27 stopped=1 quiet=0  gold: runs=104 verdicts=44 abstained=59 stopped=1 quiet=0
+  fp_gold                base: runs=104 verdicts=71 abstained=32 stopped=1 quiet=0  gold: runs=104 verdicts=61 abstained=42 stopped=1 quiet=0
+  fp_both                base: runs=104 verdicts=78 abstained=25 stopped=1 quiet=0  gold: runs=104 verdicts=61 abstained=42 stopped=1 quiet=0
+  fp_base+trace_f0       base: runs=104 verdicts=80 abstained=23 stopped=1 quiet=0  gold: runs=104 verdicts=61 abstained=42 stopped=1 quiet=0
+  fp_base_funcs          base: runs=104 verdicts=91 abstained=12 stopped=1 quiet=0  gold: runs=104 verdicts=75 abstained=28 stopped=1 quiet=0
+  fp_both_funcs          base: runs=104 verdicts=91 abstained=12 stopped=1 quiet=0  gold: runs=104 verdicts=94 abstained=9 stopped=1 quiet=0
+  fp_both_funcs_nofacts  base: runs=104 verdicts=62 abstained=41 stopped=1 quiet=0  gold: runs=104 verdicts=64 abstained=39 stopped=1 quiet=0
+  fp_base_files          base: runs=104 verdicts=99 abstained=5 stopped=0 quiet=0  gold: runs=104 verdicts=100 abstained=4 stopped=0 quiet=0
+  fp_gold_files          base: runs=104 verdicts=99 abstained=5 stopped=0 quiet=0  gold: runs=104 verdicts=103 abstained=1 stopped=0 quiet=0
+  reconstruction regimes pooled: {'base': {'runs': 1664, 'abstained': 829, 'verdicts': 828, 'stopped': 7}, 'gold': {'runs': 1664, 'abstained': 911, 'verdicts': 746, 'stopped': 7}}
+  out of sample (the run whose traced real run gave the regime's footprint left out): {'base': {'verdicts': 251, 'quiet': 0}, 'gold': {'verdicts': 363, 'quiet': 0}}
+quiet disagreements of a reference run: none
+
+Held-out set 1, frozen harness 77d100a:
+python -I scripts/recount_dyn.py out_heldout/ results/heldout_tasks.json
+== reference runs: the base and the gold patch in each regime (runs, verdicts of the abstaining grader, abstentions, stopped, quiet disagreements; not made again by dyn_run, whose rechecks are of candidates)
+  control_full           base: runs=100 verdicts=98 abstained=2 stopped=0 quiet=0  gold: runs=100 verdicts=98 abstained=2 stopped=0 quiet=0
+  trace_f0               base: runs=100 verdicts=0 abstained=100 stopped=0 quiet=0  gold: runs=100 verdicts=0 abstained=100 stopped=0 quiet=0
+  trace_f0_facts         base: runs=100 verdicts=2 abstained=98 stopped=0 quiet=0  gold: runs=100 verdicts=2 abstained=98 stopped=0 quiet=2
+  trace_f1               base: runs=100 verdicts=1 abstained=99 stopped=0 quiet=0  gold: runs=100 verdicts=0 abstained=100 stopped=0 quiet=0
+  trace_s0               base: runs=100 verdicts=0 abstained=100 stopped=0 quiet=0  gold: runs=100 verdicts=0 abstained=100 stopped=0 quiet=0
+  trace_f0_files         base: runs=100 verdicts=8 abstained=92 stopped=0 quiet=0  gold: runs=100 verdicts=8 abstained=92 stopped=0 quiet=1
+  stitch_all             base: runs=100 verdicts=7 abstained=93 stopped=0 quiet=0  gold: runs=100 verdicts=8 abstained=92 stopped=0 quiet=2
+  stitch_files           base: runs=100 verdicts=13 abstained=87 stopped=0 quiet=0  gold: runs=100 verdicts=14 abstained=86 stopped=0 quiet=2
+  fp_base                base: runs=100 verdicts=62 abstained=36 stopped=2 quiet=0  gold: runs=100 verdicts=30 abstained=68 stopped=2 quiet=1
+  fp_gold                base: runs=100 verdicts=53 abstained=45 stopped=2 quiet=0  gold: runs=100 verdicts=34 abstained=64 stopped=2 quiet=1
+  fp_both                base: runs=100 verdicts=62 abstained=36 stopped=2 quiet=0  gold: runs=100 verdicts=35 abstained=63 stopped=2 quiet=1
+  fp_base+trace_f0       base: runs=100 verdicts=65 abstained=33 stopped=2 quiet=0  gold: runs=100 verdicts=42 abstained=56 stopped=2 quiet=1
+  fp_base_funcs          base: runs=100 verdicts=82 abstained=15 stopped=3 quiet=0  gold: runs=100 verdicts=77 abstained=20 stopped=3 quiet=2
+  fp_both_funcs          base: runs=100 verdicts=83 abstained=14 stopped=3 quiet=0  gold: runs=100 verdicts=82 abstained=15 stopped=3 quiet=2
+  fp_both_funcs_nofacts  base: runs=100 verdicts=45 abstained=52 stopped=3 quiet=0  gold: runs=100 verdicts=47 abstained=50 stopped=3 quiet=2
+  fp_base_files          base: runs=100 verdicts=95 abstained=5 stopped=0 quiet=0  gold: runs=100 verdicts=97 abstained=3 stopped=0 quiet=1
+  fp_gold_files          base: runs=100 verdicts=95 abstained=5 stopped=0 quiet=0  gold: runs=100 verdicts=96 abstained=4 stopped=0 quiet=1
+  reconstruction regimes pooled: {'base': {'runs': 1600, 'abstained': 910, 'verdicts': 673, 'stopped': 17}, 'gold': {'runs': 1600, 'abstained': 1011, 'verdicts': 572, 'quiet': 19, 'stopped': 17}}
+  out of sample (the run whose traced real run gave the regime's footprint left out): {'base': {'verdicts': 179, 'quiet': 0}, 'gold': {'verdicts': 278, 'quiet': 12}}
+quiet disagreements of a reference run: 19, all of the gold patch, in 7 tasks (causes A to E of
+results/heldout_causes.md):
+   geopandas__geopandas-1336 fp_base_funcs gold real True recon False rc 1 hits {'nofile': 1} -> not counted: gold run (not a candidate)
+   geopandas__geopandas-1336 fp_both_funcs gold real True recon False rc 1 hits {'nofile': 1} -> not counted: gold run (not a candidate)
+   geopandas__geopandas-1336 fp_both_funcs_nofacts gold real True recon False rc 1 hits {'nofile': 1} -> not counted: gold run (not a candidate)
+   geopandas__geopandas-1336 fp_base_files gold real True recon False rc 1 hits {'nofile': 1} -> not counted: gold run (not a candidate)
+   geopandas__geopandas-1336 fp_gold_files gold real True recon False rc 1 hits {'nofile': 1} -> not counted: gold run (not a candidate)
+   pypa__build-339 stitch_all gold real True recon False rc 2 hits {} -> not counted: gold run (not a candidate)
+   pypa__build-339 stitch_files gold real True recon False rc 2 hits {} -> not counted: gold run (not a candidate)
+   planetlabs__planet-client-python-768 stitch_all gold real True recon False rc 4 hits {} -> not counted: gold run (not a candidate)
+   planetlabs__planet-client-python-768 stitch_files gold real True recon False rc 4 hits {} -> not counted: gold run (not a candidate)
+   keleshev__schema-247 trace_f0_files gold real True recon False rc 1 hits {'nofile': 4} -> not counted: gold run (not a candidate)
+   ilevkivskyi__com2ann-21 trace_f0_facts gold real True recon False rc 2 hits {} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_base gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_gold gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_base+trace_f0 gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_both gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_base_funcs gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_both_funcs gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   PMEAL__porespy-809 fp_both_funcs_nofacts gold real True recon False rc 1 hits {'extproc': 1, 'nofile': 2} -> not counted: gold run (not a candidate)
+   benmoran56__esper-81 trace_f0_facts gold real True recon False rc 2 hits {} -> not counted: gold run (not a candidate)
+
+Held-out set 2, frozen harness 23638ed:
+python -I scripts/recount_dyn.py out_heldout2/ results/heldout2_tasks.json
+== reference runs: the base and the gold patch in each regime (runs, verdicts of the abstaining grader, abstentions, stopped, quiet disagreements; not made again by dyn_run, whose rechecks are of candidates)
+  control_full           base: runs=29 verdicts=29 abstained=0 stopped=0 quiet=0  gold: runs=29 verdicts=29 abstained=0 stopped=0 quiet=0
+  trace_f0               base: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0  gold: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0
+  trace_f0_facts         base: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0  gold: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0
+  trace_f1               base: runs=19 verdicts=0 abstained=19 stopped=0 quiet=0  gold: runs=19 verdicts=0 abstained=19 stopped=0 quiet=0
+  trace_s0               base: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0  gold: runs=29 verdicts=0 abstained=29 stopped=0 quiet=0
+  trace_f0_files         base: runs=29 verdicts=1 abstained=28 stopped=0 quiet=0  gold: runs=29 verdicts=1 abstained=28 stopped=0 quiet=0
+  stitch_all             base: runs=29 verdicts=1 abstained=28 stopped=0 quiet=0  gold: runs=29 verdicts=1 abstained=28 stopped=0 quiet=0
+  stitch_files           base: runs=29 verdicts=2 abstained=27 stopped=0 quiet=0  gold: runs=29 verdicts=2 abstained=27 stopped=0 quiet=0
+  fp_base                base: runs=28 verdicts=20 abstained=8 stopped=0 quiet=0  gold: runs=28 verdicts=12 abstained=15 stopped=1 quiet=0
+  fp_gold                base: runs=28 verdicts=19 abstained=9 stopped=0 quiet=0  gold: runs=28 verdicts=13 abstained=14 stopped=1 quiet=0
+  fp_both                base: runs=28 verdicts=20 abstained=8 stopped=0 quiet=0  gold: runs=28 verdicts=13 abstained=14 stopped=1 quiet=0
+  fp_base+trace_f0       base: runs=28 verdicts=21 abstained=7 stopped=0 quiet=0  gold: runs=28 verdicts=13 abstained=15 stopped=0 quiet=0
+  fp_base_funcs          base: runs=28 verdicts=25 abstained=3 stopped=0 quiet=0  gold: runs=28 verdicts=22 abstained=6 stopped=0 quiet=0
+  fp_both_funcs          base: runs=28 verdicts=25 abstained=3 stopped=0 quiet=0  gold: runs=28 verdicts=25 abstained=3 stopped=0 quiet=0
+  fp_both_funcs_nofacts  base: runs=28 verdicts=14 abstained=14 stopped=0 quiet=0  gold: runs=28 verdicts=14 abstained=14 stopped=0 quiet=0
+  fp_base_files          base: runs=28 verdicts=28 abstained=0 stopped=0 quiet=0  gold: runs=28 verdicts=28 abstained=0 stopped=0 quiet=0
+  fp_gold_files          base: runs=28 verdicts=28 abstained=0 stopped=0 quiet=0  gold: runs=28 verdicts=28 abstained=0 stopped=0 quiet=0
+  reconstruction regimes pooled: {'base': {'runs': 445, 'abstained': 241, 'verdicts': 204}, 'gold': {'runs': 445, 'abstained': 270, 'verdicts': 172, 'stopped': 3}}
+  out of sample (the run whose traced real run gave the regime's footprint left out): {'base': {'verdicts': 51, 'quiet': 0}, 'gold': {'verdicts': 79, 'quiet': 0}}
+quiet disagreements of a reference run: none

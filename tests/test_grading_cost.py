@@ -1,4 +1,4 @@
-"""scripts/grading_cost.py on the committed raw results of the three runs on frozen harnesses
+"""scripts/grading_cost.py on the committed raw results of the four runs on frozen harnesses
 (results/data/dyn_*.tar.gz): it counts the runs and the answered runs scripts/abstention_kinds.py counts,
 in every regime; its medians are those results/grading_cost.md reports; and that file holds its tables."""
 import json
@@ -17,8 +17,9 @@ MEDIANS = {
     "out_devfrozen": (1.05, 1.00, 0.72),
     "out_heldout": (1.13, 1.01, 0.74),
     "out_heldout2": (1.09, 1.03, 0.93),
+    "out_heldout3": (1.14, 1.06, 0.77),
 }
-REAL_MEDIAN = {"out_devfrozen": 1.28, "out_heldout": 0.69, "out_heldout2": 1.02}
+REAL_MEDIAN = {"out_devfrozen": 1.28, "out_heldout": 0.69, "out_heldout2": 1.02, "out_heldout3": 1.33}
 
 
 def run(script, *args):

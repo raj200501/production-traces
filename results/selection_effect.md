@@ -18,23 +18,29 @@ correctness inside a task. A trainer that weights each task by its candidates ov
 removes the part due to how much each task is answered, but not the part due to tasks with none
 answered (with `fp_base` on held-out set 2 those tasks alone make −10.9 points, more than the whole
 part between tasks), and its weights scale the part within tasks too: with `fp_base` the weighted
-shift is −15.7, −20.1 and −13.1 points, with `fp_both_funcs` +2.4, +1.4 and −0.2. The part within
-tasks it cannot see, since it shows only in candidates that get no verdict.
+shift is −15.7, −20.1, −13.1 and +1.4 points, with `fp_both_funcs` +2.4, +1.4, −0.2 and +0.3. The
+part within tasks it cannot see, since it shows only in candidates that get no verdict.
 
 The first held-out protocol lists `analyze_dyn.py`'s other rates (the coverages by real verdict
 among them) and its selection-effect statistics, with these intervals, among the other numbers it
 gives. The third set's protocol, written after the second set's results were published, names the
 coverage by real verdict in `fp_both_funcs` and `trace_f0` (its measure 2) for the second and third
-sets, so for those two regimes it is fixed in advance for the third only. None of these numbers is
-among a protocol's primary measures.
+sets, so for those two regimes it is fixed in advance for the third only. On the third set
+`fp_both_funcs` answered 17 of the 22 correct candidates (77.3% [34.1, 100.0]) and 408 of the 621
+wrong ones (65.7% [56.1, 74.4]), and `trace_f0` none of its 3 correct candidates (0.0% [0.0, 84.2])
+and 16 of its 627 wrong ones (2.6% [0.0, 7.4]). None of these numbers is among a protocol's primary
+measures.
 
 What it shows:
 
 * **Whole functions from the base and gold runs (`fp_both_funcs`), the regime of the protocols'
   primary measures, barely tilt the reward:** the shift is +2.3 points [+1.1, +3.7] on the frozen
-  development run, +1.7 [+0.3, +3.2] on held-out set 1 and −0.3 [−5.6, +3.7] on held-out set 2:
-  slightly toward correct patches on the first two, whose intervals exclude zero, and
-  indistinguishable from zero on the third. Within tasks it is +2.2, +1.5 and +1.2 points.
+  development run, +1.7 [+0.3, +3.2] on held-out set 1, −0.3 [−5.6, +3.7] on held-out set 2 and +0.6
+  [−1.3, +2.5] on held-out set 3: slightly toward correct patches on the first two, whose intervals
+  exclude zero, and indistinguishable from zero on sets 2 and 3. Within tasks it is +2.2, +1.5, +1.2
+  and +0.2 points. On set 3 only 22 of the 643 candidates are correct, so its shift in points is not
+  comparable with the other runs'; there wrong candidates are answered 0.85 times as often as
+  correct ones [0.62, 1.87], an interval that includes 1.
 * **With the base footprint's lines alone (`fp_base`), the tilt is against correct patches on the
   development tasks and held-out set 1:** −5.0 [−8.8, −1.7] and −8.4 [−13.7, −3.7] points, almost
   entirely within tasks (−5.4 and −7.5), and on held-out set 1 wrong candidates are answered 1.41
@@ -43,7 +49,9 @@ What it shows:
   Adding the gold run's lines (`fp_both`) removed the tilt on the development tasks (+1.1 [−0.8,
   +3.3]; `fp_gold`, the gold run's lines alone, +2.5 [+0.2, +4.8]) but not on held-out set 1 (−6.1
   [−11.0, −1.8], −5.7 within tasks); on held-out set 2 it is −9.7 [−21.7, +1.9], again between
-  tasks.
+  tasks. On held-out set 3 the tilt with `fp_base` is toward correct patches, +2.6 [−0.5, +6.5], an
+  interval that includes zero, and it comes from which tasks are answered (+2.3 between tasks, +0.2
+  within); with `fp_both` it is +2.4 [−0.5, +6.3].
 * **Where it is within tasks, the records show why.** On the development tasks it is gaps: with the
   base footprint, 53% of the correct candidates' runs logged a `gap` (code the reconstruction
   lacks), against 39% of the wrong ones', and with the gold run's lines added, 37% against 35%, as
@@ -52,23 +60,31 @@ What it shows:
   `fp_base`, 56% against 45% with `fp_both`). On held-out set 2 the records do not separate correct
   from wrong within a task: the 12 correct candidates' runs that abstained with no gap logged all
   come from two tasks with six correct candidates and one wrong (`PyThaiNLP__pythainlp-399`,
-  `tobgu__pyrsistent-281`), in which `fp_base` answered no candidate.
+  `tobgu__pyrsistent-281`), in which `fp_base` answered no candidate. On held-out set 3 the part
+  within tasks is at most +0.2 points in every regime: only 2 tasks of that set have both a correct
+  and a wrong candidate.
 * Whole files (`fp_base_files`, `fp_gold_files`) shift it by at most 1.3 points, and the control by
-  at most 0.2 (on held-out set 1, from the 21 candidates its runs gave no verdict).
+  at most 0.2 on the first three runs (on held-out set 1, from the 21 candidates its runs gave no
+  verdict) and by −0.6 on held-out set 3, from its 6 abstentions, 4 of them correct candidates of
+  one task.
 
 On held-out set 2 the footprint regimes have 179 candidates in 28 tasks, against the control's 186
 in 29: the footprint runs of `reframe-hpc__reframe-2656` are degenerate (`footprint_degenerate`; see
 [method](../docs/method.md)), and every regime built from a degenerate footprint is left out of its
 task, as the held-out protocols say and `results/heldout2_report.txt` reports. Counted instead as 7
 abstentions, `fp_both_funcs` answers 157 of 186 candidates on that set (84%) and its shift is +0.4
-points.
+points. On held-out set 3 the gold run's footprint of `Parallel-in-Time__pySDC-235` is degenerate,
+so the five regimes built from it have 643 candidates, against 649 (`results/heldout3_report.txt`).
+Counted instead as 6 abstentions, `fp_both_funcs` answers 425 of 649 candidates on that set (65%)
+and its shift is still +0.6 points.
 
 The trace regimes answer too few candidates on the held-out sets for the shift to say much (every
 regime: `analyze_dyn.py`'s fidelity summaries, `results/*_fidelity.json`).
 
 ```
 python scripts/selection_table.py "development, frozen=results/devfrozen_fidelity.json" \
-  "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json"
+  "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json" \
+  "held-out set 3=results/heldout3_fidelity.json"
 ```
 
 | run | regime | answered | graded | correct answered, % | wrong answered, % | correct among all, % | correct among answered, % | shift, points / wrong-to-correct coverage |
@@ -100,6 +116,15 @@ python scripts/selection_table.py "development, frozen=results/devfrozen_fidelit
 | held-out set 2 | `fp_base_files` | 177 | 179 | 100.0 [87.7, 100.0] | 98.3 [84.6, 100.0] | 34.1 | 34.5 | +0.4 [0.0, +1.0] / 0.98 [0.96, 1.00] |
 | held-out set 2 | `fp_gold_files` | 177 | 179 | 100.0 [87.7, 100.0] | 98.3 [84.6, 100.0] | 34.1 | 34.5 | +0.4 [0.0, +1.0] / 0.98 [0.96, 1.00] |
 | held-out set 2 | `control_full` | 186 | 186 | 100.0 [88.1, 100.0] | 100.0 [88.1, 100.0] | 33.3 | 33.3 | 0.0 [0.0, 0.0] / 1.00 [1.00, 1.00] |
+| held-out set 3 | `fp_base_funcs` | 420 | 649 | 77.3 [34.1, 100.0] | 64.3 [54.7, 73.1] | 3.4 | 4.0 | +0.7 [-1.2, +2.6] / 0.83 [0.60, 1.85] |
+| held-out set 3 | `fp_both_funcs` | 425 | 643 | 77.3 [34.1, 100.0] | 65.7 [56.1, 74.4] | 3.4 | 4.0 | +0.6 [-1.3, +2.5] / 0.85 [0.62, 1.87] |
+| held-out set 3 | `fp_both_funcs_nofacts` | 306 | 643 | 36.4 [4.0, 81.8] | 48.0 [38.5, 57.6] | 3.4 | 2.6 | -0.8 [-4.1, +2.3] / 1.32 [0.52, 7.98] |
+| held-out set 3 | `fp_base` | 285 | 649 | 77.3 [34.1, 100.0] | 42.7 [33.5, 52.4] | 3.4 | 6.0 | +2.6 [-0.5, +6.5] / 0.55 [0.38, 1.23] |
+| held-out set 3 | `fp_gold` | 277 | 643 | 77.3 [34.1, 100.0] | 41.9 [32.6, 51.6] | 3.4 | 6.1 | +2.7 [-0.4, +7.0] / 0.54 [0.37, 1.23] |
+| held-out set 3 | `fp_both` | 292 | 643 | 77.3 [34.1, 100.0] | 44.3 [34.9, 54.0] | 3.4 | 5.8 | +2.4 [-0.5, +6.3] / 0.57 [0.39, 1.27] |
+| held-out set 3 | `fp_base_files` | 494 | 649 | 81.8 [38.3, 100.0] | 75.9 [67.0, 83.5] | 3.4 | 3.6 | +0.3 [-1.3, +1.6] / 0.93 [0.70, 1.81] |
+| held-out set 3 | `fp_gold_files` | 494 | 643 | 81.8 [38.3, 100.0] | 76.7 [67.7, 84.1] | 3.4 | 3.6 | +0.2 [-1.3, +1.6] / 0.94 [0.71, 1.77] |
+| held-out set 3 | `control_full` | 643 | 649 | 81.8 [38.3, 100.0] | 99.7 [96.2, 100.0] | 3.4 | 2.8 | -0.6 [-1.9, 0.0] / 1.22 [0.99, 2.33] |
 
 ## Where the tilt comes from
 
@@ -112,8 +137,8 @@ python -I scripts/abstention_kinds.py OUT/ results/<set>_tasks.json --tables ver
   --regimes fp_base,fp_gold,fp_both,fp_base_funcs,fp_both_funcs,fp_both_funcs_nofacts,fp_base_files,fp_gold_files,control_full
 ```
 
-`<set>_tasks.json` is `heldout_tasks.json` or `heldout2_tasks.json`, and for the development run
-`audit_tasks.json`.
+`<set>_tasks.json` is `heldout_tasks.json`, `heldout2_tasks.json` or `heldout3_tasks.json`, and for
+the development run `audit_tasks.json`.
 
 ### development, frozen (`77d100a`)
 
@@ -156,3 +181,17 @@ python -I scripts/abstention_kinds.py OUT/ results/<set>_tasks.json --tables ver
 | `fp_base_files` | 61 | 61 (100%) | 0 (0%) | 118 | 116 (98%) | 0 (0%) | +0.4: +0.2, +0.2 |
 | `fp_gold_files` | 61 | 61 (100%) | 0 (0%) | 118 | 116 (98%) | 0 (0%) | +0.4: +0.2, +0.2 |
 | `control_full` | 62 | 62 (100%) | 0 (0%) | 124 | 124 (100%) | 0 (0%) | 0.0: 0.0, 0.0 |
+
+### held-out set 3 (`23638ed`)
+
+| regime | correct candidates | answered | logged a gap | wrong candidates | answered | logged a gap | shift, points: between tasks, within tasks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `fp_base` | 22 | 17 (77%) | 5 (23%) | 627 | 268 (43%) | 182 (29%) | +2.6: +2.3, +0.2 |
+| `fp_gold` | 22 | 17 (77%) | 5 (23%) | 621 | 260 (42%) | 194 (31%) | +2.7: +2.5, +0.2 |
+| `fp_both` | 22 | 17 (77%) | 5 (23%) | 621 | 275 (44%) | 171 (28%) | +2.4: +2.2, +0.2 |
+| `fp_base_funcs` | 22 | 17 (77%) | 1 (5%) | 627 | 403 (64%) | 43 (7%) | +0.7: +0.5, +0.2 |
+| `fp_both_funcs` | 22 | 17 (77%) | 1 (5%) | 621 | 408 (66%) | 36 (6%) | +0.6: +0.4, +0.2 |
+| `fp_both_funcs_nofacts` | 22 | 8 (36%) | 0 (0%) | 621 | 298 (48%) | 25 (4%) | -0.8: -1.0, +0.2 |
+| `fp_base_files` | 22 | 18 (82%) | 0 (0%) | 627 | 476 (76%) | 0 (0%) | +0.3: +0.1, +0.1 |
+| `fp_gold_files` | 22 | 18 (82%) | 0 (0%) | 621 | 476 (77%) | 0 (0%) | +0.2: +0.1, +0.1 |
+| `control_full` | 22 | 18 (82%) | 0 (0%) | 627 | 625 (100%) | 0 (0%) | -0.6: -0.6, +0.1 |

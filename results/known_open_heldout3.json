@@ -1,0 +1,2121 @@
+{
+ "tasks": 145,
+ "with_dir_links": [],
+ "graded_candidates": 652,
+ "git_apply_refused": [
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "09d33d38ee4e0114772e55e5ef50c688",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "1d710c9b94bc267d5b8b1fdc6722e23f",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "a15853b12465e30cda2c9f6beeb24e0e",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "ac9d7d9fe018d9c397e54e5a511aa4eb",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "bed7ae4cc46ae14515c424f5846fc289",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "TomasTomecek__ansible-bender-82",
+   "candidate": "cf54d8a0a706e6fd5cb683f2688111e2",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "altair-viz__altair-1539",
+   "candidate": "040fde672d5e040d64a6ad438a471e57",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'altair/vega/vega-themes.zip' without full index line\nerror: altair/vega/vega-themes.zip: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "altair-viz__altair-1539",
+   "candidate": "a4b3ae5031680b3e5cb9ce36747ad43d",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'master.zip' without full index line\nerror: master.zip: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": false,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "30d5dd8262ca48983916cdee82c36015",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "335fffdd21aa37fa3d4a73f88aade02c",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "604baba7b0c8b3be29796d546cc41e5c",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "74cb081b321123b4ff9d3b9a62a4c2cb",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "9abefdf9533aedf33b125771521ca965",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_all": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "awelzel__flake8-gl-codeclimate-15",
+   "candidate": "cea45177195dc927a56f1a02b894ae03",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to '.eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: .eggs/setuptools_scm-8.1.0-py3.9.egg/setuptools_scm/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch ",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_all": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "dag-hammarskjold-library__dlx-227",
+   "candidate": "21ed09d5b66a84cc2569388b1dcb6c88",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'test.db' without full index line\nerror: test.db: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "eliben__pycparser-346",
+   "candidate": "61669276d5ef7a95446edb7f36b62c78",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'a.out' without full index line\nerror: a.out: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "eliben__pycparser-346",
+   "candidate": "a9295bba5b4b4607e8eb2eb5fe6be417",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'a.out' without full index line\nerror: a.out: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "eliben__pycparser-346",
+   "candidate": "b4480b44e6e0db1c6beaf1a52cae1c1e",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'a.out' without full index line\nerror: a.out: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "materialsvirtuallab__monty-635",
+   "candidate": "d3318b6b92fe0479d935ee919650053c",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'test_file.bz2.bz2' without full index line\nerror: test_file.bz2.bz2: patch does not apply\nerror: cannot apply binary patch to 'test_file.gz.gz' without full index line\nerror: test_file.gz.gz: patch does not apply\nerror: cannot apply binary patch to 'test_file.txt",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "spatial-image__spatial-image-20",
+   "candidate": "3ae60030d9881cc909efe72009c68990",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/spatial_image.cpython-39.pyc' without full index line\nerror: __pycache__/spatial_image.cpython-39.pyc: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "spatial-image__spatial-image-20",
+   "candidate": "4765d2032b152d4babd535eb324c0bea",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/spatial_image.cpython-39.pyc' without full index line\nerror: __pycache__/spatial_image.cpython-39.pyc: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "spatial-image__spatial-image-20",
+   "candidate": "49d6b8c51338eb7aa2fe38936dc7df91",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/spatial_image.cpython-39.pyc' without full index line\nerror: __pycache__/spatial_image.cpython-39.pyc: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "spatial-image__spatial-image-20",
+   "candidate": "847be8ae862121a937560227b5d8e582",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/spatial_image.cpython-39.pyc' without full index line\nerror: __pycache__/spatial_image.cpython-39.pyc: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "spatial-image__spatial-image-20",
+   "candidate": "f77e5931bebd82d918f70173eb9ead65",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/spatial_image.cpython-39.pyc' without full index line\nerror: __pycache__/spatial_image.cpython-39.pyc: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  }
+ ],
+ "off_position": [],
+ "unchecked": []
+}

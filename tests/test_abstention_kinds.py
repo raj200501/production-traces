@@ -1,4 +1,4 @@
-"""scripts/abstention_kinds.py on the committed raw results of the three runs on frozen harnesses
+"""scripts/abstention_kinds.py on the committed raw results of the four runs on frozen harnesses
 (results/data/dyn_*.tar.gz): the candidates each regime answers are the README's, the kinds are counted,
 the runs' endings, the split by real verdict and the tasks add up, and results/abstention_kinds.md,
 results/task_yield.md and the second table of results/selection_effect.md are the script's output."""
@@ -16,6 +16,7 @@ RUNS = [  # archive, the directory it unpacks into, task list
     ("dyn_devfrozen.tar.gz", "out_devfrozen", "audit_tasks.json"),
     ("dyn_heldout.tar.gz", "out_heldout", "heldout_tasks.json"),
     ("dyn_heldout2.tar.gz", "out_heldout2", "heldout2_tasks.json"),
+    ("dyn_heldout3.tar.gz", "out_heldout3", "heldout3_tasks.json"),
 ]
 
 # candidates, answered: trace_f0, fp_both_funcs, control_full (the README's table)
@@ -23,6 +24,7 @@ ANSWERED = {
     "out_devfrozen": {"trace_f0": (1241, 72), "fp_both_funcs": (1241, 1056), "control_full": (1241, 1241)},
     "out_heldout": {"trace_f0": (1016, 0), "fp_both_funcs": (1016, 816), "control_full": (1016, 995)},
     "out_heldout2": {"trace_f0": (186, 0), "fp_both_funcs": (179, 157), "control_full": (186, 186)},
+    "out_heldout3": {"trace_f0": (630, 16), "fp_both_funcs": (643, 425), "control_full": (649, 643)},
 }
 
 # trace_f0's abstained runs: no required test ran, of those an import failed, of those a gap; every
@@ -31,6 +33,7 @@ ENDED = {
     "out_devfrozen": (936, 924, 0, 233, 104),
     "out_heldout": (897, 894, 0, 119, 34),
     "out_heldout2": (153, 153, 0, 33, 11),
+    "out_heldout3": (529, 523, 0, 85, 22),
 }
 
 # fp_base by real verdict: correct, answered, logged a gap; wrong, answered, logged a gap
@@ -39,12 +42,14 @@ VERDICT = {
     "out_devfrozen": (624, 267, 331, 617, 323, 243),
     "out_heldout": (476, 136, 295, 540, 218, 259),
     "out_heldout2": (61, 19, 30, 118, 62, 53),
+    "out_heldout3": (22, 17, 5, 627, 268, 182),
 }
 # fp_base's shift in points, between tasks, within tasks (results/selection_effect.md)
 SHIFT = {
     "out_devfrozen": (-5.0, 0.4, -5.4),
     "out_heldout": (-8.4, -0.9, -7.5),
     "out_heldout2": (-10.6, -9.7, -0.9),
+    "out_heldout3": (2.6, 2.3, 0.2),
 }
 # tasks graded, with any candidate answered, with a correct and a wrong candidate, with one of each
 # answered, with the real verdict on one of each, with every candidate answered (results/task_yield.md)
@@ -53,6 +58,7 @@ TASKS = {
     "out_heldout": {"trace_f0": (100, 0, 100, 0, 0, 0), "fp_both_funcs": (100, 86, 100, 82, 80, 59),
                     "trace_f0_facts": (100, 2, 100, 2, 0, 2)},
     "out_heldout2": {"trace_f0": (29, 0, 29, 0, 0, 0), "fp_both_funcs": (28, 26, 28, 23, 23, 19)},
+    "out_heldout3": {"trace_f0": (113, 3, 2, 0, 0, 3), "fp_both_funcs": (117, 86, 2, 2, 2, 65)},
 }
 # runs in which some required tests had an outcome and others did not: one development candidate
 # (datadriventests__ddt-98 4d645319) in eight regimes
@@ -61,12 +67,14 @@ SOME_RAN = {
                       "fp_both_funcs_nofacts", "fp_base_files", "fp_gold_files"},
     "out_heldout": set(),
     "out_heldout2": set(),
+    "out_heldout3": set(),
 }
 FIDELITY = {"out_devfrozen": "devfrozen_fidelity.json", "out_heldout": "heldout_fidelity.json",
-            "out_heldout2": "heldout2_fidelity.json"}
+            "out_heldout2": "heldout2_fidelity.json", "out_heldout3": "heldout3_fidelity.json"}
 # regimes that answered any candidate: all 17 on the development tasks; on held-out set 1 all but
-# trace_f0; on held-out set 2 all but trace_f0, trace_f0_facts, trace_f1 and trace_s0
-ANSWERING = {"out_devfrozen": 17, "out_heldout": 16, "out_heldout2": 13}
+# trace_f0; on held-out set 2 all but trace_f0, trace_f0_facts, trace_f1 and trace_s0; on held-out
+# set 3 all but trace_s0
+ANSWERING = {"out_devfrozen": 17, "out_heldout": 16, "out_heldout2": 13, "out_heldout3": 16}
 SEL_REGIMES = ("fp_base,fp_gold,fp_both,fp_base_funcs,fp_both_funcs,fp_both_funcs_nofacts,fp_base_files,"
                "fp_gold_files,control_full")
 
@@ -152,12 +160,6 @@ def test_answered_and_kinds(tmp_path, archive, out_name, tasks):
             assert abs(mine[0] - theirs) < 1e-9 and abs(mine[1] + mine[2] - mine[0]) < 1e-9, name
             compared += 1
     assert compared == ANSWERING[out_name]
-    # the committed results files hold these tables
-    with open(os.path.join(ROOT, "results", "abstention_kinds.md")) as fh:
-        assert table in fh.read()
-    verdict = run(out, os.path.join(ROOT, "results", tasks), "--tables", "verdict", "--regimes", SEL_REGIMES)
-    with open(os.path.join(ROOT, "results", "selection_effect.md")) as fh:
-        assert verdict in fh.read()
     for name, want in TASKS[out_name].items():
         a = agg[name]
         assert (a["tasks"], a["tasks"] - a["tasks_all_abstained"], a["tasks_both"], a["tasks_both_answered"],
@@ -168,6 +170,12 @@ def test_answered_and_kinds(tmp_path, archive, out_name, tasks):
     # the control answers every candidate with the real verdict wherever it answers one of each
     c = agg["control_full"]
     assert c["tasks_both_right"] == c["tasks_both_answered"]
+    # the committed results files hold these tables, each run's in its own section
+    with open(os.path.join(ROOT, "results", "abstention_kinds.md")) as fh:
+        assert table in fh.read()
+    verdict = run(out, os.path.join(ROOT, "results", tasks), "--tables", "verdict", "--regimes", SEL_REGIMES)
+    with open(os.path.join(ROOT, "results", "selection_effect.md")) as fh:
+        assert verdict in fh.read()
     yield_table = run(out, os.path.join(ROOT, "results", tasks), "--tables", "tasks")
     with open(os.path.join(ROOT, "results", "task_yield.md")) as fh:
         assert yield_table in fh.read()

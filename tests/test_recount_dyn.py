@@ -1,4 +1,4 @@
-"""The committed raw results of the three runs on frozen harnesses (results/data/dyn_*.tar.gz) give,
+"""The committed raw results of the four runs on frozen harnesses (results/data/dyn_*.tar.gz) give,
 recounted by scripts/recount_dyn.py (which shares no code with the harness or its analysis), the
 verdicts and silent errors the committed reports give."""
 import json
@@ -15,6 +15,7 @@ RUNS = [  # archive, the directory it unpacks into, task list, report
     ("dyn_devfrozen.tar.gz", "out_devfrozen", "audit_tasks.json", "devfrozen_report.json"),
     ("dyn_heldout.tar.gz", "out_heldout", "heldout_tasks.json", "heldout_report.json"),
     ("dyn_heldout2.tar.gz", "out_heldout2", "heldout2_tasks.json", "heldout2_report.json"),
+    ("dyn_heldout3.tar.gz", "out_heldout3", "heldout3_tasks.json", "heldout3_report.json"),
 ]
 
 
@@ -25,6 +26,7 @@ REFERENCE = {
     "out_devfrozen": (828, 0, 746, 0),
     "out_heldout": (673, 0, 572, 19),
     "out_heldout2": (204, 0, 172, 0),
+    "out_heldout3": (701, 0, 740, 0),
 }
 
 # by task, each task one trial, over the reconstruction regimes: tasks with a silent false accept of those
@@ -42,17 +44,21 @@ BY_TASK = {
     "out_heldout2": {"false_accept": (0, 28), "false_reject": (0, 28), "gold_quiet_reject": (0, 28),
                      "base_quiet_accept": (0, 28), "gold_quiet_reject_out_of_sample": (0, 28),
                      "base_quiet_accept_out_of_sample": (0, 28)},
+    "out_heldout3": {"false_accept": (0, 95), "false_reject": (0, 6), "gold_quiet_reject": (0, 120),
+                     "base_quiet_accept": (0, 92), "gold_quiet_reject_out_of_sample": (0, 118),
+                     "base_quiet_accept_out_of_sample": (0, 92)},
 }
 # verdicts and silent errors of the regimes built from traces (trace_*, stitch_*) and from footprints (fp_*)
 GROUPS = {"out_devfrozen": ((1007, 0), (7854, 1)), "out_heldout": ((327, 26), (5521, 60)),
-          "out_heldout2": ((28, 0), (1084, 0))}
+          "out_heldout2": ((28, 0), (1084, 0)), "out_heldout3": ((190, 0), (3289, 0))}
 # the reference runs out of sample (not the run whose traced real run gave the regime's footprint):
 # base verdicts, quiet; gold verdicts, quiet
 OUT_OF_SAMPLE = {"out_devfrozen": (251, 0, 363, 0), "out_heldout": (179, 0, 278, 12),
-                 "out_heldout2": (51, 0, 79, 0)}
+                 "out_heldout2": (51, 0, 79, 0), "out_heldout3": (194, 0, 335, 0)}
 # candidate runs whose abstention rests only on pytest's fixture probe (all records known), how many of
 # their verdicts would differ from the real one, and those undecided (5 examples, all the probe)
-PROBE = {"out_devfrozen": (226, 0, 42), "out_heldout": (174, 0, 30), "out_heldout2": (19, 0, 7)}
+PROBE = {"out_devfrozen": (226, 0, 42), "out_heldout": (174, 0, 30), "out_heldout2": (19, 0, 7),
+         "out_heldout3": (95, 0, 16)}
 
 
 def recount(tmp_path, archive, out_name, tasks):
@@ -76,6 +82,8 @@ def recount(tmp_path, archive, out_name, tasks):
 def test_recount_gives_the_reports_counts(tmp_path, archive, out_name, tasks, report):
     mine = recount(tmp_path, archive, out_name, tasks)
     rep = json.load(open(os.path.join(ROOT, "results", report)))
+    if isinstance(rep, list):  # set 3's report holds set 2's block beside its own: this run's block
+        (rep,) = [r for r in rep if r["task_list"]["path"] == "results/" + tasks]
     allr, ctrl = rep["silent_all_reconstructions"], rep["silent_control_full"]
     pooled = mine["pooled"]
     assert pooled.get("verdicts", 0) == allr["verdicts"]
@@ -135,6 +143,15 @@ def test_recount_gives_the_reports_counts(tmp_path, archive, out_name, tasks, re
         # (reframe-hpc__reframe-2656 has none: only trace and stitch regimes, which all abstain)
         assert len(mine["by_task_without"]["touched"]["left_out"]) == 6
         assert mine["by_task_without"]["touched"]["gold_quiet_reject"]["n"] == 22
+    if out_name == "out_heldout3":  # 14 of the third set's 15 tasks of the list related have a
+        # verdict, and 39 of its 46 of the list touched: 4 were not graded, and in 3 every run
+        # counted logged a main-tier record (iterative__shtab-166, Parallel-in-Time__pySDC-235,
+        # flyingcircusio__batou-427)
+        w = mine["by_task_without"]
+        assert (len(w["related"]["left_out"]), len(w["touched"]["left_out"])) == (14, 39)
+        # item 5 (c), out of sample, without each list
+        assert (w["related"]["gold_quiet_reject_out_of_sample"]["n"],
+                w["touched"]["gold_quiet_reject_out_of_sample"]["n"]) == (104, 80)
 
 
 def test_the_exact_interval_is_clopper_pearsons():
@@ -145,7 +162,8 @@ def test_the_exact_interval_is_clopper_pearsons():
     finally:
         sys.path.pop(0)
     beta = pytest.importorskip("scipy.stats").beta
-    for k, n in [(0, 28), (0, 145), (1, 96), (6, 97), (7, 98), (3, 10), (10, 10), (0, 1), (86, 5848)]:
+    for k, n in [(0, 28), (0, 145), (0, 99), (0, 118), (1, 96), (6, 97), (7, 98), (3, 10), (10, 10), (0, 1),
+                 (86, 5848)]:
         lo, hi = recount_dyn.exact_interval(k, n)
         want_lo = 0.0 if k == 0 else beta.ppf(0.025, k, n - k + 1)
         want_hi = 1.0 if k == n else beta.ppf(0.975, k + 1, n - k)

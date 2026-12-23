@@ -1,4 +1,4 @@
-"""scripts/reference_check.py on the committed raw results of the three runs on frozen harnesses
+"""scripts/reference_check.py on the committed raw results of the four runs on frozen harnesses
 (results/data/dyn_*.tar.gz): before either check its verdicts and silent errors are the reports' in every
 regime (results/*_fidelity.json); what the check and the strict check keep is what
 results/reference_check.md reports; and that file holds the script's tables."""
@@ -14,7 +14,7 @@ from test_abstention_kinds import RUNS, unpack
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FIDELITY = {"out_devfrozen": "devfrozen_fidelity.json", "out_heldout": "heldout_fidelity.json",
-            "out_heldout2": "heldout2_fidelity.json"}
+            "out_heldout2": "heldout2_fidelity.json", "out_heldout3": "heldout3_fidelity.json"}
 
 # over the 16 reconstruction regimes: reconstructions, verdicts, silent errors; the same kept by the
 # check; the same kept by the strict check
@@ -22,12 +22,14 @@ POOLED = {
     "out_devfrozen": (1664, 8861, 1, 1664, 8861, 1, 715, 8109, 1),
     "out_heldout": (1600, 5848, 86, 1581, 5670, 1, 539, 5212, 1),
     "out_heldout2": (445, 1112, 0, 445, 1112, 0, 172, 1058, 0),
+    "out_heldout3": (1818, 3479, 0, 1818, 3479, 0, 595, 3016, 0),
 }
 # tasks with a silent error, of those with a verdict: before the checks, after the check, after the strict one
 TASKS = {
     "out_devfrozen": (1, 104, 1, 104, 1, 99),
     "out_heldout": (7, 97, 1, 96, 1, 94),
     "out_heldout2": (0, 28, 0, 28, 0, 28),
+    "out_heldout3": (0, 99, 0, 99, 0, 88),
 }
 KEYS = ("pairs", "verdicts", "silent", "pairs_check", "verdicts_check", "silent_check",
         "pairs_strict", "verdicts_strict", "silent_strict")

@@ -8,9 +8,11 @@ dirgap, pathgap), and so on.
 It reads `scripts/dyn_run.py`'s results the way `scripts/recount_dyn.py` does, with its rules: the
 tasks graded (stage done), the candidates with a real verdict (a real run not stopped, not reading the
 real checkout, and the verdict most of its real runs gave), the regimes not left out of a task (a
-degenerate or blind footprint), and a listing in the whole-repository control being no gap. A run's
-`hits` hold every record kind it logged and how often, so the counts below are complete; a run can log
-several kinds, and is counted once under each.
+degenerate or blind footprint), and a listing in the whole-repository control being no gap. Every
+table counts those candidates, or the tasks that have one in the regime, so a task graded in which no
+candidate has a real verdict (one whose candidates the real checkout could not take, say) counts in
+none. A run's `hits` hold every record kind it logged and how often, so the counts below are
+complete; a run can log several kinds, and is counted once under each.
 
 Four tables, chosen with ``--tables`` (default ``kinds,ended``):
 
@@ -27,10 +29,11 @@ Four tables, chosen with ``--tables`` (default ``kinds,ended``):
   *between tasks* is the shift there would be if, within each task, the candidates answered held
   correct patches in the task's own proportion: it comes from which tasks are answered, and how
   much. The part *within tasks* is the rest: abstaining that depends on correctness inside a task.
-- ``tasks``: per regime, the tasks graded, those in which it answered any candidate, those with a
-  correct and a wrong candidate, those in which it answered one of each, and those in which it gave
-  the real verdict on one of each (a correct candidate passed and a wrong one failed): an
-  environment that can tell a fix from a failure (`results/task_yield.md`).
+- ``tasks``: per regime, the tasks graded that have a candidate with a real verdict there (the
+  column "tasks graded"), those in which it answered any candidate, those with a correct and a wrong
+  candidate, those in which it answered one of each, those in which it gave the real verdict on one
+  of each (a correct candidate passed and a wrong one failed: an environment that can tell a fix
+  from a failure, `results/task_yield.md`), and those in which it answered every candidate.
 
 usage: python -I scripts/abstention_kinds.py OUT_DIR TASK_LIST [--regimes R,R,...]
            [--tables kinds,ended,verdict,tasks] [--json FILE]

@@ -1,0 +1,42 @@
+== OUT_HELDOUT2
+task list results/heldout2_tasks.json: 32 tasks, 32 with a result
+tasks: 29 graded of 32 attempted; left out as the protocol allows: 2 did not install ['click-contrib__sphinx-click-94', 'duosecurity__duo_client_python-86'], 1 did not reproduce ['commitizen-tools__commitizen-497'], 0 whose real base or gold run the harness stopped []
+candidates: 186 candidate patches (62 pass in the real repository; 0 more left out, the real checkout could not take them; 0 more left out, their real run was stopped by the timeout or the storm guard before every required test had an outcome)
+   0 more left out, their real runs made again did not mostly give the verdict of the one graded (nondeterministic ground truth; every real verdict)
+interpreters: {'3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]': 29}
+left out (degenerate footprint): 9 task-regimes [['reframe-hpc__reframe-2656', 'fp_base'], ['reframe-hpc__reframe-2656', 'fp_gold'], ['reframe-hpc__reframe-2656', 'fp_both'], ['reframe-hpc__reframe-2656', 'fp_base+trace_f0'], ['reframe-hpc__reframe-2656', 'fp_base_funcs'], ['reframe-hpc__reframe-2656', 'fp_both_funcs'], ['reframe-hpc__reframe-2656', 'fp_both_funcs_nofacts'], ['reframe-hpc__reframe-2656', 'fp_base_files'], ['reframe-hpc__reframe-2656', 'fp_gold_files']]
+left out (a footprint that could not see what C code or another program read): 0 task-regimes []
+runs that touched the real checkout: 0
+candidate runs stopped by the timeout or the storm guard before every required test had an outcome: 18 (no verdict under 1 and 2, rejected under 3 and 4) {'fp_base': 6, 'fp_gold': 6, 'fp_both': 6}
+1. silent errors, all reconstruction regimes: 0/1112 verdicts (FR 0, FA 0) rate 0.0000 [0.0000, 0.1234]; tasks with any 0 of the 28 given a verdict 0.0000 [0.0000, 0.1234]
+   not counted: 0 wrong verdicts of a reconstruction whose runs, made again, mostly gave the real verdict, which held (draws of the reconstruction; FR 0, FA 0) in tasks []
+   not counted: 0 wrong verdicts whose real verdict varied when dyn_run made both runs again, the two mostly giving the same one (nondeterministic ground truth; FR 0, FA 0) in tasks []
+   control_full (the full repository): 0/186
+   fp_both_funcs: 0/157 0.0000 [0.0000, 0.1323] over the 26 of 28 graded tasks given a verdict (1 more left out: a degenerate footprint); tasks with any 0 of 26 0.0000 [0.0000, 0.1323]
+   trace_f0: 0/0 nan [nan, nan] over the 0 of 29 graded tasks given a verdict; tasks with any 0 of 0 nan [nan, nan]
+2. coverage fp_both_funcs: 157/179 0.8771 [0.6978, 0.9699]
+2. coverage trace_f0: 0/186 0.0000 [0.0000, 0.1194]
+3. strict false rejects trace_f0: 58/62 0.9355 [0.7785, 1.0000]
+4. validated pipeline trace_f0: keeps 2 environments; accepts 0/7 wrong patches 0.0000 [0.0000, 0.8419] in 0 tasks
+   rejected under 3 and 4 whatever their tests gave, in trace_f0: 0 candidate runs the reconstruction refused (patchfail), 0 stopped by the timeout or the storm guard before every required test had an outcome
+== OUT_HELDOUT3
+task list results/heldout3_tasks.json: 145 tasks, 145 with a result
+tasks: 123 graded of 145 attempted; left out as the protocol allows: 10 did not install ['abs-tudelft__vhdeps-21', 'cloudevents__sdk-python-72', 'codingjoe__django-stdimage-293', 'jamielennox__requests-mock-116', 'kytos__kytos-1163', 'marrink-lab__vermouth-martinize-280', 'pckroon__pysmiles-28', 'redhat-cip__hardware-189', 'steemit__hivemind-255', 'yukinarit__pyserde-487'], 12 did not reproduce ['Zepmanbc__creopyson-2', 'davidchall__topas2numpy-13', 'dedupeio__dedupe-837', 'eWaterCycle__era5cli-102', 'enowars__enochecker-82', 'google__latexify_py-143', 'jpetrucciani__hubspot3-78', 'jupyterhub__nativeauthenticator-49', 'lebrice__SimpleParsing-50', 'leonardt__ast_tools-80', 'nipype__pydra-222', 'physiopy__phys2bids-193'], 0 whose real base or gold run the harness stopped []
+candidates: 649 candidate patches (22 pass in the real repository; 27 more left out, the real checkout could not take them; 3 more left out, their real run was stopped by the timeout or the storm guard before every required test had an outcome: [['litl__backoff-161', '1751ac011b346646cade14483705352f', 'timeout'], ['litl__backoff-161', 'be6cd28754f8f9d35c7cb9676553b180', 'timeout'], ['litl__backoff-161', 'fc006588535a860efed1cce64bce3037', 'timeout']])
+   0 more left out, their real runs made again did not mostly give the verdict of the one graded (nondeterministic ground truth; every real verdict)
+interpreters: {'3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]': 123}
+left out (degenerate footprint): 5 task-regimes [['Parallel-in-Time__pySDC-235', 'fp_gold'], ['Parallel-in-Time__pySDC-235', 'fp_both'], ['Parallel-in-Time__pySDC-235', 'fp_both_funcs'], ['Parallel-in-Time__pySDC-235', 'fp_both_funcs_nofacts'], ['Parallel-in-Time__pySDC-235', 'fp_gold_files']]
+left out (a footprint that could not see what C code or another program read): 0 task-regimes []
+runs that touched the real checkout: 0
+candidate runs stopped by the timeout or the storm guard before every required test had an outcome: 0
+1. silent errors, all reconstruction regimes: 0/3479 verdicts (FR 0, FA 0) rate 0.0000 [0.0000, 0.0366]; tasks with any 0 of the 99 given a verdict 0.0000 [0.0000, 0.0366]
+   not counted: 0 wrong verdicts of a reconstruction whose runs, made again, mostly gave the real verdict, which held (draws of the reconstruction; FR 0, FA 0) in tasks []
+   not counted: 0 wrong verdicts whose real verdict varied when dyn_run made both runs again, the two mostly giving the same one (nondeterministic ground truth; FR 0, FA 0) in tasks []
+   control_full (the full repository): 0/643
+   fp_both_funcs: 0/425 0.0000 [0.0000, 0.0420] over the 86 of 122 graded tasks given a verdict (1 more left out: a degenerate footprint); tasks with any 0 of 86 0.0000 [0.0000, 0.0420]
+   trace_f0: 0/16 0.0000 [0.0000, 0.7076] over the 3 of 118 graded tasks given a verdict; tasks with any 0 of 3 0.0000 [0.0000, 0.7076]
+2. coverage fp_both_funcs: 425/643 0.6610 [0.5677, 0.7459]
+2. coverage trace_f0: 16/630 0.0254 [0.0000, 0.0740]
+3. strict false rejects trace_f0: 3/3 1.0000 [0.1581, 1.0000]
+4. validated pipeline trace_f0: keeps 8 environments; accepts 0/46 wrong patches 0.0000 [0.0000, 0.3694] in 0 tasks
+   rejected under 3 and 4 whatever their tests gave, in trace_f0: 8 candidate runs the reconstruction refused (patchfail), 0 stopped by the timeout or the storm guard before every required test had an outcome

@@ -17,11 +17,12 @@ A candidate's verdict in a dropped reconstruction becomes an abstention.
 either check are the reports'. `scripts/dyn_run.py` already runs both reference runs in every
 regime, so the figures below need no new run.
 
-**When it was written.** This is a reading of the three runs on frozen harnesses after the fact. A
-reviewer pointed out that every silent false reject on held-out set 1 fell where the reconstruction
-also rejected the gold patch with nothing logged. The script and these figures were committed before
-the third held-out set's results were read. Its figures on that set, to be reported with them, test
-the check on results it was not fitted to. The set's protocol does not name them.
+**When it was written.** On the first three runs on frozen harnesses this is a reading after the
+fact. A reviewer pointed out that every silent false reject on held-out set 1 fell where the
+reconstruction also rejected the gold patch with nothing logged. The script and its figures on those
+three runs were committed (`0136a69`) before the third held-out set's results were read, so on that
+set the check was fixed in advance. What is said below of the third set was written after its
+results were read, the rest before. The set's protocol does not name these figures.
 
 What it shows:
 
@@ -31,13 +32,16 @@ What it shows:
   (`fp_gold_files`, [cause F](heldout_causes.md#f-a-flaky-test-flake8)). By task, 1 of the 96 tasks
   still given a verdict has a silent error, against 7 of 97 before.
 * **The strict check removes no further error and costs more verdicts.** It also leaves that one
-  error, but keeps 89% of set 1's verdicts, 92% of the development run's and 95% of set 2's. The
-  reconstructions it drops beyond the check's are those whose reference runs abstained or were
-  stopped, and they held no silent error.
-* **On the development tasks and held-out set 2 the check drops nothing.** No reference run got a
-  wrong verdict there. Set 2 had no silent error. The development run's one silent error, from a
-  test that downloads a file over the network ([devfrozen_run.txt](devfrozen_run.txt)), is in a
-  reconstruction in which the gold patch passed, so neither check removes it.
+  error, but keeps 89% of set 1's verdicts, 92% of the development run's, 95% of set 2's and 87% of
+  set 3's (3,016 of 3,479, in 595 of its 1,818 reconstructions). The reconstructions it drops beyond
+  the check's are those whose reference runs abstained or were stopped, and they held no silent
+  error.
+* **On the development tasks and held-out sets 2 and 3 the check drops nothing.** No reference run
+  got a wrong verdict there. Sets 2 and 3 had no silent error, so the third set, on which the check
+  was fixed in advance, does not test whether it catches errors: it had none to catch. The
+  development run's one silent error, from a test that downloads a file over the network
+  ([devfrozen_run.txt](devfrozen_run.txt)), is in a reconstruction in which the gold patch passed,
+  so neither check removes it.
 * **What it does not catch.** A reconstruction that fails only for some candidates, or a test that
   fails once at random, passes the check. On set 1 all five harness holes behind the false rejects
   also made the gold patch fail, but a hole that touched only code the gold patch does not reach
@@ -127,3 +131,28 @@ Tasks with a silent error, of those with a verdict: 7 of 97 before the checks,
 
 Tasks with a silent error, of those with a verdict: 0 of 28 before the checks,
 0 of 28 after the check, 0 of 28 after the strict check.
+
+## Held-out set 3, frozen harness `23638ed`
+
+| regime | reconstructions | verdicts; silent errors (false rejects, false accepts) | the check: reconstructions kept; verdicts kept; silent errors | the strict check: reconstructions kept; verdicts kept; silent errors |
+|---|---|---|---|---|
+| `trace_f0` | 118 | 16; 0 (0, 0) | 118; 16 (100%); 0 (0, 0) | 3; 16 (100%); 0 (0, 0) |
+| `trace_f0_facts` | 118 | 16; 0 (0, 0) | 118; 16 (100%); 0 (0, 0) | 3; 16 (100%); 0 (0, 0) |
+| `trace_f1` | 116 | 23; 0 (0, 0) | 116; 23 (100%); 0 (0, 0) | 4; 22 (96%); 0 (0, 0) |
+| `trace_s0` | 5 | 0; 0 (0, 0) | 5; 0 (–); 0 (0, 0) | 0; 0 (–); 0 (0, 0) |
+| `trace_f0_files` | 118 | 32; 0 (0, 0) | 118; 32 (100%); 0 (0, 0) | 8; 32 (100%); 0 (0, 0) |
+| `stitch_all` | 123 | 46; 0 (0, 0) | 123; 46 (100%); 0 (0, 0) | 9; 45 (98%); 0 (0, 0) |
+| `stitch_files` | 123 | 57; 0 (0, 0) | 123; 57 (100%); 0 (0, 0) | 14; 56 (98%); 0 (0, 0) |
+| `fp_base` | 123 | 285; 0 (0, 0) | 123; 285 (100%); 0 (0, 0) | 36; 183 (64%); 0 (0, 0) |
+| `fp_gold` | 122 | 277; 0 (0, 0) | 122; 277 (100%); 0 (0, 0) | 42; 214 (77%); 0 (0, 0) |
+| `fp_both` | 122 | 292; 0 (0, 0) | 122; 292 (100%); 0 (0, 0) | 45; 227 (78%); 0 (0, 0) |
+| `fp_base+trace_f0` | 118 | 296; 0 (0, 0) | 118; 296 (100%); 0 (0, 0) | 42; 208 (70%); 0 (0, 0) |
+| `fp_base_funcs` | 123 | 420; 0 (0, 0) | 123; 420 (100%); 0 (0, 0) | 68; 347 (83%); 0 (0, 0) |
+| `fp_both_funcs` | 122 | 425; 0 (0, 0) | 122; 425 (100%); 0 (0, 0) | 79; 407 (96%); 0 (0, 0) |
+| `fp_both_funcs_nofacts` | 122 | 306; 0 (0, 0) | 122; 306 (100%); 0 (0, 0) | 58; 295 (96%); 0 (0, 0) |
+| `fp_base_files` | 123 | 494; 0 (0, 0) | 123; 494 (100%); 0 (0, 0) | 92; 474 (96%); 0 (0, 0) |
+| `fp_gold_files` | 122 | 494; 0 (0, 0) | 122; 494 (100%); 0 (0, 0) | 92; 474 (96%); 0 (0, 0) |
+| all 16 reconstruction regimes | 1,818 | 3,479; 0 (0, 0) | 1,818; 3,479 (100%); 0 (0, 0) | 595; 3,016 (87%); 0 (0, 0) |
+
+Tasks with a silent error, of those with a verdict: 0 of 99 before the checks,
+0 of 99 after the check, 0 of 88 after the strict check.

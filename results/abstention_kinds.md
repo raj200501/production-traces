@@ -4,16 +4,20 @@ For each regime, the candidates the abstaining grader answers, and for the rest 
 main-tier record their runs logged, or the stop that ended them: mostly what the reconstruction
 lacked when it declined. Two kinds are limits of the harness rather than of the reconstruction
 (`child`, `leak`), and so is `patchfail` where the patch holds a part the harness does not apply (a
-link, in 17 runs on held-out set 1); in its other 11 runs (6 on the development tasks, 5 on held-out
-set 1) the patch creates a file that the reconstruction holds from a trace and the real repository
-lacks. On held-out set 1 those three kinds make all 21 of the whole-repository control's
-abstentions. A second table says how those runs ended: before any required test had an outcome,
-after every one had, or, for one development candidate in eight regimes, after some.
+link, in 17 runs on held-out set 1; a submodule, in 16 on held-out set 3); in its other 42 runs (6
+on the development tasks, 5 on held-out set 1, 31 on held-out set 3) the patch creates a file that
+the reconstruction holds from a trace and the real repository lacks. On held-out set 1 those three
+kinds make all 21 of the whole-repository control's abstentions; on held-out set 3 the control's 6
+abstentions are the run whose patch holds that submodule and 5 runs that logged `datagap` alone, in
+two tasks. A second table says how those runs ended: before any required test had an outcome, after
+every one had, or, for one development candidate in eight regimes, after some.
 `scripts/abstention_kinds.py` reads `scripts/dyn_run.py`'s raw results with
 `scripts/recount_dyn.py`'s rules (the tasks graded, the candidates with a real verdict, the regimes
-not left out of a task; a listing is no gap in the control). A run's `hits` hold every kind it
-logged, so the counts are complete; a run that logged several kinds counts once under each. No
-protocol named these counts in advance: they are a reading of the published results after the fact.
+not left out of a task; a listing is no gap in the control), and counts those candidates, so a task
+graded in which no candidate has a real verdict counts in neither table (5 of held-out set 3's 123,
+whose candidates the real checkout could not take). A run's `hits` hold every kind it logged, so the
+counts are complete; a run that logged several kinds counts once under each. No protocol named these
+counts in advance: they are a reading of the published results after the fact.
 
 The kinds ([method](../docs/method.md), [soundness contract](../docs/soundness.md)):
 
@@ -36,45 +40,50 @@ The kinds ([method](../docs/method.md), [soundness contract](../docs/soundness.m
 What it shows:
 
 * **From one failed trace, most abstaining runs never start a required test.** With `trace_f0` the
-  grader answered 6% of the development candidates and none on either held-out set. In 80% of its
-  abstentions on the development tasks (936 of 1,169), 88% on held-out set 1 (897 of 1,016) and 82%
-  on held-out set 2 (153 of 186), no required test had an outcome, and in nearly all of them an
-  import failed (924, 894 and 153 runs: pytest's collection error, or an `ImportError` raised by a
-  `conftest.py` or a plugin). None of these runs logged a `gap`. A failed trace shows the code its
-  agent read and edited, not the module-level code the tests import: the names it binds, the
-  packages' `__init__.py`, the modules the agent never opened. A test module whose imports fail runs
-  none of its tests. The other abstaining runs (233, 119 and 33) ran every required test and
-  abstained on records logged as they ran: on the development tasks and held-out set 1 most often a
-  lookup of a name the trace did not show (`undef`, `undef_out`), on held-out set 2 most often a
-  package whose `__init__.py` is unknown (`nsinit`, 27 of 33). The static facts of the files the
-  trace saw (`trace_f0_facts`) do not change this (6%, 2% and 0% answered).
-* **With the verifier footprint, gaps become the largest kind.** With whole functions from the base
-  and gold runs and their facts (`fp_both_funcs`), most abstaining runs ran their tests on the
-  development tasks and held-out set 1 (86% and 77%), and a `gap` is in 73 of the 185 abstentions
-  (39%), 106 of 200 (53%) and 13 of 22 (59%), beside lookups (`undef`, `undef_out`) and, on the
-  development tasks and held-out set 1, data gaps (`datagap`). Not all of those gaps are code only a
-  candidate reaches: in the same reconstruction the base and gold runs themselves log a gap in 3, 10
-  and 2 tasks, and 24 of the 73, 61 of the 106 and 8 of the 13 candidates' runs logged a gap at a
-  place one of those runs logged too: code those runs reach in the reconstruction that their own
-  footprints left out. On held-out set 2, 17 of the 22 abstaining runs, in 5 tasks, still ran no
-  required test.
+  grader answered 6% of the development candidates, none on held-out sets 1 and 2, and 3% on
+  held-out set 3 (16 of 630). In 80% of its abstentions on the development tasks (936 of 1,169), 88%
+  on held-out set 1 (897 of 1,016), 82% on held-out set 2 (153 of 186) and 86% on held-out set 3
+  (529 of 614), no required test had an outcome, and in nearly all of them an import failed (924,
+  894, 153 and 523 runs: pytest's collection error, or an `ImportError` raised by a `conftest.py` or
+  a plugin). None of these runs logged a `gap`. A failed trace shows the code its agent read and
+  edited, not the module-level code the tests import: the names it binds, the packages'
+  `__init__.py`, the modules the agent never opened. A test module whose imports fail runs none of
+  its tests. The other abstaining runs (233, 119, 33 and 85) ran every required test and abstained
+  on records logged as they ran: on the development tasks and held-out sets 1 and 3 most often a
+  lookup of a name the trace did not show (`undef`, `undef_out`; in 79 of the 85 on set 3), on
+  held-out set 2 most often a package whose `__init__.py` is unknown (`nsinit`, 27 of 33). The
+  static facts of the files the trace saw (`trace_f0_facts`) do not change this (6%, 2%, 0% and 3%
+  answered).
+* **With the verifier footprint, gaps become the largest kind, except on held-out set 3.** With
+  whole functions from the base and gold runs and their facts (`fp_both_funcs`), most abstaining
+  runs ran their tests on the development tasks and held-out sets 1 and 3 (86%, 77% and 62%), and a
+  `gap` is in 73 of the 185 abstentions (39%), 106 of 200 (53%), 13 of 22 (59%) and 37 of 218 (17%),
+  beside lookups (`undef`, `undef_out`) and, on the development tasks and held-out sets 1 and 3,
+  data gaps (`datagap`). Not all of those gaps are code only a candidate reaches: in the same
+  reconstruction the base and gold runs themselves log a gap in 3, 10, 2 and 7 tasks, and 24 of the
+  73, 61 of the 106, 8 of the 13 and 23 of the 37 candidates' runs logged a gap at a place one of
+  those runs logged too: code those runs reach in the reconstruction that their own footprints left
+  out. On held-out set 2, 17 of the 22 abstaining runs, in 5 tasks, still ran no required test. On
+  held-out set 3 the largest kind is `undef_out`, in 142 of the 218: all are wrong candidates' runs,
+  and 128 of them, in 26 tasks, fail on a name the base run fails on too.
 * **What static facts buy is the lookups.** Without them (`fp_both_funcs_nofacts`) `undef` is logged
-  in 460 of 514, 486 of 568 and 89 of 93 abstentions: lookups, in a partial module, of names that
-  lines the reconstruction lacks could bind. The facts say which names those lines bind, and with
-  them the grader answers 85%, 80% and 88% of the candidates instead of 59%, 44% and 48%.
+  in 460 of 514, 486 of 568, 89 of 93 and 275 of 337 abstentions: lookups, in a partial module, of
+  names that lines the reconstruction lacks could bind. The facts say which names those lines bind,
+  and with them the grader answers 85%, 80%, 88% and 66% of the candidates instead of 59%, 44%, 48%
+  and 48%.
 
 ```
 python -I scripts/abstention_kinds.py OUT/ results/<set>_tasks.json
 ```
 
-over the raw results in `results/data/` (`<set>_tasks.json` is `heldout_tasks.json` or
-`heldout2_tasks.json`, and for the development run `audit_tasks.json`). In the first table each
-kind's count is followed, in brackets, by the runs that logged that kind alone; a stopped run is one
-stopped by the timeout or the storm guard before every required test had an outcome. In the second,
-a task is counted when one or more of its runs ended that way, and an import failed when the run's
-output carries `dyn_run.py`'s tag for pytest's collection error (`collect_error`), an `ImportError`
-or a `ModuleNotFoundError`; the last column counts the runs in which some required tests had an
-outcome and others did not.
+over the raw results in `results/data/` (`<set>_tasks.json` is `heldout_tasks.json`,
+`heldout2_tasks.json` or `heldout3_tasks.json`, and for the development run `audit_tasks.json`). In
+the first table each kind's count is followed, in brackets, by the runs that logged that kind alone;
+a stopped run is one stopped by the timeout or the storm guard before every required test had an
+outcome. In the second, a task is counted when one or more of its runs ended that way, and an import
+failed when the run's output carries `dyn_run.py`'s tag for pytest's collection error
+(`collect_error`), an `ImportError` or a `ModuleNotFoundError`; the last column counts the runs in
+which some required tests had an outcome and others did not.
 
 ## development, frozen (`77d100a`)
 
@@ -199,3 +208,45 @@ outcome and others did not.
 | `fp_both_funcs_nofacts` | 93 | 11 (12%; 5) | 4 | 0 | 82 (88%; 16) | 78 | 0 |
 | `fp_base_files` | 2 | 1 (50%; 1) | 1 | 0 | 1 (50%; 1) | 1 | 0 |
 | `fp_gold_files` | 2 | 1 (50%; 1) | 1 | 0 | 1 (50%; 1) | 1 | 0 |
+
+## held-out set 3 (`23638ed`)
+
+| regime | candidates | answered | abstained | runs logging each kind, of those abstained (that kind alone) | stopped |
+|---|---:|---:|---:|---|---:|
+| `trace_f0` | 630 | 16 (3%) | 614 | undef_out 431 (37), nsinit 380 (20), undef 240 (0), stub 214 (90), pathgap 42 (0), datagap 36 (0), patchfail 8 (0), gap 6 (0) | 0 |
+| `trace_f0_facts` | 630 | 16 (3%) | 614 | undef_out 431 (37), nsinit 380 (20), undef 234 (0), stub 214 (90), pathgap 42 (0), datagap 36 (0), gap 36 (0), patchfail 8 (0) | 0 |
+| `trace_f1` | 628 | 23 (4%) | 605 | undef_out 399 (24), nsinit 390 (14), undef 239 (0), stub 201 (65), datagap 44 (5), pathgap 31 (0), gap 6 (0), patchfail 1 (0) | 0 |
+| `trace_s0` | 19 | 0 (0%) | 19 | undef_out 11 (4), nsinit 11 (5), stub 3 (3), undef 1 (0) | 0 |
+| `trace_f0_files` | 630 | 32 (5%) | 598 | nsinit 380 (45), undef_out 370 (38), stub 214 (90), undef 178 (0), pathgap 42 (0), datagap 36 (0), patchfail 1 (0) | 0 |
+| `stitch_all` | 649 | 46 (7%) | 603 | stub 490 (250), undef_out 212 (11), undef 165 (0), nsinit 131 (7), datagap 49 (11), pathgap 29 (0), gap 12 (0), patchfail 11 (0) | 0 |
+| `stitch_files` | 649 | 57 (9%) | 592 | stub 490 (257), undef_out 194 (11), undef 153 (0), nsinit 131 (7), datagap 49 (11), pathgap 29 (0), patchfail 1 (0) | 0 |
+| `fp_base` | 649 | 285 (44%) | 364 | gap 187 (120), undef_out 141 (124), tryexit 74 (34), undef 31 (9), datagap 18 (7), patchfail 1 (0) | 0 |
+| `fp_gold` | 643 | 277 (43%) | 366 | gap 199 (131), undef_out 131 (117), tryexit 75 (34), undef 31 (7), datagap 18 (7), patchfail 1 (0) | 0 |
+| `fp_both` | 643 | 292 (45%) | 351 | gap 176 (111), undef_out 136 (122), tryexit 74 (34), undef 31 (10), datagap 18 (7), patchfail 1 (0) | 0 |
+| `fp_base+trace_f0` | 630 | 296 (47%) | 334 | gap 150 (87), undef_out 144 (129), tryexit 68 (35), undef 30 (10), datagap 18 (7), patchfail 8 (0) | 0 |
+| `fp_base_funcs` | 649 | 420 (65%) | 229 | undef_out 147 (143), gap 44 (30), undef 32 (17), datagap 22 (22), patchfail 1 (0) | 0 |
+| `fp_both_funcs` | 643 | 425 (66%) | 218 | undef_out 142 (139), gap 37 (23), undef 32 (18), datagap 22 (22), patchfail 1 (0) | 0 |
+| `fp_both_funcs_nofacts` | 643 | 306 (48%) | 337 | undef 275 (147), undef_out 143 (48), gap 25 (2), datagap 23 (12), patchfail 1 (0) | 0 |
+| `fp_base_files` | 649 | 494 (76%) | 155 | undef_out 144 (143), datagap 11 (11), patchfail 1 (0) | 0 |
+| `fp_gold_files` | 643 | 494 (77%) | 149 | undef_out 138 (137), datagap 11 (11), patchfail 1 (0) | 0 |
+| `control_full` | 649 | 643 (99%) | 6 | datagap 5 (5), patchfail 1 (1) | 0 |
+
+| regime | abstained | no required test ran (tasks) | of those, an import failed | of those, logged a gap | every required test ran (tasks) | of those, one or more passed | some ran |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `trace_f0` | 614 | 529 (86%; 96) | 523 | 0 | 85 (14%; 16) | 22 | 0 |
+| `trace_f0_facts` | 614 | 529 (86%; 96) | 523 | 18 | 85 (14%; 16) | 22 | 0 |
+| `trace_f1` | 605 | 516 (85%; 93) | 510 | 0 | 89 (15%; 16) | 27 | 0 |
+| `trace_s0` | 19 | 14 (74%; 4) | 14 | 0 | 5 (26%; 1) | 0 | 0 |
+| `trace_f0_files` | 598 | 507 (85%; 92) | 501 | 0 | 91 (15%; 17) | 28 | 0 |
+| `stitch_all` | 603 | 476 (79%; 91) | 476 | 0 | 127 (21%; 22) | 68 | 0 |
+| `stitch_files` | 592 | 465 (79%; 88) | 465 | 0 | 127 (21%; 22) | 68 | 0 |
+| `fp_base` | 364 | 94 (26%; 26) | 91 | 25 | 270 (74%; 63) | 213 | 0 |
+| `fp_gold` | 366 | 94 (26%; 26) | 91 | 25 | 272 (74%; 62) | 216 | 0 |
+| `fp_both` | 351 | 94 (27%; 26) | 91 | 25 | 257 (73%; 60) | 207 | 0 |
+| `fp_base+trace_f0` | 334 | 88 (26%; 23) | 85 | 14 | 246 (74%; 57) | 193 | 0 |
+| `fp_base_funcs` | 229 | 83 (36%; 21) | 83 | 8 | 146 (64%; 36) | 122 | 0 |
+| `fp_both_funcs` | 218 | 83 (38%; 21) | 83 | 8 | 135 (62%; 33) | 118 | 0 |
+| `fp_both_funcs_nofacts` | 337 | 79 (23%; 21) | 78 | 0 | 258 (77%; 52) | 235 | 0 |
+| `fp_base_files` | 155 | 67 (43%; 15) | 67 | 0 | 88 (57%; 19) | 70 | 0 |
+| `fp_gold_files` | 149 | 67 (45%; 15) | 67 | 0 | 82 (55%; 18) | 70 | 0 |
+| `control_full` | 6 | 0 (0%; 0) | 0 | 0 | 6 (100%; 3) | 6 | 0 |

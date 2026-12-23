@@ -1,0 +1,142 @@
+# Third held-out set: the run
+
+Harness: frozen at 23638ed, the second set's harness (results/heldout3_freeze.txt), run from an
+archive of 8002183, the commit that records the freeze; the archive's files matched the record's
+hashes (33 files, and the 24 harness files of the second set's record) before anything was
+extracted, and so did the 13 dataset files. The log names the protocol's commit, 87ceda1, the
+interpreters (harness Python 3.13.18, uv 0.11.32, tasks Python 3.9.25: the second run's) and the
+variables set (GHOST_DATA, GHOST_REPOS, GHOST_WORK, PIP_CERT, PIP_CONFIG_FILE and UV_NATIVE_TLS),
+none of which the protocol rules out.
+
+Inputs: extracted once, at the start (2026-12-23 09:06:55 to 09:07:01 UTC), with the frozen
+extractor: 145 tasks, 2,401 trajectories, in 146 files (order.json and one file per task). Their
+list of sha256 hashes hashes to 650c901cfce0a07e8148b7ae4d487266d79e10e5c3bb331248c920a3bafdcb48.
+order.json lists the tasks of results/heldout3_tasks.json, in its order.
+
+Run: python scripts/dyn_run.py TASKS_HELDOUT3/ OUT_HELDOUT3/ --workers 4 --timeout-scale 2 (with
+--recheck 3, dyn_run's default), from 2026-12-23 09:07:01 to 13:20:08 UTC, exit code 0, in one
+launch (no restart, no result that did not parse). Besides its first lines and one line per task,
+the log holds 651 warnings from Python 3.13 about invalid escape sequences in source the harness
+parsed, and no traceback. Free disk space, logged every minute, never fell below 19,101 MiB.
+
+Re-run rules (results/heldout_protocol.md, Running): none applied, so every task ran once.
+- 10 tasks did not install, and 12 did not reproduce. scripts/heldout_rules.py matched one install
+  log among them, abs-tudelft/vhdeps-21's: three "line 503" lines of a Python traceback, and two
+  lines "Failed to download and build `lazy-object-proxy==1.4.1`", each followed by the cause, a
+  build that gave the package the version 0.0.0; so the build failed, not a download. No install
+  log shows a full disk. None of the 10 installs failed on the network or the disk; each failed
+  the same way with the packages published by 2024-09-01, dyn_run's default cutoff, and with those
+  published before the task's date, which dyn_run then tries (vhdeps-21 apart):
+  abs-tudelft/vhdeps-21: its setup.py takes its version from git, and the checkout has no .git;
+  before the task's date, its build requirement lazy-object-proxy 1.4.1 builds as version 0.0.0;
+  cloudevents/sdk-python-72, jamielennox/requests-mock-116, marrink-lab/vermouth-martinize-280,
+  pckroon/pysmiles-28 and redhat-cip/hardware-189: each build takes its version from pbr, which
+  needs an sdist or a git repository, and the checkout has no .git;
+  codingjoe/django-stdimage-293: its build runs msgfmt (GNU gettext), which the machine does not
+  have;
+  kytos/kytos-1163: its requirements name a git:// URL, which uv does not accept, and its setup.py
+  imports pip, which the build environment does not have, and stops;
+  steemit/hivemind-255: it depends on a GitHub tarball URL with no file extension, which uv does
+  not accept;
+  yukinarit/pyserde-487: its build takes its version from git (poetry-dynamic-versioning), and the
+  checkout has no .git.
+- Free disk space never fell below 1 GiB.
+
+The 12 tasks that did not reproduce: in three runs with the packages published by 2024-09-01, and
+in three more with those published before the task's date where they installed (8 of the 12), no
+real gold run passed a fail-to-pass test that the base run failed.
+- Zepmanbc/creopyson-2: by 2024-09-01, its pinned pytest 4.5.0 stops at start-up on a pytest plugin
+  of setuptools 74 (its bundled typeguard); before the task's date, pytest 4.5.0 does not resolve
+  (no version of atomicwrites is available then), and the pytest installed instead, 3.5.1, does not
+  know the option --no-header, which the harness passes.
+- davidchall/topas2numpy-13: its pinned pytest 3.2.5 stops at start-up on the same plugin by
+  2024-09-01, and does not know --no-header before the task's date.
+- dedupeio/dedupe-837: by 2024-09-01, fastcluster 1.2.6 does not import with numpy 2.0.2
+  (_ARRAY_API not found); before the task's date it does not install (fastcluster 1.1.26 needs
+  numpy to build and does not declare it).
+- eWaterCycle/era5cli-102 and google/latexify_py-143: the dataset names their fail-to-pass tests
+  only up to the first space in a test's parameters
+  (tests/test_integration.py::test_main[era5cli), so no run reports a test of that name, with
+  either date's packages; their gold runs passed every test they ran.
+- enowars/enochecker-82: by 2024-09-01, pytest stops at start-up on the same plugin, which needs a
+  newer typing-extensions than the pinned 3.7.4.2; before the task's date it does not install
+  (enochecker 0.2.4 requires atomicwrites 1.4.0, which is not available then).
+- jpetrucciani/hubspot3-78: by 2024-09-01, its pinned pytest 4.4.0 stops at start-up on the same
+  plugin (entry_points() of importlib-metadata 0.23 takes no group); before the task's date, pytest
+  4.4.0 does not resolve (no atomicwrites then), and the pytest installed instead, 5.3.1, does not
+  know --no-header.
+- jupyterhub/nativeauthenticator-49: by 2024-09-01, collection fails (pytest-asyncio 0.24.0:
+  "mark.asyncio accepts only a keyword argument 'scope'"); before the task's date it does not
+  install (cffi 1.11.5, which bcrypt 3.1.6 needs, does not compile for Python 3.9).
+- lebrice/SimpleParsing-50: it installs with either date's packages, but both fail-to-pass tests
+  fail with the gold patch too, in all six pairs of runs (an assertion in test/conftest.py, line
+  57).
+- leonardt/ast_tools-80: it installs with either date's packages, but collection fails:
+  ast_tools/__init__.py imports immutable_ast, a module its setup.py writes when it builds the
+  package, which the checkout does not track and the editable install did not write.
+- nipype/pydra-222: by 2024-09-01, collecting its tests fails (TypeError: an integer is required
+  (got type bytes)); before the task's date its test extras do not resolve (no codecov then), and
+  the pytest installed without them, 5.4.1, does not know --no-header.
+- physiopy/phys2bids-193: by 2024-09-01, its tests download data from osf.io and get HTTP error 403
+  (Forbidden), the base and the gold alike; before the task's date it does not install (bioread
+  1.0.4 needs numpy to build and does not declare it). Rule 1 does not apply: that reinstall failed
+  on the build, and its install log shows no failed request or download and no full disk. The 403
+  is in the output of its tests, which the rule does not read, and the run does not show whether
+  osf.io or this machine's network refused.
+
+Four graded tasks validated only with the packages published before the task's date, after three
+runs with those published by 2024-09-01 did not tell base from gold: aymanizz/smalld-click-24,
+celery/py-amqp-379, lightkurve/lightkurve-1331 and mpdavis/python-jose-185. The other 119 validated
+with dyn_run's default cutoff.
+
+Rechecks: no candidate's verdict in a reconstruction differed from its real one without a main-tier
+record, so no candidate was run again (0 silent errors, 0 draws of a reconstruction, 0 cases of
+nondeterministic ground truth). No base or gold run in a reconstruction disagreed quietly with the
+real one either (dyn_run does not run those again).
+
+Graded: 123 tasks, all with the task interpreter Python 3.9.25. 652 candidate patches ran in the
+real checkout, and 649 have a real verdict: 22 pass in the real repository. By the dataset's labels
+630 of the 649 fail, 3 of which pass in the real repository (2 of awelzel/flake8-gl-codeclimate-15's
+and 1 of mgxd/etelemetry-client-4's), and 19 pass, all of which pass in the real repository too.
+
+Left out:
+- litl/backoff-161's candidates 1751ac01, be6cd287 and fc006588 have no real verdict: their real
+  runs were stopped by the timeout, after 120 seconds, before any required test had an outcome.
+- 27 candidates in 6 tasks, which the real checkout could not take: each adds files of the
+  package's .egg-info directory, which the task's install had already written (dyn_run's
+  artifact_dirs), and 8 of them also add .pyc files; neither git apply nor GNU patch applied them
+  there. All 27 are labelled failing. They leave 5 graded tasks with no candidate, whose base and
+  gold runs are still graded (ResearchObject/runcrate-69, alexander-akhmetov/python-telegram-168,
+  biolink/biolink-model-toolkit-51, ilevkivskyi/typing_inspect-74, lebedov/msgpack-numpy-43), and
+  take 2 of SirAnthony/slpp-32's.
+- Parallel-in-Time/pySDC-235's traced run of the gold patch, which gives its gold footprints, was
+  stopped by the timeout (its real gold run took 21 seconds), so those footprints are degenerate,
+  and the task is left out of the 5 regimes built from them (fp_gold, fp_both, fp_both_funcs,
+  fp_both_funcs_nofacts, fp_gold_files: 30 candidate runs, none of them a silent error).
+No task was left out because a real base or gold run was stopped or read the real checkout, and no
+regime because a footprint could not see what C code or another program read. No candidate run in a
+reconstruction was stopped; one reference run was: the gold patch's in fp_base_funcs of
+tensorflow/agents-913, by the timeout, after 149 seconds and 6 `gap` records (main tier). No run
+read the real checkout (`leak`).
+
+Outputs, from the committed raw results (results/data/dyn_heldout3.tar.gz, and
+results/data/dyn_heldout2.tar.gz for the second set), with the paths of this machine replaced by
+OUT_HELDOUT3, OUT_HELDOUT2 and FIG_HELDOUT3:
+- results/heldout3_report.txt and .json: python scripts/heldout_report.py OUT_HELDOUT2/
+  OUT_HELDOUT3/ --tasks results/heldout2_tasks.json results/heldout3_tasks.json --json
+  results/heldout3_report.json (the protocol's measures, the second set's beside this one's)
+- results/heldout3_fidelity.json: python scripts/analyze_dyn.py OUT_HELDOUT3/
+  results/heldout3_fidelity.json --fig FIG_HELDOUT3/ (every regime)
+- results/heldout3_table.md: python scripts/dyn_table.py results/heldout3_fidelity.json
+- results/heldout3_silent.txt: python scripts/dyn_silent.py OUT_HELDOUT3/ (every silent error, every
+  stopped candidate run, every run that touched the real checkout)
+- results/figures/heldout3_fidelity.png: FIG_HELDOUT3/reward_fidelity.png, written by the
+  analyze_dyn.py command above
+- results/heldout3_recount.txt: python -I scripts/recount_dyn.py OUT_HELDOUT3/
+  results/heldout3_tasks.json --without results/heldout3_cuts.json (the independent recount)
+- results/heldout3_pooled.txt and results/heldout3_recount_pooled.txt: the second and third sets
+  pooled (results/heldout3_summary.md, item 2)
+- results/known_open_heldout3.json: python -I scripts/known_open_counts.py TASKS_HELDOUT3/
+  OUT_HELDOUT3/ REPOS/ --json results/known_open_heldout3.json (what the holes known open could have
+  touched)
+The protocol's answer, item by item: results/heldout3_summary.md.

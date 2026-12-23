@@ -1,0 +1,21 @@
+== OUT_POOLED
+task list POOLED.json: 177 tasks, 177 with a result
+tasks: 152 graded of 177 attempted; left out as the protocol allows: 12 did not install ['abs-tudelft__vhdeps-21', 'click-contrib__sphinx-click-94', 'cloudevents__sdk-python-72', 'codingjoe__django-stdimage-293', 'duosecurity__duo_client_python-86', 'jamielennox__requests-mock-116', 'kytos__kytos-1163', 'marrink-lab__vermouth-martinize-280', 'pckroon__pysmiles-28', 'redhat-cip__hardware-189', 'steemit__hivemind-255', 'yukinarit__pyserde-487'], 13 did not reproduce ['Zepmanbc__creopyson-2', 'commitizen-tools__commitizen-497', 'davidchall__topas2numpy-13', 'dedupeio__dedupe-837', 'eWaterCycle__era5cli-102', 'enowars__enochecker-82', 'google__latexify_py-143', 'jpetrucciani__hubspot3-78', 'jupyterhub__nativeauthenticator-49', 'lebrice__SimpleParsing-50', 'leonardt__ast_tools-80', 'nipype__pydra-222', 'physiopy__phys2bids-193'], 0 whose real base or gold run the harness stopped []
+candidates: 835 candidate patches (84 pass in the real repository; 27 more left out, the real checkout could not take them; 3 more left out, their real run was stopped by the timeout or the storm guard before every required test had an outcome: [['litl__backoff-161', '1751ac011b346646cade14483705352f', 'timeout'], ['litl__backoff-161', 'be6cd28754f8f9d35c7cb9676553b180', 'timeout'], ['litl__backoff-161', 'fc006588535a860efed1cce64bce3037', 'timeout']])
+   0 more left out, their real runs made again did not mostly give the verdict of the one graded (nondeterministic ground truth; every real verdict)
+interpreters: {'3.9.25 (main, Oct 31 2025, 23:00:23) [Clang 21.1.4 ]': 152}
+left out (degenerate footprint): 14 task-regimes [['Parallel-in-Time__pySDC-235', 'fp_gold'], ['Parallel-in-Time__pySDC-235', 'fp_both'], ['Parallel-in-Time__pySDC-235', 'fp_both_funcs'], ['Parallel-in-Time__pySDC-235', 'fp_both_funcs_nofacts'], ['Parallel-in-Time__pySDC-235', 'fp_gold_files'], ['reframe-hpc__reframe-2656', 'fp_base'], ['reframe-hpc__reframe-2656', 'fp_gold'], ['reframe-hpc__reframe-2656', 'fp_both'], ['reframe-hpc__reframe-2656', 'fp_base+trace_f0'], ['reframe-hpc__reframe-2656', 'fp_base_funcs'], ['reframe-hpc__reframe-2656', 'fp_both_funcs'], ['reframe-hpc__reframe-2656', 'fp_both_funcs_nofacts'], ['reframe-hpc__reframe-2656', 'fp_base_files'], ['reframe-hpc__reframe-2656', 'fp_gold_files']]
+left out (a footprint that could not see what C code or another program read): 0 task-regimes []
+runs that touched the real checkout: 0
+candidate runs stopped by the timeout or the storm guard before every required test had an outcome: 18 (no verdict under 1 and 2, rejected under 3 and 4) {'fp_base': 6, 'fp_gold': 6, 'fp_both': 6}
+1. silent errors, all reconstruction regimes: 0/4591 verdicts (FR 0, FA 0) rate 0.0000 [0.0000, 0.0286]; tasks with any 0 of the 127 given a verdict 0.0000 [0.0000, 0.0286]
+   not counted: 0 wrong verdicts of a reconstruction whose runs, made again, mostly gave the real verdict, which held (draws of the reconstruction; FR 0, FA 0) in tasks []
+   not counted: 0 wrong verdicts whose real verdict varied when dyn_run made both runs again, the two mostly giving the same one (nondeterministic ground truth; FR 0, FA 0) in tasks []
+   control_full (the full repository): 0/829
+   fp_both_funcs: 0/582 0.0000 [0.0000, 0.0324] over the 112 of 150 graded tasks given a verdict (2 more left out: a degenerate footprint); tasks with any 0 of 112 0.0000 [0.0000, 0.0324]
+   trace_f0: 0/16 0.0000 [0.0000, 0.7076] over the 3 of 147 graded tasks given a verdict; tasks with any 0 of 3 0.0000 [0.0000, 0.7076]
+2. coverage fp_both_funcs: 582/822 0.7080 [0.6268, 0.7805]
+2. coverage trace_f0: 16/816 0.0196 [0.0000, 0.0583]
+3. strict false rejects trace_f0: 61/65 0.9385 [0.7899, 1.0000]
+4. validated pipeline trace_f0: keeps 10 environments; accepts 0/53 wrong patches 0.0000 [0.0000, 0.3085] in 0 tasks
+   rejected under 3 and 4 whatever their tests gave, in trace_f0: 8 candidate runs the reconstruction refused (patchfail), 0 stopped by the timeout or the storm guard before every required test had an outcome

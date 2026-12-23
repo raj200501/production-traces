@@ -1,0 +1,36 @@
+NOT DONE Zepmanbc__creopyson-2 validated 
+NOT DONE abs-tudelft__vhdeps-21 install 
+NOT DONE cloudevents__sdk-python-72 install 
+NOT DONE codingjoe__django-stdimage-293 install 
+NOT DONE davidchall__topas2numpy-13 validated 
+NOT DONE dedupeio__dedupe-837 validated 
+NOT DONE eWaterCycle__era5cli-102 validated 
+NOT DONE enowars__enochecker-82 validated 
+NOT DONE google__latexify_py-143 validated 
+NOT DONE jamielennox__requests-mock-116 install 
+NOT DONE jpetrucciani__hubspot3-78 validated 
+NOT DONE jupyterhub__nativeauthenticator-49 validated 
+NOT DONE kytos__kytos-1163 install 
+NOT DONE lebrice__SimpleParsing-50 validated 
+NOT DONE leonardt__ast_tools-80 validated 
+REAL STOPPED litl__backoff-161 1751ac01 rc= timeout
+REAL STOPPED litl__backoff-161 be6cd287 rc= timeout
+REAL STOPPED litl__backoff-161 fc006588 rc= timeout
+NOT DONE marrink-lab__vermouth-martinize-280 install 
+NOT DONE nipype__pydra-222 validated 
+NOT DONE pckroon__pysmiles-28 install 
+NOT DONE physiopy__phys2bids-193 validated 
+NOT DONE redhat-cip__hardware-189 install 
+NOT DONE steemit__hivemind-255 install 
+NOT DONE yukinarit__pyserde-487 install 
+reconstruction regimes: {'graded': 9627, 'abstain': 6148, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}
+control_full: {'graded': 649, 'abstain': 6, 'stopped': 0, 'silentFR': 0, 'silentFA': 0}
+draws of the reconstruction (quiet disagreements whose reconstruction verdict alone varied when made again, mostly giving the real one; not silent errors): reconstruction regimes 0, control_full 0
+nondeterministic ground truth (quiet disagreements whose real verdict varied when made again, both sides mostly giving the same; not silent errors): reconstruction regimes 0, control_full 0
+left out (degenerate footprint): 5 task-regimes, 30 candidate runs, 0 silent errors among them
+left out (a footprint that could not see native reads): 0 task-regimes, 0 candidate runs, 0 silent errors among them
+left out (real run stopped, no real verdict): 3 candidates
+left out (real runs made again did not mostly give the verdict of the one graded, no real verdict): 0 candidates
+rc of the real run not recorded (graded): 0 candidates
+leak runs: 0
+per task: {}

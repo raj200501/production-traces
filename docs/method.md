@@ -36,9 +36,12 @@ Part of [Ghost repos](../README.md).
   [second](../results/heldout2_freeze.txt)) missed; none of them built, ran or graded a task. A
   third held-out set, one task from each of 145 repositories none of whose tasks the study had
   built, run or graded, was pre-registered before any of its tasks ran
-  ([protocol](../results/heldout3_protocol.md), [freeze record](../results/heldout3_freeze.txt)), to
-  be graded on the same frozen harness (`23638ed`) in a run that ends by 2026-12-31 00:00 UTC at the
-  latest (a task without a result then is listed as not run); no result of it is reported here yet.
+  ([protocol](../results/heldout3_protocol.md), [freeze record](../results/heldout3_freeze.txt)) and
+  ran on the same frozen harness, `23638ed` ([the run](../results/heldout3_run.txt)): on the 123
+  tasks graded it made no silent error in the 3,479 verdicts of its 16 reconstruction regimes or the
+  643 of the control, and out of sample the reconstructions quietly rejected the gold patch in none
+  of the 118 tasks with a gold verdict, which excludes the first set's 7 of 98 by the rule the
+  protocol fixed in advance ([results](../results/heldout3_summary.md)).
 
 ## Method
 
@@ -609,7 +612,7 @@ and in the audit's harness the task's other import roots) or the trace showed it
 not, where the reconstruction knows its import roots whole, and elsewhere it is unless the
 environment can import it. A package the reconstruction lacks entirely therefore counts as the
 repository's unless the reconstruction knows its import roots whole or the environment can import
-it. The three runs on frozen harnesses used this check. In the development audit, the module check
+it. The four runs on frozen harnesses used this check. In the development audit, the module check
 alone withheld 1,220 candidate verdicts; in 82 of them the failed import was not logged at run time
 (the package was absent from the reconstruction), and answering those would have added 30 silent errors
 (streamlink, whose package sits under `src/`). A **silent error** is a verdict that differs from the

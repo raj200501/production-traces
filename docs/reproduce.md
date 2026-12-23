@@ -88,18 +88,22 @@ whose files matched the hashes `results/heldout2_freeze.txt` records
 ([heldout2_run.txt](../results/heldout2_run.txt)); its numbers come from that commit, with
 `--recheck 3`, `dyn_run.py`'s default. The first held-out set has not been run again in full on the
 fixed harness (`OUT_HELDOUT_POSTFIX` below): before the freeze, only the 17 tasks in the freeze
-record's Checks were graded again with `23638ed`, from the frozen run's extracted inputs.
+record's Checks were graded again with `23638ed`, from the frozen run's extracted inputs. The third
+held-out run ran `23638ed` too, from an archive of `8002183` whose files matched the hashes
+`results/heldout3_freeze.txt` records ([heldout3_run.txt](../results/heldout3_run.txt)), with the
+same options.
 
-The raw results of these three runs (each task's result file; not the pickled footprints, which no
-report reads) are committed: `results/data/dyn_devfrozen.tar.gz`, `dyn_heldout.tar.gz` and
-`dyn_heldout2.tar.gz` unpack into `out_devfrozen/`, `out_heldout/` and `out_heldout2/`. Given as
-`OUT_DEVFROZEN/`, `OUT_HELDOUT/` and `OUT_HELDOUT2/` to the report commands below, they give the
-committed reports, tables and figures without running a task (in the JSON files of the first two,
-the fields added since are 0 or empty). The paths of the machine that ran them are replaced in them:
-a task's working directory by `GHOST_WORK/` and the home directory by `~/`; the reports do not
-depend on them. `scripts/recount_dyn.py` counts the verdicts and silent
-errors again from them with code of its own, which imports nothing of the harness or of the
-analysis; `tests/test_recount_dyn.py` checks that its counts are the reports'.
+The raw results of these four runs (each task's result file; not the pickled footprints, which no
+report reads) are committed: `results/data/dyn_devfrozen.tar.gz`, `dyn_heldout.tar.gz`,
+`dyn_heldout2.tar.gz` and `dyn_heldout3.tar.gz` unpack into `out_devfrozen/`, `out_heldout/`,
+`out_heldout2/` and `out_heldout3/`. Given as `OUT_DEVFROZEN/`, `OUT_HELDOUT/`, `OUT_HELDOUT2/` and
+`OUT_HELDOUT3/` to the report commands below, they give the committed reports, tables and figures
+without running a task (in the JSON files of the first two, the fields added since are 0 or empty).
+The paths of the machine that ran them are replaced in them: a task's working directory by
+`GHOST_WORK/` and the home directory by `~/`; the reports do not depend on them.
+`scripts/recount_dyn.py` counts the verdicts and silent errors again from them with code of its own,
+which imports nothing of the harness or of the analysis; `tests/test_recount_dyn.py` checks that its
+counts are the reports'.
 
 ```
 pip install duckdb numpy scipy matplotlib "pytest<9.2"   # plus uv, which builds each task's environment,
@@ -166,8 +170,8 @@ python scripts/dyn_table.py postfix_results.json
 python scripts/dyn_silent.py OUT_HELDOUT_POSTFIX/
 python scripts/compare_runs.py OUT_HELDOUT/ OUT_HELDOUT_POSTFIX/   # regime by regime, over the tasks both runs finished
 
-# the three runs' raw results instead of running them: tar -xzf results/data/dyn_heldout2.tar.gz gives out_heldout2/,
-# the OUT_HELDOUT2/ below (dyn_heldout and dyn_devfrozen likewise); then, besides the report commands,
+# the four runs' raw results instead of running them: tar -xzf results/data/dyn_heldout2.tar.gz gives out_heldout2/,
+# the OUT_HELDOUT2/ below (dyn_heldout3, dyn_heldout and dyn_devfrozen likewise); then, besides the report commands,
 python -I scripts/recount_dyn.py out_heldout2/ results/heldout2_tasks.json   # an independent recount, by regime
 # post hoc, by recount_dyn.py's rules: why the grader abstains (results/abstention_kinds.md), the split by
 # real verdict behind the reward tilt (results/selection_effect.md, second table) and the tasks that can
@@ -177,7 +181,8 @@ python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json 
   --regimes fp_base,fp_gold,fp_both,fp_base_funcs,fp_both_funcs,fp_both_funcs_nofacts,fp_base_files,fp_gold_files,control_full
 python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json --tables tasks
 python scripts/selection_table.py "development, frozen=results/devfrozen_fidelity.json" \
-  "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json"
+  "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json" \
+  "held-out set 3=results/heldout3_fidelity.json"
                                                       # the first table of results/selection_effect.md
 # what a verdict costs: each run's time over the same candidate's real run (results/grading_cost.md)
 python -I scripts/grading_cost.py out_heldout2/ results/heldout2_tasks.json
@@ -202,6 +207,39 @@ python scripts/analyze_dyn.py OUT_HELDOUT2/ results/heldout2_fidelity.json --fig
                                                       # FIG_HELDOUT2/reward_fidelity.png: results/figures/heldout2_fidelity.png
 python scripts/dyn_table.py results/heldout2_fidelity.json   # results/heldout2_table.md
 python scripts/dyn_silent.py OUT_HELDOUT2/            # results/heldout2_silent.txt
+
+# third held-out set (results/heldout3_protocol.md; the second set's harness, frozen for it at 23638ed:
+# results/heldout3_freeze.txt; the run, from an archive of 8002183: results/heldout3_run.txt)
+python scripts/heldout3_tasks.py results/heldout3_tasks.json   # the task list
+python scripts/heldout3_cuts.py results/heldout3_cuts.json     # the two lists item 5 leaves out once each
+ROOT=ROOT_DIR bash scripts/heldout3_run.sh   # from the root of an archive of 8002183; ROOT_DIR holds data/nebius
+# and repos, and room for the run. Its checks, then:
+# python scripts/dyn_extract.py results/heldout3_tasks.json TASKS_HELDOUT3/ --ids results/heldout3_tasks.json
+# python scripts/dyn_run.py TASKS_HELDOUT3/ OUT_HELDOUT3/ --workers 4 --timeout-scale 2   # --recheck 3, the default
+python scripts/heldout_rules.py OUT_HELDOUT3/ ROOT_DIR/dyn/heldout3_disk.log   # the re-run rules: none applied
+# or its raw results: tar -xzf results/data/dyn_heldout3.tar.gz gives out_heldout3/, the OUT_HELDOUT3/ below
+python scripts/heldout_report.py OUT_HELDOUT2/ OUT_HELDOUT3/ --tasks results/heldout2_tasks.json \
+  results/heldout3_tasks.json --json results/heldout3_report.json   # prints results/heldout3_report.txt
+python scripts/analyze_dyn.py OUT_HELDOUT3/ results/heldout3_fidelity.json --fig FIG_HELDOUT3/
+                                                      # FIG_HELDOUT3/reward_fidelity.png: results/figures/heldout3_fidelity.png
+python scripts/dyn_table.py results/heldout3_fidelity.json   # results/heldout3_table.md
+python scripts/dyn_silent.py OUT_HELDOUT3/            # results/heldout3_silent.txt
+python -I scripts/recount_dyn.py OUT_HELDOUT3/ results/heldout3_tasks.json --without results/heldout3_cuts.json
+                                                      # results/heldout3_recount.txt
+# the second and third sets pooled (the protocol's item 2): results/heldout3_pooled.txt and heldout3_recount_pooled.txt
+mkdir OUT_POOLED && cp OUT_HELDOUT2/*.json OUT_HELDOUT3/*.json OUT_POOLED/
+python -c "import json; a, b = (json.load(open(f'results/heldout{n}_tasks.json')) for n in (2, 3)); json.dump(a + b, open('POOLED.json', 'w'), indent=1)"
+python scripts/heldout_report.py OUT_POOLED/ --tasks POOLED.json
+python -I scripts/recount_dyn.py OUT_POOLED/ POOLED.json --without results/heldout3_cuts.json
+# item 4 on the earlier runs (results/heldout3_reference_runs.txt) and item 5 on the first and second sets
+python -I scripts/recount_dyn.py out_devfrozen/ results/audit_tasks.json
+python -I scripts/recount_dyn.py out_heldout/ results/heldout_tasks.json
+python -I scripts/recount_dyn.py out_heldout2/ results/heldout2_tasks.json
+# item 5: the one-sided Fisher exact test of this set's 0/118 against the first set's 7/98, which decides nothing
+python -c "from scipy.stats import fisher_exact; print(fisher_exact([[0, 118], [7, 91]], alternative='less'))"
+# the reference check, fixed in advance at 0136a69, and what the holes known open could have touched
+python -I scripts/reference_check.py OUT_HELDOUT3/ results/heldout3_tasks.json
+python -I scripts/known_open_counts.py TASKS_HELDOUT3/ OUT_HELDOUT3/ "${GHOST_REPOS:-data/repos}" --json results/known_open_heldout3.json
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json

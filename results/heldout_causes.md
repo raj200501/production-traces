@@ -617,3 +617,24 @@ link, or lists the directory that holds it, can differ from the real run with no
 fix is written but not reviewed, and is not part of this harness. This run made no silent error, so
 none came through such a link. The hole is open, as are the cases each fix leaves open (above, and
 [Known holes](../docs/soundness.md#soundness-contract)).
+
+## The same harness on the third held-out set
+
+The harness frozen at `23638ed` ran again, unchanged, on one task from each of 145 repositories in
+none of the earlier task lists, under a protocol committed before any of its tasks was built, run or
+graded ([heldout3_protocol.md](heldout3_protocol.md); the freeze record,
+[heldout3_freeze.txt](heldout3_freeze.txt), lists the earlier uses of their files). The run, from an
+archive of `8002183` whose files matched the record's hashes: [heldout3_run.txt](heldout3_run.txt);
+the protocol's questions, answered item by item: [heldout3_summary.md](heldout3_summary.md).
+
+There was nothing to investigate. Of the 145 tasks, 123 were graded, with 649 candidate patches that
+have a real verdict, 22 of which pass in the real repository. The 16 reconstruction regimes made 0
+silent errors in 3,479 verdicts, in the 99 tasks given a verdict (exact 95% interval for the share
+of tasks 0 to 3.66%), and the control 0 in 643 ([heldout3_silent.txt](heldout3_silent.txt)). No run
+of any regime disagreed quietly with the real repository, the reference runs of the base and the
+gold patch included, and no run logged a read of the real checkout
+([heldout3_recount.txt](heldout3_recount.txt)), so the recheck ran no candidate again. So no silent
+error came through a hole the freeze record registers as open. No task of the set tracks a link to a
+directory, and `git apply` refuses 24 candidates, each for a binary part
+([known_open_heldout3.json](known_open_heldout3.json)); every run that gave a verdict on one of them
+gave the real one ([heldout3_summary.md](heldout3_summary.md)). The holes stay open, as above.
