@@ -179,6 +179,13 @@ python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json 
 python scripts/selection_table.py "development, frozen=results/devfrozen_fidelity.json" \
   "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json"
                                                       # the first table of results/selection_effect.md
+# what a verdict costs: each run's time over the same candidate's real run (results/grading_cost.md)
+python -I scripts/grading_cost.py out_heldout2/ results/heldout2_tasks.json
+
+# what checking each reconstruction with the task's reference runs would have kept
+# (results/reference_check.md)
+python -I scripts/reference_check.py out_heldout2/ results/heldout2_tasks.json
+
 # what the holes known open could have touched (results/known_open_heldout2.json and the two others): the
 # tasks with a link to a directory, and the graded candidates git apply refuses or whose hunks are off
 # position; needs the extracted tasks and the bare clones, and reads git objects only

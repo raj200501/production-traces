@@ -368,6 +368,20 @@ names the directory. `dyn_heldout.tar.gz` and `dyn_devfrozen.tar.gz` work the sa
   cost: on the development tasks, 118 silent errors in 8,458 verdicts, all false rejects, before the
   fixes they led to, and 1 in 8,861 after; on 100 held-out repositories, 86 in 5,848, before the
   fixes that run led to; after them, on a second held-out set (29 graded tasks), none in 1,112.
+* **At about the cost of the real repository.** A run the grader answers in a reconstruction built
+  from the verifier footprint with static facts (`fp_both_funcs`) takes a median 1.05 to 1.13 times
+  as long as the same candidate's run in the real repository, against 1.00 to 1.03 in the
+  whole-repository control, and a run from one failed trace, which mostly stops at an import and
+  abstains, less ([grading cost](results/grading_cost.md)). These tests are short (the real runs'
+  median is 0.7 to 1.3 seconds), and building a reconstruction is not timed.
+* **A check a pipeline can run itself.** Before grading candidates in a reconstruction, run the
+  task's reference fix and the unpatched code there, and drop the reconstruction if either gets the
+  wrong verdict with nothing logged. Post hoc, on held-out set 1 that would have left 1 of the 86
+  silent errors (a flaky test's false accept) and kept 97% of the verdicts: all 85 false rejects were
+  in the 19 of 1,600 reconstructions where the gold patch failed quietly. On the development tasks
+  and set 2 no reference run got a wrong verdict, so it drops nothing there, and the development
+  run's one error, from a test that downloads a file, stays ([reference
+  check](results/reference_check.md), committed before the third set's results were read).
 * **Disclosure on demand.** An abstention names what it needs. `ghostrepo/ask.py` answers it from the
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; a directory's entries,
@@ -412,7 +426,9 @@ names the directory. `dyn_heldout.tar.gz` and `dyn_devfrozen.tar.gz` work the sa
 * Post hoc, from the raw results of the three runs on frozen harnesses: [how many tasks get an
   environment that can tell a fix from a failure](results/task_yield.md), [what a learner trained on
   the abstaining grader's verdicts sees](results/selection_effect.md), [why the grader
-  abstains](results/abstention_kinds.md), and, from those results with the extracted tasks and the
+  abstains](results/abstention_kinds.md), [what a verdict costs](results/grading_cost.md), [what
+  checking each reconstruction with the task's reference runs would have
+  kept](results/reference_check.md), and, from those results with the extracted tasks and the
   repositories' clones, what the holes known open could have touched
   ([development](results/known_open_devfrozen.json), [held-out set
   1](results/known_open_heldout.json), [held-out set 2](results/known_open_heldout2.json)).
