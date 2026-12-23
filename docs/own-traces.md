@@ -445,7 +445,7 @@ length of neither, but for a Python file whose ending the trace did not show (se
 A path that the agent's environment held but git does not track, such as an install's output,
 shows up as a difference too. ghostrepo's SWE-agent converter replays file views, search hits and
 the agent's edits: 421 of 10,612,185 witnessed lines differ from the real line (99.996% exact;
-[Findings](../README.md#findings), item 2). `tests/test_own_traces.py` checks the example's world
+[Findings](findings.md), item 2). `tests/test_own_traces.py` checks the example's world
 against `examples/quickstart/repo`.
 
 ## Several traces of one base

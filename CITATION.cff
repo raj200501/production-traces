@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below."
-title: "Ghost repos: one failed agent trace gave a grader almost no verdicts on held-out repositories; what the owner discloses gave it verdicts on most patches"
+title: "Ghost repos: given a task's tests and the functions they run before and after its fix, a grader that abstains answered 66-88% of held-out patches, no silent error after fixes; one trace: under 3%"
 type: software
 authors:
   - family-names: Kashikar
@@ -12,16 +12,20 @@ repository-code: "https://github.com/raj200501/production-traces"
 abstract: >-
   A SWE-agent trajectory shows a median 1% of its repository's bytes. This study measures, against
   the real repositories, what an environment rebuilt from a trace is worth as a grader of agent
-  patches, and builds one (a ghost repo) that keeps the lines the trace witnessed, makes the rest
-  loud, and abstains instead of guessing. From one failed trace the grader answered none of the
-  held-out candidate patches; rebuilt instead from every function the owner's test runs execute on
-  the base and the gold-patched code, with static facts, it answered 80% and 84% of them (88% of the
-  second set's candidates in tasks whose footprint was usable). Every graded patch was written in
-  the real repository, not inside a reconstruction. LLM completion of the same traces grades public
-  repositories well but partly by recitation. The ghost repo's grader was tested on two held-out
-  sets of repositories graded under protocols committed before their runs: the first found five
-  holes, which were then fixed; the second, smaller, found none. The raw results and an independent
-  recount are included.
+  patches, and builds one (a ghost repo) that keeps the lines it is shown, makes the rest loud, and
+  abstains instead of guessing. On three held-out sets of repositories, graded under protocols
+  committed before their runs, the grader answered almost no candidate patch from one failed trace
+  (0%, 0% and 2.5%), where a grader that never abstains rejected 476 of 476, 58 of 62 and 3 of 3
+  correct patches. Rebuilt instead from every function the task's tests execute on the base and the
+  gold-patched code, disclosed by the owner with static facts (a median 44-55% of the Python outside
+  the tests), it answered 80%, 88% and 66% of the candidates in tasks whose footprint was usable.
+  The first set found five holes in the harness, which were then fixed; on the second and third sets
+  the fixed harness made no silent error in 4,591 verdicts (0 of 127 tasks, upper end of the exact
+  95% interval 2.86%), and the third set excluded, by a rule fixed in advance, the first set's rate
+  of quietly rejecting the gold patch (0 of 118 tasks, against 7 of 98). Every run had the task's
+  tests, and every graded patch was written in the real repository, not inside a reconstruction. LLM
+  completion of the same traces grades public repositories well but partly by recitation. The raw
+  results and an independent recount are included.
 keywords:
   - coding agents
   - agent traces

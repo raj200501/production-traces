@@ -38,33 +38,32 @@ installed from uv's cache (`--offline`), as a task environment has pytest; where
 the 3.9 cases are skipped with the reason. Which pytest that is depends on the cache (an audit run
 caches a task's pytest as of its date, 8.3.2 at the latest); before 8.4, pytest asks every module a
 test module imports for `_pytestfixturefunction` while it collects fixtures, which a partial module
-logs as undef, and the cases that compare records leave that one out. The published numbers come from the
-audit run before `1944dc8`; at HEAD,
-`dyn_run.py` gives the whole-file baselines and the control the footprint's tree facts, so those rows
-will differ. It also
-leaves out a candidate the real checkout cannot take (6 of the 1,224 drawn, in 2 tasks: patches that
-add `.egg-info` files the install had already written), whose real verdict came from the part of it
-that applied; every reconstruction now refuses them too, as it holds those files. A reconstruction
-that cannot take a patch logs `patchfail`: 13 runs of the audit graded a patch applied in part
-(`dyn_run.py` recorded `applied` false, and nothing read it). It also refuses a patch that creates a
-file a trace showed with its text, which may be one an agent made and the real checkout lacks:
-rebuilt from the development tasks, it refuses 6 more runs, each over a file an agent made, and 5
-of them had logged a main-tier signal anyway, so one verdict (a right one) is lost. The analysis
-now rejects a patch that logged `patchfail` under the strict and validated graders; the audit's
-results predate the record, so a re-analysis grades the audit's 13 runs by the part that applied.
-The analysis gives no verdict on a run stopped by the timeout or the storm guard before every
-required test had an outcome, and counts it apart. In the audit 10 runs were stopped, all at the
-timeout, none with a test outcome, and all of one influx-prompt candidate that the trajectory
-dataset records as failing: 7 had logged a main-tier record, and the other 3 (in `control_full`,
-`fp_base_files` and `fp_gold_files`) were rejects that the analysis had counted as right verdicts.
-That candidate's run in the real checkout also lasted 120 seconds, as long as the timeout, and gave
-no test outcome; the audit did not record the rc of a candidate's real run (none of the 1,224
-records holds one), so the analysis still grades the candidate as failing. `dyn_extract.py` keeps a
-task's trajectories in the dataset's order from `148c096` on; before, it kept the order its queries
-and worker processes happened to give, and `dyn_run.py` draws a task's trace sources by their
-position and its candidates after them, so an extraction now of the audit's tasks can draw other
-sources and candidates in some tasks than the audit did (each task's trajectories are the same; on
-the 17 tasks of the smoke run, the order differs in 1).
+logs as undef, and the cases that compare records leave that one out. The published numbers come
+from the audit run before `1944dc8`; at HEAD, `dyn_run.py` gives the whole-file baselines and the
+control the footprint's tree facts, so those rows will differ. It also leaves out a candidate the
+real checkout cannot take (6 of the 1,224 drawn, in 2 tasks: patches that add `.egg-info` files the
+install had already written), whose real verdict came from the part of it that applied; every
+reconstruction now refuses them too, as it holds those files. A reconstruction that cannot take a
+patch logs `patchfail`: 13 runs of the audit graded a patch applied in part (`dyn_run.py` recorded
+`applied` false, and nothing read it). It also refuses a patch that creates a file a trace showed
+with its text, which may be one an agent made and the real checkout lacks: rebuilt from the
+development tasks, it refuses 6 more runs, each over a file an agent made, and 5 of them had logged
+a main-tier signal anyway, so one verdict (a right one) is lost. The analysis now rejects a patch
+that logged `patchfail` under the strict and validated graders; the audit's results predate the
+record, so a re-analysis grades the audit's 13 runs by the part that applied. The analysis gives no
+verdict on a run stopped by the timeout or the storm guard before every required test had an
+outcome, and counts it apart. In the audit 10 runs were stopped, all at the timeout, none with a
+test outcome, and all of one influx-prompt candidate that the trajectory dataset records as failing:
+7 had logged a main-tier record, and the other 3 (in `control_full`, `fp_base_files` and
+`fp_gold_files`) were rejects that the analysis had counted as right verdicts. That candidate's run
+in the real checkout also lasted 120 seconds, as long as the timeout, and gave no test outcome; the
+audit did not record the rc of a candidate's real run (none of the 1,224 records holds one), so the
+analysis still grades the candidate as failing. `dyn_extract.py` keeps a task's trajectories in the
+dataset's order from `148c096` on; before, it kept the order its queries and worker processes
+happened to give, and `dyn_run.py` draws a task's trace sources by their position and its candidates
+after them, so an extraction now of the audit's tasks can draw other sources and candidates in some
+tasks than the audit did (each task's trajectories are the same; on the 17 tasks of the smoke run,
+the order differs in 1).
 
 The held-out run and the run of the development tasks on the frozen harness ran `77d100a`, from an
 archive of `26720dd` whose files matched the hashes `results/heldout_freeze.txt` records
@@ -103,7 +102,9 @@ The paths of the machine that ran them are replaced in them: a task's working di
 `GHOST_WORK/` and the home directory by `~/`; the reports do not depend on them.
 `scripts/recount_dyn.py` counts the verdicts and silent errors again from them with code of its own,
 which imports nothing of the harness or of the analysis; `tests/test_recount_dyn.py` checks that its
-counts are the reports'.
+counts are the reports'. It needs only the standard library. On `out_heldout2/`, the README's
+example at `0d22afc`, it prints 29 tasks done, 186 candidates with a real verdict (62 pass), 1,112
+verdicts over the reconstruction regimes in 28 tasks, and no silent error in any regime.
 
 ```
 pip install duckdb numpy scipy matplotlib "pytest<9.2"   # plus uv, which builds each task's environment,
@@ -252,7 +253,7 @@ python scripts/llmfill_sitepkg_check.py results/llmfill_memorization.json MEMO/ 
 python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 python scripts/llmfill_fidelity.py OUT/ results/llmfill_memorization.json results/llmfill_fidelity.json FILL_OUT/
 python scripts/figures_memo.py results/llmfill_memorization.json results/figures/llm_fill_recall.png
-# the leave-one-out check of the recall correlation (README, Limitations), from the committed
+# the leave-one-out check of the recall correlation (docs/limitations.md), from the committed
 # results/llmfill_fidelity.json, with spearman() of llmfill_fidelity.py and its defaults
 # (10,000 permutations, seed 0): each of the 23 repositories with at least 20 phrases left out in turn
 python - <<'EOF'
@@ -269,13 +270,12 @@ for i, r in enumerate(rows):
 EOF
 ```
 
-`python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
-`build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests execute, and
-since `1f145d6` what C code and other programs they start read or list of the checkout, taken from
-access times; two footprints of one checkout take turns, and where a read may leave the access times
-as they were it warns and reports `"atime": false`),
-`grade` (pass, fail or abstain on a patch in a reconstruction, with what an abstention needs; a
-run stopped at the timeout gets no verdict, and so does a run in which no test failed that skipped a
-test and logged an any-tier record, such as a module the reconstruction lacks; a pass needs a test
-that passed and none that failed) and `disclose` (the owner's answer to those needs, from the real
-checkout).
+`python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed
+world), `build` (a world to a loud reconstruction), `footprint` (what a real checkout's tests
+execute, and since `1f145d6` what C code and other programs they start read or list of the checkout,
+taken from access times; two footprints of one checkout take turns, and where a read may leave the
+access times as they were it warns and reports `"atime": false`), `grade` (pass, fail or abstain on
+a patch in a reconstruction, with what an abstention needs; a run stopped at the timeout gets no
+verdict, and so does a run in which no test failed that skipped a test and logged an any-tier
+record, such as a module the reconstruction lacks; a pass needs a test that passed and none that
+failed) and `disclose` (the owner's answer to those needs, from the real checkout).
