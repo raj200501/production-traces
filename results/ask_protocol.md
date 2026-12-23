@@ -53,7 +53,8 @@ below reads them:
 run's extraction, or `python scripts/dyn_extract.py results/heldout3_tasks.json TASKS_HELDOUT3/ --ids
 results/heldout3_tasks.json`. `results/ask_tasks.json`, the list of both sets' graded tasks, and the
 inputs of the run (`TASKS_ASK/`, `AUDIT_ASK/`) are then written by this program (`python -I`, from the
-repository's root), and committed with the list before the run:
+repository's root). The list is committed before the run; the inputs are not, and step 2 of
+`results/ask_freeze.txt` gives the sha256 of each of their files:
 
 ```python
 import json, os, shutil, sys
@@ -447,6 +448,15 @@ named below, `V3-` for the code's silent verdicts and measures); step 2 lists ea
   allows for; a run stopped at its time limit gives no verdict, so the load can lower the coverage
   measured. A test whose outcome depends on timing can differ between two runs on any machine;
   every quiet disagreement is investigated and listed with its cause (Running).
+* This protocol, Tasks, and `.gitignore`: the run's inputs, `TASKS_ASK/` and `AUDIT_ASK/`, are not
+  committed. Step 2 of `results/ask_freeze.txt` gives the sha256 of each of their files, and
+  `--check-sha256` starts no task unless each file has it. `TASKS_ASK/` is 46 MB of pickles holding
+  the dataset's trajectories, with code of the tasks' repositories under their own licenses, which
+  the repository did not ship for the earlier sets either. `dyn_extract.py` remakes them from the
+  public dataset: made again before this run, the second set's extraction and the third set's were
+  equal, file for file, to those their runs used. `AUDIT_ASK/`'s files are members of
+  `results/data/dyn_heldout2.tar.gz` and `results/data/dyn_heldout3.tar.gz`. This reverses M6 above;
+  its test now checks that the list is not ignored and the inputs are.
 
 `results/ask_freeze.txt` is written in two steps, each committed.
 

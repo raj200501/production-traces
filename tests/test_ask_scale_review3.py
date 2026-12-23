@@ -832,15 +832,19 @@ def test_m5_a_real_base_run_stopped_after_its_outcomes_is_stopped(tmp_path, monk
 # --- M6, M7, M8 -----------------------------------------------------------------------------------
 
 
-def test_m6_the_runs_inputs_are_not_ignored():
+def test_m6_the_runs_list_is_committed_and_its_inputs_are_pinned_by_hash():
+    # M6 reversed before the run: the list is committed, the inputs are not (results/ask_freeze.txt
+    # gives the sha256 of each of their files, which --check-sha256 checks), as for the earlier sets
     if not os.path.isdir(os.path.join(ROOT, ".git")) and not os.path.isfile(os.path.join(ROOT, ".git")):
         pytest.skip("not a git checkout")
-    paths = ["TASKS_ASK/x.pkl", "TASKS_ASK/order.json", "AUDIT_ASK/x.json", "results/ask_tasks.json"]
-    p = subprocess.run(["git", "check-ignore", "--no-index", *paths], cwd=ROOT, capture_output=True, text=True)
-    assert p.returncode == 1 and p.stdout == "", p.stdout  # 1: none is ignored
-    p = subprocess.run(["git", "check-ignore", "--no-index", "TASKS_ASK.partial/x.pkl", "ASK_OUT/x.json"], cwd=ROOT,
+    p = subprocess.run(["git", "check-ignore", "--no-index", "results/ask_tasks.json"], cwd=ROOT,
                        capture_output=True, text=True)
-    assert p.stdout.split() == ["TASKS_ASK.partial/x.pkl", "ASK_OUT/x.json"]
+    assert p.returncode == 1 and p.stdout == "", p.stdout  # 1: not ignored
+    paths = ["TASKS_ASK/x.pkl", "TASKS_ASK/order.json", "AUDIT_ASK/x.json", "TASKS_ASK.partial/x.pkl",
+             "AUDIT_ASK.partial/x.json", "results/ask_tasks.json.partial", "ASK_OUT/x.json"]
+    p = subprocess.run(["git", "check-ignore", "--no-index", *paths], cwd=ROOT, capture_output=True, text=True)
+    assert p.stdout.split() == paths
+    assert "The list is committed before the run; the inputs are not" in _flat(_text("results/ask_protocol.md"))
 
 
 def test_m7_the_protocol_names_the_frozen_commit_and_its_parent():
