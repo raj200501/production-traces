@@ -104,7 +104,9 @@ only as sound as its last audit against repositories it has not seen.
 6. **On repositories outside the audit, the frozen grader met holes that had caused no silent
    error on the development tasks.** The harness was frozen (`77d100a`) and run on one task from each
    of 115 repositories outside the audit, none of whose tasks had been built, run or graded before
-   (the [freeze record](results/heldout_freeze.txt) lists the earlier uses of their trajectories),
+   (the [freeze record](results/heldout_freeze.txt) lists the earlier uses of their trajectories; an
+   [addendum](results/heldout_addendum.md) lists four more, found later, that read files of some of their
+   repositories),
    under a [protocol](results/heldout_protocol.md) committed before the run. Of
    100 graded tasks (1,016 candidate patches), the whole-repository control made no silent error in
    995 verdicts, and the verifier footprint with static facts (`fp_both_funcs`) answered 80% of the
@@ -134,7 +136,7 @@ only as sound as its last audit against repositories it has not seen.
    [protocol](results/heldout2_protocol.md) committed before any of its tasks was built or run, it ran
    on one task from each of 32 repositories none of whose tasks the development, the first held-out
    run or the fixes had built, run or graded (the freeze record lists the earlier uses of their
-   trajectories and clones). Of the 29 graded tasks (186 candidate patches, 62 of them correct), the
+   trajectories and clones; the [addendum](results/heldout_addendum.md) lists four more it missed). Of the 29 graded tasks (186 candidate patches, 62 of them correct), the
    whole-repository control made no silent error in 186 verdicts, the verifier footprint with static
    facts answered 88% of the candidates (a median 44% of the Python source) with none in 157, and the
    16 reconstruction regimes made **no silent error in 1,112 verdicts**
@@ -253,6 +255,11 @@ then follow [examples/quickstart](examples/quickstart/README.md).
   the other regimes the directory that holds it can be judged whole and the link's path known absent,
   and a run that uses a path through the link, or lists that directory, can differ from the real run
   with nothing main-tier logged ([freeze record](results/heldout2_freeze.txt), [Known holes](docs/soundness.md#soundness-contract)).
+* Held out means that no task of a held-out set was built, run or graded before its run, not that no
+  file of its repositories was read: tests of the ghost-file builder and a check of the parser read
+  files of 51 of the first set's 115 repositories and 7 of the second's 32, uses their freeze records
+  do not list ([addendum](results/heldout_addendum.md)). Without those tasks, post hoc, the first set's
+  share of quiet gold rejections is 4/55 (7.3%) against 7/98 (7.1%), and the second set's is 0/22.
 * The LLM fills come from one model family, and the memorization test uses string literals as the
   probe. The link between recall and grading errors is a correlation across 23 repositories: it
   does not show that recall causes the accuracy (repositories a model knows well may also be easier

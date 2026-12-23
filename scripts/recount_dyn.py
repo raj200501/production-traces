@@ -8,20 +8,34 @@ copied by hand below and only checked against the literal tuples in ghostrepo/ru
 It prints, by regime, the candidates, the abstaining grader's verdicts, abstentions, stopped runs and
 silent errors, and every quiet disagreement (a run whose verdict differs from the real one and that
 logged no main-tier record) in every run of every regime, with the reason it is or is not counted;
-then the same as JSON after a line "== JSON". It writes no file.
+and the reference runs: the base and the gold patch, which dyn_run runs in every regime besides the
+candidates (once: its rechecks are of candidates), with how many of them the abstaining grader gives a
+verdict and how many of those differ from the real one (a reconstruction that passes the unpatched
+code, or fails the known fix, with no main-tier record), also over the runs out of sample (not the
+program whose traced real run gave the regime's footprint). Then, by task, each task one trial, over
+the reconstruction regimes, with exact 95% intervals: the tasks with a silent false accept, of those
+with a verdict on a candidate the real repository fails; with a silent false reject, of those with a
+verdict on one it passes; with a quiet rejection of the gold patch, of those with a gold verdict; with
+a quiet acceptance of the base, of those with a base verdict. Then the candidate runs whose abstention
+rests only on pytest's fixture probe (results/heldout3_protocol.md, item 6). A regime left out of a
+task (its footprint degenerate or blind to native reads) counts in none of these. With --without
+FILE (a JSON object whose lists name tasks, such as results/heldout3_cuts.json), the by-task shares
+again, once without each list's tasks. Then the same as JSON after a line "== JSON". It writes no
+file.
 
 On the committed raw results (results/data/dyn_*.tar.gz, docs/reproduce.md) it gives the reports'
 counts: 1 silent error in 8,861 verdicts on the development tasks (results/devfrozen_report.txt), 86 in
 5,848 on the first held-out set (results/heldout_report.txt) and 0 in 1,112 on the second
 (results/heldout2_report.txt), in the 16 reconstruction regimes (tests/test_recount_dyn.py).
 
-Usage: python -I scripts/recount_dyn.py OUT_DIR TASK_LIST [REPO_ROOT]
+Usage: python -I scripts/recount_dyn.py OUT_DIR TASK_LIST [REPO_ROOT] [--without FILE]
   REPO_ROOT (default: this script's repository) is where ghostrepo/runner.py is read.
 """
 from __future__ import annotations
 
 import ast
 import json
+import math
 import os
 import re
 import statistics
@@ -74,6 +88,41 @@ def majority(vs):
     vs = [v for v in vs if v is not None]
     t, f = vs.count(True), vs.count(False)
     return None if t == f else t > f
+
+
+def exact_interval(k: int, n: int, level: float = 0.95) -> tuple:
+    """The Clopper-Pearson interval of k successes in n trials, by bisection on binomial sums (math.comb):
+    the p at which P(X >= k) and P(X <= k) are (1 - level) / 2; (nan, nan) when n is 0."""
+    if not n:
+        return (float("nan"), float("nan"))
+    tail = (1 - level) / 2
+
+    def cdf(j, p):  # P(X <= j)
+        return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(j + 1))
+
+    def root(f):  # f falls from positive to negative on [0, 1]
+        lo, hi = 0.0, 1.0
+        for _ in range(100):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if f(mid) > 0 else (lo, mid)
+        return (lo + hi) / 2
+    low = 0.0 if k == 0 else root(lambda p: tail - (1 - cdf(k - 1, p)))
+    high = 1.0 if k == n else root(lambda p: cdf(k, p) - tail)
+    return (low, high)
+
+
+def share(k: int, n: int) -> str:
+    lo, hi = exact_interval(k, n)
+    return f"{k}/{n}" + (f" = {100 * k / n:.1f}% [{100 * lo:.1f}, {100 * hi:.1f}]" if n else " (no case)")
+
+
+def in_sample(name: str) -> set:
+    """The reference runs (base, gold) whose own traced run in the real checkout gave the regime's
+    footprint (FP_BUILT_FROM); none in the trace and stitch regimes."""
+    return {lab.split("_")[0] for lab in FP_BUILT_FROM.get(name, ())}
+
+
+PROBE = "._pytestfixturefunction"  # pytest's fixture probe (pytest before 8.4)
 
 
 def excuse_of(x, complete: bool) -> str:
@@ -133,10 +182,19 @@ def task_class(t: dict) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4):
+    args = sys.argv[1:]
+    cuts: dict[str, list] = {}
+    if "--without" in args:
+        i = args.index("--without")
+        if i + 1 >= len(args):
+            raise SystemExit(__doc__)
+        cuts = {k: v for k, v in json.load(open(args[i + 1])).items()
+                if isinstance(v, list) and all(isinstance(x, str) for x in v)}
+        del args[i:i + 2]
+    if len(args) not in (2, 3):
         raise SystemExit(__doc__)
-    out_dir, task_list = sys.argv[1:3]
-    root = sys.argv[3] if len(sys.argv) == 4 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out_dir, task_list = args[:2]
+    root = args[2] if len(args) == 3 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     check_tiers(root)
     listed = [d if isinstance(d, str) else d["instance_id"] for d in json.load(open(task_list))]
     found = sorted(f[:-5] for f in os.listdir(out_dir) if f.endswith(".json"))
@@ -156,6 +214,14 @@ def main() -> None:
 
     agg: dict[str, Counter] = defaultdict(Counter)
     per_task: dict[str, dict] = defaultdict(lambda: defaultdict(Counter))
+    # the reference runs: the base and the gold patch, run in every regime as well (not candidates)
+    ref: dict[str, dict] = defaultdict(lambda: defaultdict(Counter))
+    ref_out: dict[str, Counter] = defaultdict(Counter)  # the reference runs out of sample, pooled
+    # by task, over the reconstruction regimes: verdicts on candidates the real repository fails (vN)
+    # and passes (vP), silent false accepts (FA) and false rejects (FR), and the gold patch's verdicts (vG)
+    # and quiet rejections (qG), the base's verdicts (vB) and quiet acceptances (qB)
+    split: dict[str, Counter] = defaultdict(Counter)
+    probe: dict[str, Counter] = defaultdict(Counter)  # abstentions resting only on pytest's fixture probe
     tasks_with_verdict: dict[str, set] = defaultdict(set)
     disclosure: dict[str, list] = defaultdict(list)
     quiet: list[dict] = []          # every quiet disagreement, whatever the reason
@@ -276,6 +342,31 @@ def main() -> None:
                                   "rc": r.get("rc"), "hits": r.get("hits"), "status": r.get("status"),
                                   "counted_as": ("silent error (control)" if complete else "silent error")
                                   if counts else "not counted: " + "; ".join(why)})
+            if not out:
+                for lab in ("base", "gold"):
+                    if lab not in ev:
+                        continue
+                    v, mk, stop, refused, r = ev[lab]
+                    real = real_base_v if lab == "base" else real_gold_v
+                    rf = ref[name][lab]
+                    rf["runs"] += 1
+                    oos = not complete and lab not in in_sample(name)
+                    if stop:
+                        rf["stopped"] += 1
+                    elif mk:
+                        rf["abstained"] += 1
+                    else:
+                        rf["verdicts"] += 1
+                        rf["quiet"] += int(v != real)
+                        if not complete:
+                            g = "G" if lab == "gold" else "B"
+                            split[iid]["v" + g] += 1
+                            split[iid]["q" + g] += int(v != real)
+                        if oos:
+                            ref_out[lab]["verdicts"] += 1
+                            ref_out[lab]["quiet"] += int(v != real)
+                            split[iid]["v" + g + "o"] += 1
+                            split[iid]["q" + g + "o"] += int(v != real)
             if out:
                 left_out_pairs.append((iid, name, out))
                 left_out_runs[out] += sum(1 for h in truth if h in runs)
@@ -314,15 +405,29 @@ def main() -> None:
                     stopped_list.append((iid, name, h[:8], r.get("rc"), r.get("hits")))
                 elif mk:
                     a["abstained"] += 1
+                    ex = r.get("hit_examples") or []
+                    und = [e for e in ex if e.startswith("undef ")]
+                    if not complete and mk == ["undef"] and und and all(e.endswith(PROBE) for e in und):
+                        pr = probe[name]
+                        if len(ex) < 5:  # every distinct record of the run is among its examples
+                            pr["probe_only"] += 1
+                            pr["probe_only_P" if real else "probe_only_N"] += 1
+                            pr["probe_only_wrong"] += int(v != real)
+                        else:
+                            pr["undecided"] += 1
                 else:
                     a["verdicts"] += 1
                     tasks_with_verdict[name].add(iid)
+                    if not complete:
+                        split[iid]["vP" if real else "vN"] += 1
                     if v != real:
                         if excuse_of(rechecks.get(name, {}).get(h), complete):
                             a["excused"] += 1
                         else:
                             a["silent"] += 1
                             a["silent_FR" if real else "silent_FA"] += 1
+                            if not complete:
+                                split[iid]["FR" if real else "FA"] += 1
 
     # ---- report
     print("== tasks")
@@ -368,19 +473,102 @@ def main() -> None:
         tot.update({k: v for k, v in agg[n].items()})
     tw = set().union(*(tasks_with_verdict[n] for n in recon))
     print("reconstruction regimes pooled:", dict(tot), "tasks with a verdict", len(tw))
+    # the regimes built from traces (trace_*, stitch_*) apart from those built from footprints (fp_*)
+    groups = {}
+    for gname, members in (("trace_and_stitch", [n for n in recon if n.startswith(("trace_", "stitch_"))]),
+                           ("footprint", [n for n in recon if n.startswith("fp_")])):
+        g = Counter()
+        for n in members:
+            g.update({k: agg[n].get(k, 0) for k in ("candidates", "verdicts", "abstained", "stopped", "silent",
+                                                     "silent_FR", "silent_FA")})
+        groups[gname] = dict(g, tasks_with_verdict=len(set().union(set(), *(tasks_with_verdict[n] for n in members))),
+                             regimes=members)
+        print(f"  {gname}:", {k: v for k, v in groups[gname].items() if k != "regimes"})
     print("control_full:", dict(agg["control_full"]))
+    print()
+    print("== reference runs: the base and the gold patch in each regime (runs, verdicts of the abstaining "
+          "grader, abstentions, stopped, quiet disagreements; not made again by dyn_run, whose rechecks are "
+          "of candidates)")
+    reference = {}
+    for name in KNOWN_REGIMES:
+        if name not in ref:
+            continue
+        reference[name] = {lab: dict(ref[name][lab]) for lab in ("base", "gold")}
+        print(f"  {name:22s}", "  ".join(f"{lab}: " + " ".join(f"{k}={ref[name][lab].get(k, 0)}" for k in (
+            "runs", "verdicts", "abstained", "stopped", "quiet")) for lab in ("base", "gold")))
+    ref_pooled = {lab: dict(sum((ref[n][lab] for n in ref if n != "control_full"), Counter()))
+                  for lab in ("base", "gold")}
+    print("  reconstruction regimes pooled:", ref_pooled)
+    print("  out of sample (the run whose traced real run gave the regime's footprint left out):",
+          {lab: dict(ref_out[lab]) for lab in ("base", "gold")})
+    print()
+    # by task, each task one trial (reconstruction regimes; left-out regimes count nothing)
+    def tasks_share(hit: str, base: str, without=()) -> dict:
+        n = sorted(i for i, c in split.items() if c[base] and i not in without)
+        k = sorted(i for i in n if split[i][hit])
+        lo, hi = exact_interval(len(k), len(n))
+        return {"k": len(k), "n": len(n), "low": lo, "high": hi, "tasks": k}
+    by_task = {"false_accept": tasks_share("FA", "vN"), "false_reject": tasks_share("FR", "vP"),
+               "gold_quiet_reject": tasks_share("qG", "vG"), "base_quiet_accept": tasks_share("qB", "vB"),
+               "gold_quiet_reject_out_of_sample": tasks_share("qGo", "vGo"),
+               "base_quiet_accept_out_of_sample": tasks_share("qBo", "vBo")}
+    print("== by task, each task one trial, over the reconstruction regimes (exact 95% intervals)")
+    for key, what in (("false_accept", "tasks with a silent false accept, of those with a verdict on a "
+                       "candidate the real repository fails"),
+                      ("false_reject", "tasks with a silent false reject, of those with a verdict on a "
+                       "candidate it passes"),
+                      ("gold_quiet_reject", "tasks with a quiet rejection of the gold patch, of those with a "
+                       "gold verdict"),
+                      ("base_quiet_accept", "tasks with a quiet acceptance of the base, of those with a base "
+                       "verdict"),
+                      ("gold_quiet_reject_out_of_sample", "the same for the gold patch over its runs out of sample "
+                       "(not in fp_gold, fp_gold_files, fp_both*)"),
+                      ("base_quiet_accept_out_of_sample", "the same for the base over its runs out of sample "
+                       "(not in fp_base*, fp_both*)")):
+        b = by_task[key]
+        print(f"  {what}: {share(b['k'], b['n'])}", b["tasks"] if b["tasks"] else "")
+    by_task_without = {}
+    for cut, listed_out in cuts.items():
+        out = set(listed_out)
+        by_task_without[cut] = {"left_out": sorted(i for i in split if i in out)}
+        for key, hit, base in (("false_accept", "FA", "vN"), ("false_reject", "FR", "vP"),
+                               ("gold_quiet_reject", "qG", "vG"), ("base_quiet_accept", "qB", "vB"),
+                               ("gold_quiet_reject_out_of_sample", "qGo", "vGo"),
+                               ("base_quiet_accept_out_of_sample", "qBo", "vBo")):
+            by_task_without[cut][key] = tasks_share(hit, base, out)
+        b = by_task_without[cut]
+        print(f"  without {cut} ({len(b['left_out'])} of these tasks):",
+              "; ".join(f"{key} {share(b[key]['k'], b[key]['n'])}" for key in (
+                  "false_accept", "false_reject", "gold_quiet_reject", "gold_quiet_reject_out_of_sample",
+                  "base_quiet_accept")))
+    print()
+    print("== abstentions resting only on pytest's fixture probe (exploratory): candidate runs whose only "
+          "main-tier kind is undef and whose every undef record is MOD._pytestfixturefunction, all of their "
+          "distinct records known (fewer than 5 examples); undecided: 5 examples, all such")
+    probe_pooled = sum(probe.values(), Counter())
+    for name in KNOWN_REGIMES:
+        if name in probe:
+            print(f"  {name:22s}", dict(probe[name]))
+    print("  reconstruction regimes pooled:", dict(probe_pooled),
+          "| their verdicts, had the grader not abstained, that differ from the real one:",
+          probe_pooled["probe_only_wrong"])
     print()
     print("== quiet disagreements (reconstruction verdict differs from the real one, no main-tier record), "
           f"every run of every regime: {len(quiet)}")
     for q in quiet:
         print("  ", q["task"], q["regime"], q["run"], "real", q["real"], "recon", q["recon"], "rc", q["rc"],
               "hits", q["hits"], "->", q["counted_as"])
-    summary = {"per_regime": per, "pooled": dict(tot), "pooled_tasks_with_verdict": len(tw),
+    summary = {"per_regime": per, "pooled": dict(tot), "pooled_tasks_with_verdict": len(tw), "groups": groups,
                "classes": {k: sorted(v) for k, v in classes.items()}, "candidates": cand_total,
                "candidates_real_pass": cand_pass, "no_truth": no_truth, "left_out": left_out_pairs,
                "left_out_runs": dict(left_out_runs), "stopped": len(stopped_list),
                "stopped_by_regime": dict(Counter(s[1] for s in stopped_list)), "quiet": quiet,
                "interpreters": dict(interp), "leaks": leak_list, "not_applied": not_applied,
+               "reference": reference, "reference_pooled": ref_pooled,
+               "reference_out_of_sample": {lab: dict(ref_out[lab]) for lab in ("base", "gold")},
+               "by_task": by_task, "by_task_without": by_task_without,
+               "probe": {n: dict(c) for n, c in probe.items()},
+               "probe_pooled": dict(probe_pooled),
                "per_task": {n: {i: dict(c) for i, c in d.items()} for n, d in per_task.items()}}
     print("\n== JSON")
     print(json.dumps(summary, default=str))
