@@ -1,0 +1,38 @@
+Disclosure on demand at scale: freeze record (results/ask_protocol.md, Harness)
+
+Step 1, written before the third held-out set's report is read.
+
+Frozen commit (the protocol and the three files it changes): f2310baaa9cd3a71aee519bff6e46159f5ce562f
+
+git diff --stat 23638ed f2310baaa9cd3a71aee519bff6e46159f5ce562f -- ghostrepo scripts/ask_run.py scripts/analyze_ask.py scripts/dyn_run.py scripts/analyze_dyn.py scripts/common.py scripts/dyn_extract.py
+   ghostrepo/ask.py       | 342 +++++++++++++++++++++++++++++++++++----
+   scripts/analyze_ask.py | 427 +++++++++++++++++++++++++++++++++++++++++++------
+   scripts/ask_run.py     | 299 +++++++++++++++++++++++++++++-----
+   3 files changed, 953 insertions(+), 115 deletions(-)
+
+The run uses ghostrepo/ (every file git tracks there), scripts/ask_run.py,
+scripts/analyze_ask.py, scripts/dyn_run.py, scripts/analyze_dyn.py, scripts/common.py and
+scripts/dyn_extract.py, as of the frozen commit. Step 2 is written before the run starts.
+
+sha256:
+  8a7a7e7d824ef92cf88a7619fcb5f1ef03b1445912cac98c961ce253f618e26b  results/ask_protocol.md
+  f7588b158b7f17eb0396869e81fa52f7601c5d2f86183fad82733ee65903f94f  ghostrepo/__init__.py
+  13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e  ghostrepo/__main__.py
+  c9d3b76c610ff0ea91aa61ec7706d2bbabf7f10c3e6a2626cb85c8c9e41bb5cc  ghostrepo/ask.py
+  600ce3aab479898c320ef3ff86380e6432aaa7acc042e6997775e3b1d67d3206  ghostrepo/cli.py
+  97cfe95a46ce48e30dca2a81de02c712b8dffa644209eb17d035797ff6697210  ghostrepo/footprint.py
+  77482713c2d51e2518825da264b90970b213f0d15078d6a0b8299efaa9b9db8a  ghostrepo/ghost.py
+  1af10a21daf2b883d1be0664767e8e588e03beca11535c0190fc999a0eafe739  ghostrepo/gitrepo.py
+  a7dc22167ef7595aa7dbd01bfee9e75d0e76f0c359c70842ec783ac269f0029f  ghostrepo/metrics.py
+  8ce5680bb302bab6530bba85b657287a5f6f3527d3f36d72194bc90d913a6353  ghostrepo/patches.py
+  581503f2b2ef4f164cf9d19d82cc3b50bc01862fd70198b1aef00c05ee75ff3e  ghostrepo/runner.py
+  1679597c217c425bdd77397e4eaf88ded99065f4abab890e59b31a07e2b4a2cf  ghostrepo/scope.py
+  89dc2f5303846dd691a43366db2ee1e1cd1403f2c785348c357cb21650873a4d  ghostrepo/sweagent.py
+  93b83c2e206fa7820a4299c3281a8ea414cc883d5c60c353e78ecba86ad8ef58  ghostrepo/world.py
+  a28ed4ba3e90313498235b47d067c3f635b72299637852f56f874288588074cd  scripts/ask_run.py
+  23fd2d44f1c3a13c3c1475397bf0b4ac043e7ba23e1d822b3ea57a1569f4ad68  scripts/analyze_ask.py
+  34a1d40e5b88a3484ee6ecaf653c5be83805bdf6a478364213428372bafa452f  scripts/dyn_run.py
+  707db69942e6c7d26d6ee56ef6e3c3102ddb2bed576e63fabe8cf8792ae0e3b7  scripts/analyze_dyn.py
+  f6b256d32eb0709bb6b87c86bb93ec171e4c710aa34055f3c91923c71e7d2404  scripts/common.py
+  e527362d954779f3990494bf144627005bb5ad688f4766832bd4b7fb45c01c77  scripts/dyn_extract.py
+
