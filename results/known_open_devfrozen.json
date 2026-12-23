@@ -1,0 +1,1495 @@
+{
+ "tasks": 120,
+ "with_dir_links": [
+  {
+   "task": "DataBiosphere__toil-4809",
+   "links": [
+    {
+     "link": "examples",
+     "target": "src/toil/test/docs/scripts/",
+     "dir": "src/toil/test/docs/scripts"
+    }
+   ]
+  },
+  {
+   "task": "qiboteam__qibo-642",
+   "links": [
+    {
+     "link": "doc/source/code-examples/tutorials/3_tangle/images",
+     "target": "../../../../../examples/3_tangle/images",
+     "dir": "examples/3_tangle/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/EF_QAE/images",
+     "target": "../../../../../examples/EF_QAE/images/",
+     "dir": "examples/EF_QAE/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/aavqe/images",
+     "target": "../../../../../examples/aavqe/images/",
+     "dir": "examples/aavqe/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/adiabatic/images",
+     "target": "../../../../../examples/adiabatic/images/",
+     "dir": "examples/adiabatic/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/adiabatic3sat/images",
+     "target": "../../../../../examples/adiabatic3sat/images/",
+     "dir": "examples/adiabatic3sat/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/autoencoder/images",
+     "target": "../../../../../examples/autoencoder/images",
+     "dir": "examples/autoencoder/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/bell-variational/images",
+     "target": "../../../../../examples/bell-variational/images/",
+     "dir": "examples/bell-variational/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/falqon/images",
+     "target": "../../../../../examples/falqon/images/",
+     "dir": "examples/falqon/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/grover3sat/images",
+     "target": "../../../../../examples/grover3sat/images/",
+     "dir": "examples/grover3sat/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/hash-grover/images",
+     "target": "../../../../../examples/hash-grover/images/",
+     "dir": "examples/hash-grover/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/qsvd/images",
+     "target": "../../../../../examples/qsvd/images/",
+     "dir": "examples/qsvd/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/reuploading_classifier/images",
+     "target": "../../../../../examples/reuploading_classifier/images/",
+     "dir": "examples/reuploading_classifier/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/shor/images",
+     "target": "../../../../../examples/shor/images/",
+     "dir": "examples/shor/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/unary/images",
+     "target": "../../../../../examples/unary/images/",
+     "dir": "examples/unary/images"
+    },
+    {
+     "link": "doc/source/code-examples/tutorials/variational_classifier/images",
+     "target": "../../../../../examples/variational_classifier/images/",
+     "dir": "examples/variational_classifier/images"
+    }
+   ]
+  }
+ ],
+ "graded_candidates": 1242,
+ "git_apply_refused": [
+  {
+   "task": "MGough__sensorhub-4",
+   "candidate": "36fc7738108a50d82635cbcc9ec1f85e",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '__pycache__/test_constructor.cpython-39.pyc' without full index line\nerror: __pycache__/test_constructor.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch to 'sensorhub/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: sensor",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "MGough__sensorhub-4",
+   "candidate": "41ef118125849ececff3e1164e15d310",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'sensorhub/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: sensorhub/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch to 'sensorhub/__pycache__/hub.cpython-39.pyc' without full index line\nerror: sensorh",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "MGough__sensorhub-4",
+   "candidate": "7c1533d8226bb4e528c1e5bef112f4d8",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'sensorhub/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: sensorhub/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch to 'sensorhub/__pycache__/hub.cpython-39.pyc' without full index line\nerror: sensorh",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "MGough__sensorhub-4",
+   "candidate": "e13a1c8f8e034264a1335f443a29c3cd",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'sensorhub/__pycache__/__init__.cpython-39.pyc' without full index line\nerror: sensorhub/__pycache__/__init__.cpython-39.pyc: patch does not apply\nerror: cannot apply binary patch to 'sensorhub/__pycache__/hub.cpython-39.pyc' without full index line\nerror: sensorh",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "ResearchObject__ro-crate-py-69",
+   "candidate": "1324461e70024da78b38f2f9eb626feb",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'test_crate.zip' without full index line\nerror: test_crate.zip: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "ResearchObject__ro-crate-py-69",
+   "candidate": "5c73832fa2299c226c477011f31fbdab",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'test.zip' without full index line\nerror: test.zip: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "ResearchObject__ro-crate-py-69",
+   "candidate": "df5eba57173bc27272ad5b14a269dbe5",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'test_crate.zip' without full index line\nerror: test_crate.zip: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "SmileyChris__django-countries-339",
+   "candidate": "4ebd6f5a2794b8fe94dc4b044bdd162a",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'test.db' without full index line\nerror: test.db: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "SmileyChris__django-countries-339",
+   "candidate": "758b51d4e202ec849cf4f70be13383fc",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'reproduce/db.sqlite3' without full index line\nerror: reproduce/db.sqlite3: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": false,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "brightway-lca__brightway2-analyzer-19",
+   "candidate": "cd7f0196addb8077557fe469cadc4e0b",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'database.sqlite' without full index line\nerror: database.sqlite: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "iterative__dvc-7360",
+   "candidate": "421f5e5d568e87461aae58884819b7dd",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.dvc/tmp/links/cache.db' without full index line\nerror: .dvc/tmp/links/cache.db: patch does not apply\nerror: cannot apply binary patch to '.dvc/tmp/md5s/cache.db' without full index line\nerror: .dvc/tmp/md5s/cache.db: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "lucidsushi__gs_pip_install-132",
+   "candidate": "79f9eecbe49ef3c4dc875fa514e6f9a2",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'mock_download_dir/geotab_data_factory-0.1.0.tar.gz' without full index line\nerror: mock_download_dir/geotab_data_factory-0.1.0.tar.gz: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "stitch_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "nipy__nipype-3325",
+   "candidate": "2c55a30f4e9e98a162f2624a6575d3f0",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'fourdimage.nii' without full index line\nerror: fourdimage.nii: patch does not apply\nerror: cannot apply binary patch to 'fourdimage.npy' without full index line\nerror: fourdimage.npy: patch does not apply\nerror: cannot apply binary patch to 'mask.nii' without ful",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "nipy__nipype-3325",
+   "candidate": "778ac172274e43bb63046ff9ca626921",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'cache/nipype_mem/nipype-interfaces-fsl-model-Randomise/34926a10b1a6e87963a0afa6d276572b/_inputs.pklz' without full index line\nerror: cache/nipype_mem/nipype-interfaces-fsl-model-Randomise/34926a10b1a6e87963a0afa6d276572b/_inputs.pklz: patch does not apply\nerror: ",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 4
+    },
+    "fp_base": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base+trace_f0": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "scikit-hep__vector-444",
+   "candidate": "71a5a9acfe27600ff8d1a9b37a6d1453",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'core' without full index line\nerror: core: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  }
+ ],
+ "off_position": [],
+ "unchecked": []
+}

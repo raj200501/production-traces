@@ -10,22 +10,35 @@ Part of [Ghost repos](../README.md).
   from 714 repositories, were fetched at their base commits (10 fetches failed), and all 43,920 of
   their trajectories were parsed.
 * Reward-fidelity audit: one task per repository, 120 tasks (`results/audit_tasks.json`, chosen by
-  `scripts/dyn_eligible.py` and `scripts/dyn_extract.py`) with at least six distinct passing and six
-  distinct failing patches, a creation date of 2019 or later (older dependency stacks rarely install)
-  and at most 400 `PASS_TO_PASS` tests; 102 of them were graded (see [Reward fidelity](dev-audit.md#reward-fidelity)).
+  `scripts/dyn_eligible.py` and `scripts/dyn_extract.py`): among tasks with at least two distinct
+  passing and two distinct failing patches, a creation date of 2019 or later (older dependency stacks
+  rarely install) and at most 400 `PASS_TO_PASS` tests, ranked by the number of distinct passing and
+  failing patches, counting up to six of each, then by a creation date of 2020 or later, then by
+  fewer `PASS_TO_PASS` tests, taking the first task of each repository until there are 120 (`choose`
+  in `scripts/dyn_extract.py`; each of the 120 has at least six of each; under the same rule, 46 of
+  the first held-out set's 115 do); 102 of them were graded (see
+  [Reward fidelity](dev-audit.md#reward-fidelity)).
 * Held-out validation: 115 tasks from 115 repositories that are not among the audit's
-  (`results/heldout_tasks.json`, chosen by the audit's rule; [protocol](../results/heldout_protocol.md)),
-  run on the harness frozen at `77d100a` ([the run](../results/heldout_run.txt)), which then ran the
-  120 development tasks too ([the run](../results/devfrozen_run.txt)). A second set of 32 tasks from
-  32 repositories none of whose tasks the development, the first held-out run or the fixes after it
-  had built, run or graded (`results/heldout2_tasks.json`; [protocol](../results/heldout2_protocol.md);
-  the [freeze record](../results/heldout2_freeze.txt) lists the earlier uses of their trajectories and
-  clones) ran on the fixed
-  harness, frozen again at `23638ed` ([the run](../results/heldout2_run.txt)): on the 29 tasks
-  graded it made no silent error in the 1,112 verdicts of its 16 reconstruction regimes or the 186 of
-  the control, but 28 tasks given a verdict are too few to show that it errs on fewer tasks than the
-  frozen harness did, and the two sets differ
-  ([results](../results/heldout_causes.md#the-fixed-harness-on-the-second-held-out-set)).
+  (`results/heldout_tasks.json`, chosen by the audit's rule;
+  [protocol](../results/heldout_protocol.md)), run on the harness frozen at `77d100a` ([the
+  run](../results/heldout_run.txt)), which then ran the 120 development tasks too ([the
+  run](../results/devfrozen_run.txt)). A second set of 32 tasks from 32 repositories none of whose
+  tasks the development, the first held-out run or the fixes after it had built, run or graded
+  (`results/heldout2_tasks.json`; [protocol](../results/heldout2_protocol.md); the [freeze
+  record](../results/heldout2_freeze.txt) lists the earlier uses of their trajectories and clones)
+  ran on the fixed harness, frozen again at `23638ed` ([the run](../results/heldout2_run.txt)): on
+  the 29 tasks graded it made no silent error in the 1,112 verdicts of its 16 reconstruction regimes
+  or the 186 of the control, but 28 tasks given a verdict are too few to show that it errs on fewer
+  tasks than the frozen harness did, and the two sets differ
+  ([results](../results/heldout_causes.md#the-fixed-harness-on-the-second-held-out-set)). An
+  [addendum](../results/heldout_addendum.md) lists earlier uses of the first two sets' repositories
+  that their freeze records ([first](../results/heldout_freeze.txt),
+  [second](../results/heldout2_freeze.txt)) missed; none of them built, ran or graded a task. A
+  third held-out set, one task from each of 145 repositories none of whose tasks the study had
+  built, run or graded, was pre-registered before any of its tasks ran
+  ([protocol](../results/heldout3_protocol.md), [freeze record](../results/heldout3_freeze.txt)), to
+  be graded on the same frozen harness (`23638ed`) in a run that ends by 2026-12-31 00:00 UTC at the
+  latest (a task without a result then is listed as not run); no result of it is reported here yet.
 
 ## Method
 
@@ -76,7 +89,7 @@ formatter ran are taken as shown; `scripts/fidelity.py` measures what that costs
   or an init stub does not have the real file's size (28 and 30 bytes), and a probe of the size alone
   logs nothing. A Python file known to be empty (its length known to be 0) is written empty;
   a known data file is empty and reading it is logged; a known path without an extension is not
-  created, see [Known holes](soundness.md#soundness-contract);
+  created, see [Known holes](soundness.md#known-holes);
 * a package directory whose `__init__.py` was never seen is a namespace package (a *stand-in*) whose
   missing names are logged (`undef`), and importing it is logged too (`nsinit`, since `ffca875`): the
   real file would run at that import. The import stays quiet where the reconstruction knows there is
@@ -118,7 +131,7 @@ descriptor is left to open the log, a record goes through a descriptor of it ope
 gap or stub whose record is lost even so (the test closed that descriptor, the disk is full) still
 shows in the test output, which is read after the run (`gap_out`, `stub_out`). A run therefore
 passes, fails, or logs the unknown code or data it reached, except through the holes listed under
-[Known holes](soundness.md#soundness-contract) (in the audit, 70 of the 118 silent errors left the hit log empty).
+[Known holes](soundness.md#known-holes) (in the audit, 70 of the 118 silent errors left the hit log empty).
 
 Since `9acceae`, which merged `499e641` and its follow-up `f9e0724` (made after a review of the
 first), the hooks log four more ways a run can reach a missing path that the real repository may
@@ -195,7 +208,7 @@ A probe of a path in the tree is decided again until it logs a gap (`datagap`, `
 the tree that leads nowhere in it is settled at once; since `499e641` a process asks its settled
 probes again after it makes a symbolic link or renames something (`os.symlink`, `os.rename`, which
 `os.replace` and `shutil.move` call) or starts a program, which may do either. Left open, among
-others (see [Known holes](soundness.md#soundness-contract)): a link or move that another process
+others (see [Known holes](soundness.md#known-holes)): a link or move that another process
 makes, or that a program this process started makes later, while it runs on; a compiled module
 loaded by its path; and a use that a command line makes through a program the hooks do not follow
 into (`sudo rm f`), or of an operand that a command substitution gives (`rm $(echo f)`).
@@ -254,20 +267,22 @@ who will not show code can disclose them, but they reveal the code's shape.
 
 The verifier (test files, `conftest.py`, pytest configuration: `pytest.ini`, `tox.ini`, `setup.cfg`,
 `pyproject.toml`, and since `39258f9` `.pytest.ini`, `pytest.toml` and `.pytest.toml`) and the
-repository's binary files are given whole in every regime, and so are the files its install
-generates (egg-info, `_version.py`),
-except in `llm_fill_f0`, which has those only as far as its trace showed them, completed by the
-model. They are not counted as disclosed; the regimes differ in how much of the repository's text
-files they contain. In the audit's builds the reconstruction was written over an install's file
-wherever a regime's world named one (egg-info files, version files like `_version.py`, a file of
-pendulum's meson build): in 41 of the 102 graded tasks, in `stitch_all` and `stitch_files`, and in
-7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`). Lines a trace showed
-below `.git`, or below a `<name>.egg-info` directly in the root or in `src/` (where a setuptools
-install writes the project's metadata), are not built. Where the real install writes such metadata,
-the build has the real files whole; where it writes none, importlib.metadata would read the trace's
-version from the trace's lines, with nothing logged. That case was constructed: in the development
-data, egg-info lines appear in the traces of 4 of the 120 tasks, all in the root. A file a trace
-showed whole below package metadata elsewhere (a vendored package's `*.dist-info`) is built.
+repository's binary files are given whole in every regime, `llm_fill_f0` included: its agent was
+shown the verifier whole, and its grading resets the verifier to the real files and copies the
+binary files (`scripts/llmfill_grade.py`). So are the files the repository's install generates
+(egg-info, `_version.py`), except in `llm_fill_f0`, which has those only as far as its trace showed
+them, completed by the model. They are not counted as disclosed; the regimes differ in how much of
+the repository's text files they contain. In the audit's builds the reconstruction was written over
+an install's file wherever a regime's world named one (egg-info files, version files like
+`_version.py`, a file of pendulum's meson build): in 41 of the 102 graded tasks, in `stitch_all` and
+`stitch_files`, and in 7 of them also in regimes built on a single trace. Fixed since (`0ab4c4a`).
+Lines a trace showed below `.git`, or below a `<name>.egg-info` directly in the root or in `src/`
+(where a setuptools install writes the project's metadata), are not built. Where the real install
+writes such metadata, the build has the real files whole; where it writes none, importlib.metadata
+would read the trace's version from the trace's lines, with nothing logged. That case was
+constructed: in the development data, egg-info lines appear in the traces of 4 of the 120 tasks, all
+in the root. A file a trace showed whole below package metadata elsewhere (a vendored package's
+`*.dist-info`) is built.
 
 | regime | what the reconstruction contains |
 |---|---|
@@ -293,7 +308,7 @@ files from the checkout, bytes and mode as they are, and give every file they ma
 the checkout's has (since `b3a7b85` and `8f9b81f`; before, a file its run probed or used otherwise
 was an empty, non-executable stand-in, one it opened was rebuilt from its lines, without carriage
 returns and with a final newline, and no file a regime made was executable). A trace shows neither
-bytes nor modes, so the trace regimes hold lines (see [Known holes](soundness.md#soundness-contract)).
+bytes nor modes, so the trace regimes hold lines (see [Known holes](soundness.md#known-holes)).
 
 The run's hooks see what Python opens, probes and lists. What C code or another program the tests
 start reads or lists of the tree (a C library opening a data file, `cat`, `ls`) they do not see, and
@@ -528,13 +543,18 @@ compile check. Other import hooks that load modules themselves (typeguard's, `be
 bypass the partial loader. `undef_out` is a
 `NameError`, `ImportError` or `AttributeError` for a name no Python file of the reconstruction
 defines, or a `No module named` error for a module of the repository that the reconstruction lacks.
-The audit's harness read only `undef_out`. The audit
-decided which modules belong to the repository from the real repository's file list, which a
-pipeline without the repository does not have; `ghostrepo grade` takes them from the
-reconstruction's own top-level names instead, so it misses a package the reconstruction lacks
-entirely and does not handle a `src/` layout. The module check alone withheld 1,220 candidate
-verdicts; in 82 of them the failed import was not logged at run time (the package was
-absent from the reconstruction), and answering those would have added 30 silent errors
+The audit's harness read only `undef_out`. The development
+audit decided which modules belong to the repository from the real repository's file list, which a
+pipeline without the repository does not have. Since `e5eb882`, before the first freeze, the harness
+and `ghostrepo grade` decide it without that list (`RepoTops` in `ghostrepo/runner.py`). A module is
+the repository's when the reconstruction has its top-level name at an import root (its root, `src/`,
+and in the audit's harness the task's other import roots) or the trace showed it. Otherwise it is
+not, where the reconstruction knows its import roots whole, and elsewhere it is unless the
+environment can import it. A package the reconstruction lacks entirely therefore counts as the
+repository's unless the reconstruction knows its import roots whole or the environment can import
+it. The three runs on frozen harnesses used this check. In the development audit, the module check
+alone withheld 1,220 candidate verdicts; in 82 of them the failed import was not logged at run time
+(the package was absent from the reconstruction), and answering those would have added 30 silent errors
 (streamlink, whose package sits under `src/`). A **silent error** is a verdict that differs from the
 real repository's on a run that logged no main-tier signal.
 A test whose outcome varies from run to run can make such a difference by chance (cause F in
@@ -637,7 +657,7 @@ repository's. A pipeline that validates on the gold patch keeps 23 of the 30
 environments (in the others no fail-to-pass test passes with the gold patch and fails on the base)
 and is wrong on 1.4% of the candidates in them (4 false rejects, 0 false
 accepts). A completion logs nothing, so every one of these errors is silent. The ghost of the same
-trace answers 7% of these candidates, with 6 silent errors in
+trace, on the harness before the fixes, answers 7% of these candidates, with 6 silent errors in
 24 verdicts. Over the 23 repositories with at least 20 unforced phrases, the share
 of candidates a completion grades wrongly falls as its recall rises (Spearman ρ = −0.45,
 permutation p = 0.03): 5% above the median recall, 11% at or below it. In

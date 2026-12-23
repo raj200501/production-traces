@@ -1,0 +1,754 @@
+{
+ "tasks": 32,
+ "with_dir_links": [
+  {
+   "task": "reframe-hpc__reframe-2656",
+   "links": [
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/dgemm/src/Xdevice",
+     "target": "../../src/common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    },
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/kernel_latency/src/Xdevice",
+     "target": "../../src/common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    },
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/memory_bandwidth/src/Xdevice",
+     "target": "../../src/common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    },
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/pointer_chase/src/Xdevice",
+     "target": "../../src/common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    },
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/shmem/src/Xdevice",
+     "target": "../../src/common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    },
+    {
+     "link": "hpctestlib/microbenchmarks/gpu/src/gpu_burn/Xdevice",
+     "target": "../common/Xdevice/",
+     "dir": "hpctestlib/microbenchmarks/gpu/src/common/Xdevice"
+    }
+   ]
+  }
+ ],
+ "graded_candidates": 186,
+ "git_apply_refused": [
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "1cbbee9808025678f06a2a6e96037511",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "2a2a3a8b0f127f2476330c903bfdd238",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "4d2e1a81d8006d16a6dd31ec92d15c67",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "642d1cae1b488260cfc832c801aad597",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "aea78c979d7f230a4f603630df755c21",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "b72e37e921941125832f04f2cc0c4f68",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 0
+    }
+   }
+  },
+  {
+   "task": "jmcnamara__XlsxWriter-956",
+   "candidate": "fed4e9a1e7ea47be45d825051f74d66f",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'hello.xlsx' without full index line\nerror: hello.xlsx: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    }
+   }
+  },
+  {
+   "task": "level12__morphi-6",
+   "candidate": "2405d97e9d8abdb42aee3337bf3b9a30",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to '.eggs/babel-2.16.0-py3.9.egg/babel/global.dat' without full index line\nerror: .eggs/babel-2.16.0-py3.9.egg/babel/global.dat: patch does not apply\nerror: cannot apply binary patch to '.eggs/babel-2.16.0-py3.9.egg/babel/locale-data/aa.dat' without full index line\ne",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  }
+ ],
+ "off_position": [],
+ "unchecked": []
+}

@@ -68,7 +68,9 @@ measured:
   file (11.1% counting hidden side effects at module and class level, which A1 covers); static facts
   make the loader enforce the real meaning.
 
-**Ground truth.** The real verdict that a reconstruction's verdict is compared with comes from one
+### Ground truth
+
+The real verdict that a reconstruction's verdict is compared with comes from one
 run of the candidate in a copy of the real checkout, and a test whose outcome varies from run to run
 makes it a draw (in the held-out run, a flake8 test that passes only if its worker processes happen
 to finish in order: [cause F](../results/heldout_causes.md#f-a-flaky-test-flake8)). Since `e455bfd` a
@@ -88,17 +90,32 @@ matched it; the rule asks for a majority of the runs, not a rate; and `compare_r
 `ask_run.py` and `llmfill_grade.py` still compare with the first real run. The frozen held-out run
 made no run again, and counts cause F among its silent errors.
 
-**The grading pytest.** pytest 9.2 (released 2026-10-27) looks up `_mock_name` on every object
+### The grading pytest
+
+pytest 9.2 (released 2026-10-27) looks up `_mock_name` on every object
 a test module names while it collects fixtures (`safe_getattr` in
 `FixtureManager._find_wrapped_fixture_def`), to skip mocks. On a module of the reconstruction the
 lookup is logged (`undef`), since lines the trace did not show could bind the name, so the grader
 abstains on every run whose test modules name such a module, where with pytest 9.1 it gave a
-verdict: fewer verdicts, not a silent error. The runs measured here are not affected: each task's
-environment installs only packages published before 2024-09-01 at the latest (pytest 8.3.2 or older).
-The test suite pins pytest below 9.2 (28 of its tests see the extra record with 9.2). Leaving this
-one probe unlogged would end it; no harness here does.
+verdict: fewer verdicts, not a silent error. pytest 8.3 and older make a lookup of the same kind:
+to find fixtures, they read `_pytestfixturefunction` from every name a test module holds, and on a
+module of the reconstruction it is logged the same way. The runs measured here used them (each
+task's environment installs only packages published before 2024-09-01 at the latest: pytest 8.3.2
+or older), so their coverage already pays this cost. On the committed raw results of the three runs
+on frozen harnesses, 226 candidate runs on the development tasks, 174 on the first held-out set and
+19 on the second abstained for that lookup alone with all their records known, and the verdicts
+they would have had agree with the real ones; 79 more are undecided, their records not all known
+([third freeze record](../results/heldout3_freeze.txt);
+[third protocol](../results/heldout3_protocol.md), item 6). pytest 8.4 to 9.1 make neither lookup.
+With them the grader answers runs that abstained in every measured run. No run used those
+versions; the agreement above was found after the runs, and the third set tests it out of sample.
+The test suite pins pytest below 9.2 (28 of its tests see the extra record with 9.2) and leaves the
+older probe out of compared records (`7b3abfb`). Leaving both probes unlogged would end it; no
+harness here does.
 
-**Known holes.** After the audit, agents were asked to find runs that diverge from the real
+## Known holes
+
+After the audit, agents were asked to find runs that diverge from the real
 repository with no main-tier signal. Every repro they left was re-run on Python 3.13, and on the
 tasks' Python 3.9 (`pytest_init_probe.py` with a site-packages directory that holds pytest; the
 jinja2 cases only on 3.13). They are in [`redteam/`](../redteam/README.md), each a self-contained
@@ -544,26 +561,49 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   run as a program.
 * **Patches.** A rename from a path the test patch deletes into a path it writes, a part with binary
   data, a link or a copy on a path it deletes, and a second part on a path it writes (concatenated
-  diffs, `git diff -C`, a type change) fail the patch (`patchfail`) where the real checkout takes it,
-  as the test patch's files replace what the candidate did there: loud, at a cost in coverage. A
+  diffs, `git diff -C`, a type change) fail the patch (`patchfail`) where the real checkout takes
+  it, as the test patch's files replace what the candidate did there: loud, at a cost in coverage. A
   header is split at its first ` b/` and loses trailing whitespace, so a path that holds ` b/` or
   ends in a space is misread, and the reconstruction's file is not the real one, silently. None of
-  the development data's 1,547 graded patches has such a part or header. A tracked link to a
-  directory is copied into the whole-repository control only (`scripts/dyn_run.py`, `write_regime`):
-  elsewhere a path through one is missing unless the world knows something at the link's own path
-  (`datagap` where the real repository may hold it, since `d7ac49e` and `39258f9`, else `nofile`,
-  any tier), and a footprint discloses nothing through it. A footprint's complete directories omit
-  the link, so in a footprint regime the directory that holds it can be judged whole and the link's
-  path known absent, as a test directory that holds one is in every regime but the control: a use of
-  a path through the link then logs `nofile` (any tier) at most, and a listing of that directory
-  lacks the link with nothing logged, so a run that does either can differ from the real run with no
-  main-tier record. This hole was found after the held-out holes were fixed and is open: the harness
-  frozen for the second held-out set (`23638ed`) does not fix it, and a fix is written but not
-  reviewed, and is not merged ([`results/heldout2_freeze.txt`](../results/heldout2_freeze.txt)).
-  2 of the development data's 120 repositories track links to directories: qibo, under `doc/`,
-  which its tests do not use, and toil (`examples` -> `src/toil/test/docs/scripts/`), whose task
-  never installed and was not graded; 4 of the first held-out set's 115 tasks track such a link, and none of
-  them made a silent error in the first held-out run.
+  the development data's 1,547 graded patches has such a part or header. A candidate is applied to a
+  reconstruction by position (`apply_patch_edits` in `ghostrepo/ghost.py`): its removed and context
+  lines are not compared with what the reconstruction knows there, while in the real checkout `git
+  apply`, or GNU patch with fuzz 3 when `git apply` refuses the patch (`git_apply` in
+  `scripts/dyn_run.py`), places each hunk by its context. A patch whose context is not at the
+  positions it names is then applied at different places in the two runs, silently. A patch whose
+  removed or context lines are the filler (`raise __GhostGap__`, or a quoted filler call) is not
+  refused, so a patch written inside a reconstruction, as an agent trained there could write it, can
+  be graded on a program the real repository never runs. Both were found by an audit of the
+  repository for its readers on 2026-12-23 and are open in the frozen harness (`23638ed`)
+  ([`results/heldout3_freeze.txt`](../results/heldout3_freeze.txt)). Counted post hoc on the three
+  runs on frozen harnesses (`scripts/known_open_counts.py`): no candidate of the graded tasks
+  (1,242, 1,018 and 186, 3 of them without a real verdict) has a hunk whose removed and context
+  lines are not the base file's at the position it names; `git apply` refuses 15, 3 and 8 of them,
+  each for a binary part without a full index line, and the 180 runs that answered one of those all
+  gave the real verdict. Every candidate was written in a real repository, so no run measures the
+  filler case. A tracked link to a directory is copied into the whole-repository control only
+  (`scripts/dyn_run.py`, `write_regime`): elsewhere a path through one is missing unless the world
+  knows something at the link's own path (`datagap` where the real repository may hold it, since
+  `d7ac49e` and `39258f9`, else `nofile`, any tier), and a footprint discloses nothing through it. A
+  footprint's complete directories omit the link, so in a footprint regime the directory that holds
+  it can be judged whole and the link's path known absent, as a test directory that holds one is in
+  every regime but the control: a use of a path through the link then logs `nofile` (any tier) at
+  most, and a listing of that directory lacks the link with nothing logged, so a run that does
+  either can differ from the real run with no main-tier record. This hole was found after the
+  held-out holes were fixed and is open: the harness frozen for the second held-out set (`23638ed`)
+  does not fix it. A fix, written before the second held-out run and not part of its harness, was
+  reviewed after it; the review found uses of a path through a left-out link that its hooks still
+  missed and directories its build did not make or made wrongly, so it is not merged
+  ([`results/heldout2_freeze.txt`](../results/heldout2_freeze.txt), [self-audit](self-audit.md)). 2
+  of the development data's 120 repositories track links to directories: qibo, under `doc/`, which
+  its tests do not use, and toil (`examples` -> `src/toil/test/docs/scripts/`), whose task never
+  installed and was not graded; 4 of the first held-out set's 115 tasks track such a link: in three
+  of them the reconstruction regimes gave 191 verdicts in the first held-out run, none a silent
+  error, and in the fourth (`googleapis__python-bigquery-66`, whose runs touched the real checkout)
+  none; 1 of the second set's 32 does (`reframe-hpc__reframe-2656`), where no reconstruction regime
+  gave a verdict (its footprint regimes were left out as degenerate), so that run does not test the
+  hole ([`results/known_open_heldout2.json`](../results/known_open_heldout2.json) and the two
+  others).
 * **Supervision.** A process that leaves the run's session and drops `GHOST_HIT_LOG` from its
   environment is not stopped with the run (its records cannot reach another run's log). SIGKILL to
   a script and its task processes at once (`kill -9` to the process group) leaves their runs going,

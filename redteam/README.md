@@ -22,7 +22,7 @@ pytest; the jinja2 cases only on 3.13). Each still shows a divergence with no ma
 
 None of these holes is fixed in the harness that ran the audit. Since then, with static facts, every
 class-level repro below logs a gap on both Pythons; the class-level cases that stay silent are listed
-under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract). The file-system fixes made since
+under [Known holes](../docs/soundness.md#known-holes). The file-system fixes made since
 are listed under [Fixes](#fixes). The one under [The harness's own hooks](#the-harnesss-own-hooks) was
 found by the audit and is fixed.
 
@@ -66,7 +66,7 @@ audit measures that, and it counts only verdict changes that went unsignalled.
 | `filesystem/nsinit_standin_no_file.py` | a package whose `__init__.py` is unknown has no `__file__`, and `importlib.resources` and `pkgutil.get_data` fail on it | the namespace stand-in logs missing names but not dunders | a harness bug |
 | `filesystem/present_file_bytes.py` | a data file known to exist but never shown is written empty, so size probes read 0 and code that skips empty files never reads it; a file shown whole loses its carriage returns and gains a final newline | size probes are not reads; witnessed lines carry no line endings | a harness bug |
 | `filesystem/pytest_init_probe.py` (needs pytest) | pytest imports a test in a package directory not named `tests/` as a top-level module when its `__init__.py` is unknown, and its relative import fails | pytest finds `__init__.py` with `Path.is_file`; the `nsinit` hook, fixed for nipype, sits in a meta-path finder that this import never reaches | a harness bug, a variant of a case the self-audit log lists as fixed |
-| `filesystem/modes_links_manifests.py` | `os.access(..., X_OK)` on a script the trace showed whole, `os.path.islink` and `realpath` on a tracked link the trace read through, and a listing of a root known whole, which shows the `.ghost_*` manifests | a trace shows no modes and no links, so the script is written without its execute bit and the link as a plain file; the reconstruction keeps its manifests in its root | a harness bug, listed under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract) (a verifier footprint's regimes copy the mode and link of every file its run touched) |
+| `filesystem/modes_links_manifests.py` | `os.access(..., X_OK)` on a script the trace showed whole, `os.path.islink` and `realpath` on a tracked link the trace read through, and a listing of a root known whole, which shows the `.ghost_*` manifests | a trace shows no modes and no links, so the script is written without its execute bit and the link as a plain file; the reconstruction keeps its manifests in its root | a harness bug, listed under [Known holes](../docs/soundness.md#known-holes) (a verifier footprint's regimes copy the mode and link of every file its run touched) |
 
 `modes_links_manifests.py` is not the red team's: it was added in `f62d526`, with the Known holes
 entry on modes, links and the root's manifests, and run then on Python 3.13 and 3.9, where all three
@@ -88,7 +88,7 @@ show, each unlogged: the dict's copy of the builtins is taken when the module ru
 does not override act on that copy, copies of the dict and of the loader were rebuilt without
 `__init__`, the `__import__` trampoline is a frame of its own, and the loader's type is the
 harness's. Those fixed since (`ea6ab98`, checked by `tests/test_fix_ezyrb.py`, no repro here) and
-those still open are listed under Known holes in the [soundness contract](../docs/soundness.md#soundness-contract).
+those still open are listed under [Known holes](../docs/soundness.md#known-holes).
 
 ## Code readers
 

@@ -11,7 +11,7 @@ and without pytest every grade below comes out `"verdict": "fail"`. Install it w
 `pip install "pytest<9.2"`, or from the repository root install the package with it
 (`pip install -e . "pytest<9.2"`), after which the `PYTHONPATH` export below is not needed. (This
 example grades the same with pytest 9.2, but other tests may not:
-[The grading pytest](../../docs/soundness.md#soundness-contract).) Either way,
+[The grading pytest](../../docs/soundness.md#the-grading-pytest).) Either way,
 run every command below from this directory.
 
 From this directory:

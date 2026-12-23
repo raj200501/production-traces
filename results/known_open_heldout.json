@@ -1,0 +1,329 @@
+{
+ "tasks": 115,
+ "with_dir_links": [
+  {
+   "task": "andrasmaroy__pconf-32",
+   "links": [
+    {
+     "link": "tests/integration/pconf",
+     "target": "../../pconf",
+     "dir": "pconf"
+    }
+   ]
+  },
+  {
+   "task": "canonical__operator-860",
+   "links": [
+    {
+     "link": "test/charms/test_main/lib/ops",
+     "target": "../../../../ops",
+     "dir": "ops"
+    }
+   ]
+  },
+  {
+   "task": "googleapis__python-bigquery-66",
+   "links": [
+    {
+     "link": "docs/samples",
+     "target": "../samples/",
+     "dir": "samples"
+    }
+   ]
+  },
+  {
+   "task": "pedrokiefer__aiostomp-17",
+   "links": [
+    {
+     "link": "example/aiostomp",
+     "target": "../aiostomp",
+     "dir": "aiostomp"
+    }
+   ]
+  }
+ ],
+ "graded_candidates": 1018,
+ "git_apply_refused": [
+  {
+   "task": "PyPSA__PyPSA-784",
+   "candidate": "35ea06988997dcecbc7f6f4df4bb9029",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'memory' without full index line\nerror: memory: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "construct__construct-889",
+   "candidate": "bae2a2160217245cc4a983f0ae2dd785",
+   "real": false,
+   "git_apply": "error: cannot apply binary patch to 'test' without full index line\nerror: test: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  },
+  {
+   "task": "construct__construct-889",
+   "candidate": "dfc055e112f4f5847e488d791f9a9114",
+   "real": true,
+   "git_apply": "error: cannot apply binary patch to 'test' without full index line\nerror: test: patch does not apply",
+   "regimes": {
+    "control_full": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f0_facts": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_f1": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "trace_s0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_all": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "stitch_files": {
+     "verdict": false,
+     "applied": true,
+     "rc": 2
+    },
+    "fp_base": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base+trace_f0": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both": {
+     "verdict": false,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_both_funcs_nofacts": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_base_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    },
+    "fp_gold_files": {
+     "verdict": true,
+     "applied": true,
+     "rc": 1
+    }
+   }
+  }
+ ],
+ "off_position": [],
+ "unchecked": []
+}

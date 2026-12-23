@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below."
-title: "Ghost repos: grading agents in environments rebuilt from a trace, without the repository"
+title: "Ghost repos: grading agents in environments rebuilt from a trace, with a grader that abstains on what it was not shown"
 type: software
 authors:
   - family-names: Kashikar

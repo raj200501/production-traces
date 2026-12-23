@@ -169,6 +169,20 @@ python scripts/compare_runs.py OUT_HELDOUT/ OUT_HELDOUT_POSTFIX/   # regime by r
 # the three runs' raw results instead of running them: tar -xzf results/data/dyn_heldout2.tar.gz gives out_heldout2/,
 # the OUT_HELDOUT2/ below (dyn_heldout and dyn_devfrozen likewise); then, besides the report commands,
 python -I scripts/recount_dyn.py out_heldout2/ results/heldout2_tasks.json   # an independent recount, by regime
+# post hoc, by recount_dyn.py's rules: why the grader abstains (results/abstention_kinds.md), the split by
+# real verdict behind the reward tilt (results/selection_effect.md, second table) and the tasks that can
+# tell a fix from a failure (results/task_yield.md), each run in turn
+python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json --tables kinds,ended
+python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json --tables verdict \
+  --regimes fp_base,fp_gold,fp_both,fp_base_funcs,fp_both_funcs,fp_both_funcs_nofacts,fp_base_files,fp_gold_files,control_full
+python -I scripts/abstention_kinds.py out_heldout2/ results/heldout2_tasks.json --tables tasks
+python scripts/selection_table.py "development, frozen=results/devfrozen_fidelity.json" \
+  "held-out set 1=results/heldout_fidelity.json" "held-out set 2=results/heldout2_fidelity.json"
+                                                      # the first table of results/selection_effect.md
+# what the holes known open could have touched (results/known_open_heldout2.json and the two others): the
+# tasks with a link to a directory, and the graded candidates git apply refuses or whose hunks are off
+# position; needs the extracted tasks and the bare clones, and reads git objects only
+python -I scripts/known_open_counts.py TASKS_HELDOUT2/ out_heldout2/ "${GHOST_REPOS:-data/repos}" --json known_open_heldout2.json
 
 # second held-out set (results/heldout2_protocol.md; the fixed harness, frozen at 23638ed: results/heldout2_freeze.txt;
 # the run, from an archive of 352ea62: results/heldout2_run.txt)
@@ -193,6 +207,21 @@ python scripts/llmfill_sitepkg_check.py results/llmfill_memorization.json MEMO/ 
 python scripts/llmfill_fixrecall.py TASKS/ results/llmfill_fixrecall.json PKG/
 python scripts/llmfill_fidelity.py OUT/ results/llmfill_memorization.json results/llmfill_fidelity.json FILL_OUT/
 python scripts/figures_memo.py results/llmfill_memorization.json results/figures/llm_fill_recall.png
+# the leave-one-out check of the recall correlation (README, Limitations), from the committed
+# results/llmfill_fidelity.json, with spearman() of llmfill_fidelity.py and its defaults
+# (10,000 permutations, seed 0): each of the 23 repositories with at least 20 phrases left out in turn
+python - <<'EOF'
+import json, sys
+sys.path.insert(0, "scripts")
+from llmfill_fidelity import spearman
+rows = [r for r in json.load(open("results/llmfill_fidelity.json"))["tasks"] if (r["unforced_phrases"] or 0) >= 20]
+rec = [r["recall_phrases"] / r["unforced_phrases"] for r in rows]
+err = [r["fill_strict_errors"] / r["verdicts"] for r in rows]
+for i, r in enumerate(rows):
+    s = spearman(rec[:i] + rec[i + 1:], err[:i] + err[i + 1:])
+    print(r["instance_id"], f"recall {rec[i]:.3f}", f"wrong {r['fill_strict_errors']}/{r['verdicts']}",
+          f"rho {s['rho']:.3f}", f"p {s['p']:.4f}")
+EOF
 ```
 
 `python -m ghostrepo --help` lists the command-line tool: `world` (trajectories to a witnessed world),
