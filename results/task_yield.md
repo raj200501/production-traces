@@ -1,12 +1,12 @@
 # How many tasks get an environment that can tell a fix from a failure
 
-SF Data's thesis is that production traces of agents pushed past their limits can become
-reproducible training environments. Here an environment can tell a fix from a failure when, for its
-task, the abstaining grader gives the real verdict on at least one correct candidate (it passes) and
-one wrong candidate (it fails). Counted per regime: the tasks graded, those in which the grader
-answered any candidate, those with a correct and a wrong candidate to grade, those in which it
-answered one of each, those in which it gave the real verdict on one of each, and those in which it
-answered every candidate. The regimes differ in what they are built from
+SF Data works on turning production traces (in its words, "the chronology of AI working on a real
+task") into reproducible tasks, starting with coding agents. Here an environment can tell a fix from
+a failure when, for its task, the abstaining grader gives the real verdict on at least one correct
+candidate (it passes) and one wrong candidate (it fails). Counted per regime: the tasks graded,
+those in which the grader answered any candidate, those with a correct and a wrong candidate to
+grade, those in which it answered one of each, those in which it gave the real verdict on one of
+each, and those in which it answered every candidate. The regimes differ in what they are built from
 ([method](../docs/method.md#4-regimes)): what traces showed (`trace_*`, `stitch_*`), or what the
 repository's owner discloses of what the verifier's tests ran (`fp_*`, which hold nothing of a
 trace; `fp_base+trace_f0` adds one failed trace). `scripts/abstention_kinds.py` counts them from

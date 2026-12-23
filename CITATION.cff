@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below."
-title: "Ghost repos: grading agents in environments rebuilt from a trace, with a grader that abstains on what it was not shown"
+title: "Ghost repos: one failed agent trace gave a grader almost no verdicts on held-out repositories; what the owner discloses gave it verdicts on most patches"
 type: software
 authors:
   - family-names: Kashikar
@@ -10,13 +10,18 @@ date-released: 2026-12-22
 license: MIT
 repository-code: "https://github.com/raj200501/production-traces"
 abstract: >-
-  A coding agent's trace shows about 1% of its repository. This study measures, against the real
-  repositories, what an environment rebuilt from a trace is worth as a grader of agent patches, and
-  builds one (a ghost repo) that keeps the lines the trace witnessed, makes the rest loud, and
-  abstains instead of guessing. LLM completion of the same traces grades public repositories well
-  but partly by recitation. The ghost repo's grader was tested on two pre-registered held-out sets
-  of repositories: the first found five holes, which were then fixed; the second, smaller, found
-  none. The raw results and an independent recount are included.
+  A SWE-agent trajectory shows a median 1% of its repository's bytes. This study measures, against
+  the real repositories, what an environment rebuilt from a trace is worth as a grader of agent
+  patches, and builds one (a ghost repo) that keeps the lines the trace witnessed, makes the rest
+  loud, and abstains instead of guessing. From one failed trace the grader answered none of the
+  held-out candidate patches; rebuilt instead from every function the owner's test runs execute on
+  the base and the gold-patched code, with static facts, it answered 80% and 84% of them (88% of the
+  second set's candidates in tasks whose footprint was usable). Every graded patch was written in
+  the real repository, not inside a reconstruction. LLM completion of the same traces grades public
+  repositories well but partly by recitation. The ghost repo's grader was tested on two held-out
+  sets of repositories graded under protocols committed before their runs: the first found five
+  holes, which were then fixed; the second, smaller, found none. The raw results and an independent
+  recount are included.
 keywords:
   - coding agents
   - agent traces

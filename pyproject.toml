@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ghostrepo"
 version = "0.1.0"
-description = "Grade coding-agent patches in environments rebuilt from a trace, with a grader that abstains when a run reaches code or data the trace did not show"
+description = "Grade coding-agent patches in partial rebuilds of a repository (from an agent's trace or from what its owner discloses), with a grader that abstains when a run reaches code or data the rebuild lacks"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

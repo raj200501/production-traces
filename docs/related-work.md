@@ -26,6 +26,11 @@ Part of [Ghost repos](../README.md).
   both do so while building; no grader abstains on a run that touched what its environment lacks, so
   none can separate the errors an environment could have flagged from silent ones. None tests
   completed code for recall of the original repository.
+* **Abstention and reward hacking.** The abstaining grader is a selective classifier (Chow 1970,
+  IEEE Trans. Inf. Theory 16(1); El-Yaniv and Wiener 2010, JMLR 11; Geifman and El-Yaniv 2017, arXiv
+  1705.08500). Its silent-error rate and coverage are that literature's selective risk and coverage,
+  and the selection effect is the bias abstention adds to a reward. Editing the filler or the tests
+  to pass is reward hacking (Skalse et al. 2022, arXiv 2209.13085).
 * **Simulated environments and their fidelity.** ToolEmu (arXiv 2309.15817), StableToolBench (arXiv
   2403.07714), DreamGym (arXiv 2511.03773), WebWorld (arXiv 2602.14721) report gains from simulated
   environments; world-model fidelity on state changes is limited (arXiv 2406.06485).

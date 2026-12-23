@@ -5,10 +5,15 @@ Part of [Ghost repos](../README.md).
 ## Soundness contract
 
 A verdict from the abstaining grader equals the real repository's when the run logged no main-tier
-signal, under three assumptions and outside the harness bugs listed under Known holes. Each
-assumption is stated where it is enforced; A1 and A3 are measured where they are not, and A2 is not
-measured:
+signal, given an exact world (A0), under three assumptions and outside the harness bugs listed under
+Known holes. Each assumption is stated where it is enforced; A1 and A3 are measured where they are
+not, and A2 is not measured:
 
+* **A0** (the world, a precondition): every line the world holds is the base commit's line at that
+  number, and every length is the file's. For the SWE-agent parser, 421 of the 10,612,185 witnessed
+  lines on files that exist at the base commit differ from the real line (trailing whitespace
+  ignored; [Finding 2](../README.md#findings)). A world written by another parser must be checked
+  the same way.
 * **A1** (module and class level): unwitnessed lines there hold whole statements that bind names the
   witnessed code does not bind and do nothing else. Nothing may raise at import, so the fill cannot
   check this. Lookups of the missing names are logged at module level, and at class level with

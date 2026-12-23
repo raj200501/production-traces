@@ -286,7 +286,7 @@ in the root. A file a trace showed whole below package metadata elsewhere (a ven
 
 | regime | what the reconstruction contains |
 |---|---|
-| `trace_f0`, `trace_f1` | lines witnessed by one failed trace |
+| `trace_f0`, `trace_f1` | lines witnessed by one failed trace (`trace_f1`: a second one; it needs two failed trajectories with a patch that is not blank, which 10 of held-out set 2's 29 tasks lack) |
 | `trace_f0_facts` | `trace_f0` plus static facts for its partial files |
 | `trace_s0` | lines witnessed by one successful trace |
 | `trace_f0_files` | every file `trace_f0` looked at, whole |
@@ -337,9 +337,9 @@ none there, so the regimes built from it know the directory has none, and import
 (since `ffca875`).
 
 Every footprint regime except `fp_both_funcs_nofacts` carries static facts. In `fp_both_funcs` they
-come to a median 26 KB of JSON per task, 28% of the size of the repository's Python source, on top of
-the source it discloses; the "Python source disclosed" column under [Reward fidelity](dev-audit.md#reward-fidelity)
-does not count them.
+come to a median 26 KB of JSON per task, 28% of the size of the Python source outside the tests, on
+top of the source it discloses; the "Python source disclosed" column under [Reward
+fidelity](dev-audit.md#reward-fidelity) does not count them.
 
 Disclosure on demand (`ghostrepo/ask.py`, `scripts/ask_run.py`) is not one of the audit's regimes. It
 starts from a world (`empty`: only what every regime has whole; `trace_f0`; `stitch_all`), grades
@@ -486,14 +486,14 @@ out the same way.
 
 The hit log has tiers. The main tier holds events that point to code or data the reconstruction
 lacks: a gap, a stub module or an init stub was run (`gap`, `stub`), a partial module lacked a name
-(`undef`), a name defined nowhere was looked up (`undef_out`, read from the test output; below), data
-known only in part was read, run, or named to a program other than a Python with the hooks that reads
-it, under its own name or one the run moved or linked it to, a partial module was run as a program or
-renamed, or the run, not the import system or a tool, read, probed, listed or ran a missing path
-that the real repository may hold, loaded a module from it by its path or used it otherwise
-(`datagap`; section 2, since `d7ac49e` and `39258f9`, loads and other uses since `499e641`), a
-directory not known to be complete was listed, by path or through a descriptor, or by a program the
-run started as far as its words tell (`ls`, `find`, `cp -r`, a shell
+(`undef`), a name defined nowhere was looked up (`undef_out`, read from the test output; below),
+data known only in part was read, run, or named to a program other than a Python with the hooks that
+reads it, under its own name or one the run moved or linked it to, a partial module was run as a
+program or renamed, or the run, not the import system or a tool, read, probed, listed or ran a
+missing path that the real repository may hold, loaded a module from it by its path or used it
+otherwise (`datagap`; section 2, since `d7ac49e` and `39258f9`, loads and other uses since
+`499e641`), a directory not known to be complete was listed, by path or through a descriptor, or by
+a program the run started as far as its words tell (`ls`, `find`, `cp -r`, a shell
 pattern), or, since `f9e0724`, removed while empty here (`os.rmdir`, `rmdir`, `rm -d`: they remove
 only an empty directory) (`dirgap`; not `shutil.rmtree`'s own listing or removal, which removes
 whatever it finds, nor a listing
@@ -554,31 +554,36 @@ exist that the patch shows to be a directory, is removed, and whether it is ther
 unknown (`nsinit`, `undef`) unless the reconstruction knew the directory whole or knew it had none,
 or the patch deleted it.
 A part that writes a path the test patch also writes is not applied (the test patch's file replaces
-it); any other part is, and a path the test patch deletes is deleted afterwards. A binary part with
-no data (`Binary files ... differ`), which `git apply` refuses, is taken as GNU `patch` then takes
-it: a file it creates is made empty, one it renames is moved with its bytes (over a file already
-there), and one it changes is left as it is (GNU `patch` refuses a deletion, and the real checkout
-cannot take the patch then). A rename that changes nothing moves the file's bytes and what the
-reconstruction knows of it, as does a part that changes only the mode; an edit keeps the bytes of
-the lines it does not touch, and the file ends as the patch ends it (`\ No newline at end of
-file`). A file takes the mode a part gives it (`new file mode`, `new mode`), and a renamed one
-keeps its execute bit. Parts the reconstruction does not apply fail the patch (`patchfail`): a part
-with binary data (`GIT binary patch`), which `git apply` writes; a copy; a symbolic link or a
-submodule (mode 120000 or 160000); a rename between a path the test patch writes and one it does
-not; a part whose header git quoted (as it quotes a path with a byte outside ASCII) or that ends in a carriage
-return (GNU `patch` then drops the carriage return of every line); and a second part from the same
-old path. In the whole-repository control, the hooks log directory listings, which the analysis
-does not count there because every directory of the control is complete, and a use of a directory
-a patch empties (`pathgap`), which it counts, as it counts the parts above (`patchfail`): the
-control can then withhold a verdict where the real run does not differ. The *any* tier adds failed imports of an unknown submodule of a package
-the reconstruction has (`nomodule`), probes, reads and other uses of missing files (`nofile`; since
-`d7ac49e`, `39258f9` and `499e641` only of a path the reconstruction knows to be missing, by the
-import system or a tool looking for files of its own, or by `os.makedirs` and `shutil.rmtree` with
-`ignore_errors` probing for their own steps, section 2) and other programs a test starts
-(`extproc`). Real
+it); any other part is, and a path the test patch deletes is deleted afterwards. So a part that
+writes another verifier path is applied in the real run and the reconstruction alike. Of the
+candidates of the graded tasks in the three runs on frozen harnesses (1,242, 1,018 and 186), 140,
+113 and 19 write a path that `is_verifier` in `scripts/dyn_run.py` matches (a lower bound:
+`patch_files` keeps 20 paths). Most write only scratch `test_*.py` files at the root (75, 78 and 10)
+or a file holding a `FAIL_TO_PASS` test (42, 15 and 7), which the test patch usually also writes. A
+binary part with no data (`Binary files ... differ`), which `git apply` refuses, is taken as GNU
+`patch` then takes it: a file it creates is made empty, one it renames is moved with its bytes (over
+a file already there), and one it changes is left as it is (GNU `patch` refuses a deletion, and the
+real checkout cannot take the patch then). A rename that changes nothing moves the file's bytes and
+what the reconstruction knows of it, as does a part that changes only the mode; an edit keeps the
+bytes of the lines it does not touch, and the file ends as the patch ends it
+(`\ No newline at end of file`). A file takes the mode a part gives it (`new file mode`,
+`new mode`), and a renamed one keeps its execute bit. Parts the reconstruction does not apply fail
+the patch (`patchfail`): a part with binary data (`GIT binary patch`), which `git apply` writes; a
+copy; a symbolic link or a submodule (mode 120000 or 160000); a rename between a path the test patch
+writes and one it does not; a part whose header git quoted (as it quotes a path with a byte outside
+ASCII) or that ends in a carriage return (GNU `patch` then drops the carriage return of every line);
+and a second part from the same old path. In the whole-repository control, the hooks log directory
+listings, which the analysis does not count there because every directory of the control is
+complete, and a use of a directory a patch empties (`pathgap`), which it counts, as it counts the
+parts above (`patchfail`): the control can then withhold a verdict where the real run does not
+differ. The *any* tier adds failed imports of an unknown submodule of a package the reconstruction
+has (`nomodule`), probes, reads and other uses of missing files (`nofile`; since `d7ac49e`,
+`39258f9` and `499e641` only of a path the reconstruction knows to be missing, by the import system
+or a tool looking for files of its own, or by `os.makedirs` and `shutil.rmtree` with `ignore_errors`
+probing for their own steps, section 2) and other programs a test starts (`extproc`). Real
 repositories produce these too (optional dependencies, probes for files), so they do not withhold a
-verdict: abstaining on them as well would answer 50% of candidates
-instead of 82% in `fp_both_funcs`, and 57% in the whole-repository control.
+verdict: abstaining on them as well would answer 50% of candidates instead of 82% in
+`fp_both_funcs`, and 57% in the whole-repository control.
 
 Main-tier signals are also read from the test output after the run. `gap_out` and `stub_out` are
 a gap or stub the run reached whose record the hooks could not write: the output shows

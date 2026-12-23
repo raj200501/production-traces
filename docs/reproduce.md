@@ -205,7 +205,7 @@ python scripts/dyn_silent.py OUT_HELDOUT2/            # results/heldout2_silent.
 
 # LLM completion
 python scripts/llmfill_prepare.py TASKS/ - PKG/ --from-tasks --only ID ...   # the 36 ids in results/llmfill_memorization.json
-# an agent fills each PKG/<task>/world (instructions: scripts/llmfill_agent_workflow.js, a Claude Code workflow)
+# an agent fills each PKG/<task>/world (instructions: scripts/llmfill_agent_workflow.js, an LLM coding agent workflow)
 python scripts/audit_fill_agents.py --pkg-root PKG/ TRANSCRIPTS/   # did any agent read outside its package?
 python scripts/llmfill_grade.py TASKS/ OUT/ PKG/ FILL_OUT/
 python scripts/llmfill_grade.py TASKS/ - PKG/ MEMO/ --memo-only
