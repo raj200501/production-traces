@@ -1,0 +1,319 @@
+# Third held-out set: freeze record
+
+Written and committed before any task of the third held-out set is built, run or graded.
+
+harness commit: 23638ed159db02b5823e16917e3fb412e59219ff
+  (the second set's: every file of it listed below has the hash the second set's record gives it,
+  checked when this record was written)
+protocol commit: 87ceda1c3c4bb67f7959ba68cb546dba6dc57f25
+  (adds this set's protocol, task list and selection script, the two lists of tasks it leaves
+  out once and their script, the run script, the re-run rules script, the addendum to the first
+  two sets' records, and to scripts/recount_dyn.py the by-task shares, out of sample and without
+  each list, the reference runs and the probe count)
+frozen: 2026-12-23 09:06 UTC
+ghostrepo/ tree: ffb1c0a977abf9f682424a445fde7f93fcb3f7d6
+
+The run uses an archive of the commit that adds this record, and its log prints that commit's id;
+at every start scripts/heldout3_run.sh checks the files (sha256) and the dataset listed below. To
+check a copy of the commit (an archive has no .git), from its root:
+  sed -n '/^sha256:$/,/^$/p' results/heldout3_freeze.txt | sed '1d;/^$/d;s/^  //' | sha256sum -c
+
+sha256:
+  24ba1e72e5a7956524b4f092097fbf7362af76679e0c6c9302e4898e6cc637ad  results/heldout3_tasks.json
+  657b7dba2686570561aaf851882011aff6b5d7b2fd1227aa28068257f3194f88  results/heldout3_protocol.md
+  075b32e82d5b4ccf243ee30196aca3e63bd386fb4c5e35e33449605c3ae12b3a  scripts/heldout3_tasks.py
+  be72f547edd0e9eaa206ed7a5a29f525692db84d655309d90bd43896bdde1617  results/heldout3_cuts.json
+  41c4cb167c8bfb1e7fd5e1ed63536d93e7c4036ba69e238d52611f5d16a13daf  scripts/heldout3_cuts.py
+  7cc2c6f3ef6a553697a57ca2aa48a72041accfd0715e6d323b86e7c44b80c279  scripts/recount_dyn.py
+  c81a9c4f6f3c7c8c1162d5cb8a91401dd4e9f9f8015b731c11bdb5844c927e67  scripts/heldout_rules.py
+  99636a673e9a7bc635ee4e8451574c9ae6c4499ccaddaa7f4100f0bb66cf9747  scripts/heldout3_run.sh
+  660628a80dff175cb4ba5df069367b2c71b6e01237fb8893f52bcf55a76abb55  results/heldout2_freeze.txt
+  08e899fff433b503419e78fe18b12522dba2154aaca78c0d28d4e9bce148bbcd  scripts/dyn_eligible.py
+  f6b256d32eb0709bb6b87c86bb93ec171e4c710aa34055f3c91923c71e7d2404  scripts/common.py
+  e527362d954779f3990494bf144627005bb5ad688f4766832bd4b7fb45c01c77  scripts/dyn_extract.py
+  34a1d40e5b88a3484ee6ecaf653c5be83805bdf6a478364213428372bafa452f  scripts/dyn_run.py
+  707db69942e6c7d26d6ee56ef6e3c3102ddb2bed576e63fabe8cf8792ae0e3b7  scripts/analyze_dyn.py
+  dafca8e49ba24053e61c107002db5fc91da3cd284d80fa384c85dc788415302a  scripts/dyn_silent.py
+  16f0da216822faa6f8cce88a19153e62717c6ebb42f5208a46788a5973377c35  scripts/dyn_table.py
+  dba12afb62b73e72c6f75d4bf75d0e1dbd05125277af9f042c75e5db77899768  scripts/heldout_report.py
+  6b5133edb7ff566a10fea289d8c8c9c73bb44dbe36b6e6504532423c532ef7f9  scripts/compare_runs.py
+  b06ca5e58fe5490329c34df9d6fe0373f62321d653fe1f5f8f595ce04e58e9d3  scripts/ask_run.py
+  356806fb4714f03de0706ba35dea84edda680da42ae7ee76d0948d24039b0f23  scripts/analyze_ask.py
+  f7588b158b7f17eb0396869e81fa52f7601c5d2f86183fad82733ee65903f94f  ghostrepo/__init__.py
+  13a1a5b340cdcfc1902b62be90e508c7c71886000d5bf087e7854aadf09fb35e  ghostrepo/__main__.py
+  a66a01c50392daa0566ff1e4d65b5b734f3420ee8fe5ce72b254022c125946a6  ghostrepo/ask.py
+  600ce3aab479898c320ef3ff86380e6432aaa7acc042e6997775e3b1d67d3206  ghostrepo/cli.py
+  97cfe95a46ce48e30dca2a81de02c712b8dffa644209eb17d035797ff6697210  ghostrepo/footprint.py
+  77482713c2d51e2518825da264b90970b213f0d15078d6a0b8299efaa9b9db8a  ghostrepo/ghost.py
+  1af10a21daf2b883d1be0664767e8e588e03beca11535c0190fc999a0eafe739  ghostrepo/gitrepo.py
+  a7dc22167ef7595aa7dbd01bfee9e75d0e76f0c359c70842ec783ac269f0029f  ghostrepo/metrics.py
+  8ce5680bb302bab6530bba85b657287a5f6f3527d3f36d72194bc90d913a6353  ghostrepo/patches.py
+  581503f2b2ef4f164cf9d19d82cc3b50bc01862fd70198b1aef00c05ee75ff3e  ghostrepo/runner.py
+  1679597c217c425bdd77397e4eaf88ded99065f4abab890e59b31a07e2b4a2cf  ghostrepo/scope.py
+  89dc2f5303846dd691a43366db2ee1e1cd1403f2c785348c357cb21650873a4d  ghostrepo/sweagent.py
+  93b83c2e206fa7820a4299c3281a8ea414cc883d5c60c353e78ecba86ad8ef58  ghostrepo/world.py
+
+The dataset's files, under GHOST_DATA, by name; the 15 tasks whose repository shares its owner with
+a repository of an earlier list, with those repositories; and the 46 tasks whose repository had
+files read by an earlier test of the builder or check of the parser (disclosures 2, 3 and 6), with
+the uses (the protocol's item 5 leaves out each list once; results/heldout3_cuts.json).
+
+dataset:
+  c8633563d41c1a2fde0361650f96b5103b11f74d7feac5c9abf33f58e486d946  swe_bench_extra.parquet
+  5a395e8c7bb8ddc4b8f4d268506b3a0e2cf9b5ec3922600117322fe788067a13  train-00000.parquet
+  fca106cce0f09891c2fadc032fb304da9ae5a7c31d2a39eb7ec70a7bdd4a9882  train-00001.parquet
+  fc28c2ab014c6c90d72026dda9cf8753e37b4b7b128c05c4232980cdcc99f3f7  train-00002.parquet
+  b6a4e13118de1792b383c077bf6023881a9ff5d4c171a75e767ffb5ad7c037c5  train-00003.parquet
+  d1a8d8d3bafbfd589d32a42d4b0a321f107d9aab170e3dc2f749b0f252a958c5  train-00004.parquet
+  c507212cd721512240a1bb87a8554bb7b429a9c03649c1473eb3d9e4673e6aca  train-00005.parquet
+  fcad81ec5704cb2dc8502a70a1a6cd86a7032227d8de7a613d904636ee53337c  train-00006.parquet
+  65547ce464ae1bbff550eacfcfec251ee1cb9b439744389a66bb97a8d5aa1cdb  train-00007.parquet
+  bfbd9a58fc9494b49ebd73d5f5e6836a72ae557cbc7ee59d2b2e3f91e3d44027  train-00008.parquet
+  8b4c45d8811f0fbbbc5fc46157312ddccb010c439d9e18289ae3ca3e5387ff09  train-00009.parquet
+  419e02daa099343e73d45d298b64e574ee012398ebbe19e5798526e5f1336b12  train-00010.parquet
+  7c3ccb843bab5457e29a82d9a36a3d59b8e1778c1d97324643c5f85a0d3f9492  train-00011.parquet
+
+related:
+  iterative__shtab-166: iterative/dvc
+  ResearchObject__runcrate-69: ResearchObject/ro-crate-py
+  fatiando__harmonica-373: fatiando/pooch
+  inducer__pycparserext-53: inducer/pymbolic
+  googlefonts__gftools-890: googlefonts/picosvg
+  googleapis__python-pubsub-38: googleapis/python-api-core, googleapis/python-bigquery, googleapis/python-datastore, googleapis/python-firestore, googleapis/python-spanner
+  MycroftAI__lingua-franca-230: MycroftAI/mycroft-messagebus-client
+  pypa__setuptools_scm-475: pypa/build
+  palantir__python-language-server-652: palantir/python-jsonrpc-server
+  joke2k__django-environ-358: joke2k/faker
+  celery__py-amqp-379: celery/billiard
+  datalad__datalad-5749: datalad/datalad-next
+  ilevkivskyi__typing_inspect-74: ilevkivskyi/com2ann
+  django__daphne-406: django/asgiref
+  fatiando__verde-181: fatiando/pooch
+
+touched:
+  iterative__shtab-166: iterative/shtab; self-test (item 2)
+  tophat__syrupy-634: tophat/syrupy; self-test (item 2)
+  fitbenchmarking__fitbenchmarking-619: fitbenchmarking/fitbenchmarking; self-test (item 2)
+  miguelgrinberg__python-engineio-108: miguelgrinberg/python-engineio; fuzz (item 6)
+  mpdavis__python-jose-185: mpdavis/python-jose; witness check (item 3)
+  gorakhargosh__watchdog-530: gorakhargosh/watchdog; witness check (item 3)
+  biolink__biolink-model-toolkit-51: biolink/biolink-model-toolkit; fuzz (item 6)
+  inducer__pycparserext-53: inducer/pycparserext; witness check (item 3)
+  googlefonts__gftools-890: googlefonts/gftools; self-test (item 2)
+  andreoliwa__nitpick-603: andreoliwa/nitpick; self-test (item 2)
+  alvinwan__TexSoup-141: alvinwan/TexSoup; fuzz (item 6)
+  flyingcircusio__batou-427: flyingcircusio/batou; self-test (item 2)
+  app-sre__sretoolbox-53: app-sre/sretoolbox; self-test (item 2)
+  MycroftAI__lingua-franca-230: MycroftAI/lingua-franca; self-test (item 2)
+  valohai__valohai-cli-212: valohai/valohai-cli; self-test (item 2)
+  pypa__setuptools_scm-475: pypa/setuptools_scm; self-test (item 2)
+  omni-us__jsonargparse-90: omni-us/jsonargparse; self-test (item 2), witness check (item 3), fuzz (item 6)
+  palantir__python-language-server-652: palantir/python-language-server; self-test (item 2)
+  stigok__ruterstop-65: stigok/ruterstop; self-test (item 2)
+  joke2k__django-environ-358: joke2k/django-environ; witness check (item 3)
+  SpikeInterface__spikeinterface-961: SpikeInterface/spikeinterface; fuzz (item 6)
+  zalando-stups__senza-565: zalando-stups/senza; self-test (item 2), witness check (item 3)
+  Parquery__icontract-137: Parquery/icontract; self-test (item 2)
+  linw1995__data_extractor-18: linw1995/data_extractor; self-test (item 2)
+  alexander-akhmetov__python-telegram-168: alexander-akhmetov/python-telegram; self-test (item 2)
+  macports__upt-macports-18: macports/upt-macports; self-test (item 2)
+  Electrostatics__mmcif_pdbx-27: Electrostatics/mmcif_pdbx; witness check (item 3), fuzz (item 6)
+  datalad__datalad-5749: datalad/datalad; fuzz (item 6)
+  marrink-lab__vermouth-martinize-280: marrink-lab/vermouth-martinize; fuzz (item 6)
+  petrobras__ross-972: petrobras/ross; fuzz (item 6)
+  NVIDIA__hpc-container-maker-221: NVIDIA/hpc-container-maker; witness check (item 3)
+  ros-tooling__cross_compile-177: ros-tooling/cross_compile; fuzz (item 6)
+  Parallel-in-Time__pySDC-235: Parallel-in-Time/pySDC; fuzz (item 6)
+  pckroon__pysmiles-28: pckroon/pysmiles; self-test (item 2)
+  andrewgodwin__urlman-12: andrewgodwin/urlman; witness check (item 3)
+  postlund__pyatv-944: postlund/pyatv; fuzz (item 6)
+  bimpression__sosw-88: bimpression/sosw; fuzz (item 6)
+  eliben__pycparser-346: eliben/pycparser; self-test (item 2)
+  ebroecker__canmatrix-470: ebroecker/canmatrix; witness check (item 3)
+  enowars__enochecker-82: enowars/enochecker; self-test (item 2)
+  fgmacedo__python-statemachine-425: fgmacedo/python-statemachine; self-test (item 2)
+  OxfordIonTrapGroup__oitg-38: OxfordIonTrapGroup/oitg; fuzz (item 6)
+  srsudar__eg-88: srsudar/eg; self-test (item 2), fuzz (item 6)
+  Shoobx__mypy-zope-80: Shoobx/mypy-zope; fuzz (item 6)
+  yukinarit__pyserde-487: yukinarit/pyserde; self-test (item 2), witness check (item 3)
+  caleb531__automata-123: caleb531/automata; fuzz (item 6)
+
+Commands (from the repository root of the archive; ROOT holds data/nebius, repos and the run's
+directories):
+  python scripts/heldout3_tasks.py results/heldout3_tasks.json
+  ROOT=... bash scripts/heldout3_run.sh
+    (checks, then: python scripts/dyn_extract.py results/heldout3_tasks.json TASKS_HELDOUT3/
+     --ids results/heldout3_tasks.json; python scripts/dyn_run.py TASKS_HELDOUT3/ OUT_HELDOUT3/
+     --workers 4 --timeout-scale 2)
+  python scripts/heldout_rules.py OUT_HELDOUT3/ ROOT/dyn/heldout3_disk.log
+  python scripts/heldout_report.py OUT_HELDOUT2/ OUT_HELDOUT3/ --tasks results/heldout2_tasks.json
+    results/heldout3_tasks.json
+  python -I scripts/recount_dyn.py OUT_HELDOUT3/ results/heldout3_tasks.json --without
+    results/heldout3_cuts.json
+
+Interpreters (the second run's):
+  harness: Python 3.13.18 (Linux x86_64, 4 CPUs); libraries: duckdb 2.0.1, numpy 2.5.3, scipy 1.18.1, matplotlib 3.11.2
+  tasks: Python 3.9.25, uv-managed (uv 0.11.32 (x86_64-unknown-linux-gnu))
+
+Disclosures. These are all the uses of this set's tasks and repositories before this record that a
+search found (the last item says where and how it looked). None of them built, ran or graded a task of
+the set. Several read files or trees of its repositories. The static study (item 1) read, at the base
+commit of all 190 tasks of these repositories in results/instances.json, the tree, the files the
+trajectories showed, the files passing agent patches change and the files the gold and test patches
+change. Two tests of the ghost-file builder and a check of the parser (items 2, 3 and 6) read Python
+files of at least 46 of these repositories, listed above under touched, whose tasks the protocol's
+item 5 also leaves out once. The red team's scans (item 4) read, by git grep, every Python file of the
+732 clones that have a fetched base commit, these 145 among them, at one such commit each. The
+ls-parsing checks (item 5) read the tree of each of the 733 clones that have a fetched commit
+(FETCH_HEAD), at that commit, and looked up directories, two of them known to be in this set's
+repositories. The first and second sets' records do not list items 2, 3, 4 and 6
+(results/heldout_addendum.md).
+
+1. The static study (2026-12-09 and 2026-12-10) parsed the trajectories of all 1,372 tasks of
+   results/instances.json, these 145 among them, read the files above at each task's base commit, and
+   compared the lines the agents witnessed with those files and with what the patches change. A check
+   of its counts on 2026-12-10 ran its metrics again on 7 tasks, two of them of this set
+   (jpetrucciani__hubspot3-78, palantir__python-language-server-652).
+2. On 2026-12-09, before the builder fixes of commit 6cbbfd4 ("Ghost builder fixes found by self-tests
+   on real files"), two self-tests of the file builder ran. scripts/selftest_footprint.py, run three
+   times (1,506, 1,506 and 802 files), read up to 8 Python files at the base commit of each fetched
+   task in the order random.Random(0) shuffles results/instances.json to, and rebuilt each from a
+   simulated footprint. The larger runs covered at least the first 193 fetched tasks of that order
+   (its first 194 entries, through dropbox__stone-131), which hold at least 24 of this set's
+   repositories, 16 of them at the base commit of this set's own task. Its examples name
+   pycparser/ply/lex.py (at the base commit of eliben__pycparser-364, another task of
+   eliben/pycparser) and example/examplechecker.py (at the base commit of this set's
+   enowars__enochecker-82); the builder fixes of 6cbbfd4 answered those examples.
+   scripts/selftest_trace_ghosts.py built ghost files from the witnessed lines of trajectories of one
+   parsed shard (train-00003: 1,200 in a run that was stopped, then twice 600) and read no repository;
+   its examples name vermin/processor.py of netromdk/vermin, and one debugging step printed, for a
+   trajectory of netromdk__vermin-173, the span of that file's witnessed lines (1 to 100 of 145), the
+   ghost's lines 139 to 145 (gap fillers) and the build's error.
+3. On 2026-12-09 the parser's witnessed lines were checked against the real files (scripts/fidelity.py
+   150 1). DuckDB's reservoir sample (seed 1) drew 150 trajectories of all 80,036, and the files they
+   showed were read at each task's base commit. Its output named two tasks. The same query, run again
+   for task names alone, holds both, and shows 5 of this set's tasks (Electrostatics__mmcif_pdbx-27,
+   andrewgodwin__urlman-12, ebroecker__canmatrix-470, mpdavis__python-jose-185,
+   zalando-stups__senza-565) and other tasks of 6 more of its repositories
+   (NVIDIA/hpc-container-maker, gorakhargosh/watchdog, inducer/pycparserext, joke2k/django-environ,
+   omni-us/jsonargparse, yukinarit/pyserde).
+4. On 2026-12-10 the red team measured how common some code patterns are across the clones. Two scans
+   (redteam/classbody/grep_repos.py and redteam/filesystem/analysis/grep_prev.py in the work
+   directory) ran git grep over every Python file of the 732 clones that have a fetched base commit
+   (refs/base), these 145 repositories among them, at the first such commit of each. They kept only
+   the share of repositories using each pattern (redteam/classbody/grep_repos.json). The only matching
+   lines printed, while the patterns were debugged, were of just-work/fffw and mkdocs/mkdocs, both
+   outside this set. Neither scan is reported in the repository.
+5. The checks of the ls-parsing fix on 2026-12-15 (results/heldout_freeze.txt, disclosure 1) ran over
+   all 80,036 trajectories and the trees of the 733 clones that have a FETCH_HEAD. They took the 103
+   listings that printed nothing inside the repository. 87 named a repository with a local clone and
+   were looked up in its tree at the commit it was last fetched at (FETCH_HEAD); 33 of those were also
+   looked up at their task's base commit. 16 named a repository with no clone and were not looked up;
+   none is this set's, since every repository of this set has a clone. The 33 were printed with their
+   tasks. Two are this set's: mock_git_repo in onicagroup/runway (onicagroup__runway-2013) and myapp
+   in fgmacedo/python-statemachine (fgmacedo__python-statemachine-425). Neither directory was there:
+   each agent listed a directory it was about to make. Six of the other 54 were also printed
+   (isi-vista__adam-304, -308 and -314, adamchainz__apig-wsgi-118 twice, iterative__dvc-7497), none of
+   this set. Which repositories the remaining 48 were in was not kept (the list was deleted with the
+   work directory), and some may be this set's. One example they printed of a listing pattern is a
+   line of a trajectory of celery__py-amqp-344, another task of celery/py-amqp (an ls of a file under
+   /etc).
+6. On 2026-12-15 a review of the filler fix (commit c9e936b) fuzzed the file builder on real files. It
+   drew 45 of the 740 clones (random.Random(11).sample over their sorted names) and added four it
+   named (DCC-Lab/RayTracing, KyleJamesWalker/yamlsettings, python-visualization/folium,
+   tenable/pyTenable). From each it read up to four Python files outside tests, docs and examples, at
+   the commit the clone was last fetched at (FETCH_HEAD); it kept 113 files of 40 to 900 lines, plus 4
+   named files, built random partial worlds of them with the old and the new builder, and compared
+   crashes and lost lines. The clone directory has not changed since 2026-12-09 01:14. Replayed from
+   the clones' names, the draw holds 17 of this set's repositories: Electrostatics/mmcif_pdbx,
+   OxfordIonTrapGroup/oitg, Parallel-in-Time/pySDC, Shoobx/mypy-zope, SpikeInterface/spikeinterface,
+   alvinwan/TexSoup, bimpression/sosw, biolink/biolink-model-toolkit, caleb531/automata,
+   datalad/datalad, marrink-lab/vermouth-martinize, miguelgrinberg/python-engineio,
+   omni-us/jsonargparse, petrobras/ross, postlund/pyatv, ros-tooling/cross_compile, srsudar/eg. The
+   files and results were deleted with the work directory, and the logs name none of these
+   repositories.
+7. On 2026-12-17 a loop over every clone tried to list its tree at HEAD. HEAD has no commit in any of
+   these clones (a scan of all 740 at HEAD on 2026-12-15 listed none), so the loop listed nothing. A
+   find over the clone directory for files named py.py or directories named py saw only git's own
+   files.
+8. The code of repositories of earlier tasks names seven of these repositories in comments, READMEs
+   and URLs (datalad in datalad/datalad-next; python-pubsub in googleapis/python-api-core; cwltool in
+   DataBiosphere/toil; setuptools_scm in fsspec/filesystem_spec, tonioo/sievelib and
+   BlueBrain/atlas-densities; python-language-server in palantir/python-jsonrpc-server; harmonica and
+   verde in fatiando/pooch); the real verifier runs of palantir__python-jsonrpc-server-37 and
+   fatiando__pooch-171 read the README lines that name them. Released packages built from some of this
+   set's repositories may also have been installed as dependencies in the environments of earlier
+   tasks (datalad/datalad-next depends on datalad); the search did not look inside installed packages.
+   A released package is not a task's checkout, and its tests did not run.
+9. Listings of the clones' names, in the work's logs and transcripts, name many of these repositories;
+   the SWE-smith paper, read for the related work, names two (django/daphne, seperman/deepdiff).
+10. On 2026-12-23 the set was chosen. The counts of scripts/heldout3_tasks.py were first made inline
+   (151 qualifying tasks from 145 repositories: 146 with only failing distinct patches, 5 with only
+   passing ones), then the script wrote results/heldout3_tasks.json. The names of the local clones
+   were listed, to check that each of the 145 repositories is cached. Then the names of the 145 tasks
+   and repositories were searched for in this repository's tracked files and its results/data
+   archives; in the work's text files under 60 MB (grep -I), the transcripts among them; and in its
+   files ending in .gz, .tar, .tgz, .zip or .pkl, opened and decompressed, outside directories named
+   data, parsed, repos or venv (left out: installed packages and virtual environments, the clones, the
+   dataset and its parsed shards). A name search cannot find a use whose output names no task, so the
+   transcripts were also searched for commands that list or loop over the clones (a listing of the
+   clone directory, a glob or shell loop over *.git, a random draw of clones, a git grep or ls-tree in
+   each), which found items 4, 6 and 7; items 2 and 3 were found by listing this repository's scripts
+   that read the clones (static_metrics.py, selftest_footprint.py, fidelity.py, static_departures.py,
+   facts_size.py, redteam_classbody_prevalence.py) and every run of them in the transcripts. Items 1
+   to 9 are what these searches found, besides lists of every task (results/instances.json and its
+   copies, the static study's outputs) and this selection's own files. The draws of items 2, 3 and 6
+   were then replayed from results/instances.json, the dataset's task names and the clones' names
+   (scripts/heldout3_cuts.py), with no file of a clone or trajectory read. Nothing since has read,
+   built, run or graded a task or repository of the set.
+
+Checks of this commit before this record. Its test suite passed (1874 tests). Its harness files have
+the hashes the second set's record gives them (checked when this record was written, and by
+scripts/heldout3_run.sh at every start). The case this set adds, a task whose agent patches all have
+one outcome, was run with this harness before the freeze on development tasks: three of the audit's
+tasks, their extracted inputs edited to keep only the failing trajectories (nficano__humps-194,
+asottile__astpretty-41) or only the passing ones (MGough__sensorhub-4), were graded
+(scripts/dyn_run.py --workers 3 --timeout-scale 2). All three were graded, with the regimes the
+protocol lists (no trace_s0 for the first two; for the third, none of the regimes made from a failed
+trace), and every report script (heldout_report.py, analyze_dyn.py, dyn_table.py, dyn_silent.py and
+recount_dyn.py, with its by-task shares) ran on the result, a rate with no case printed as nan or n/a.
+scripts/heldout3_run.sh's checks (CHECK_ONLY=1) passed on an archive of a copy of this commit with a
+record written by the same generator. On the committed raw results, recount_dyn.py's by-task shares
+are: false accepts 0/102, false rejects 1/103 and quiet gold rejections 0/103 (0/101 out of sample)
+on the development tasks; 1/96, 6/97 and 7/98 (7/98 out of sample) on the first set; 0/28 each on the
+second; and, post hoc, without the tasks of the list touched, 0/54, 3/54 and 4/55 on the first set and
+0/22 each on the second (tests/test_recount_dyn.py; results/heldout_addendum.md). Its
+reference runs: no quiet disagreement of the base on the development tasks, the first set or the
+second (828, 673 and 204 verdicts), none of the gold patch on the development tasks or the second set
+(746 and 172), and on the first set 19 quiet rejections of the gold patch in 572 verdicts, all from
+holes A to E of results/heldout_causes.md (esper-81, com2ann-21; planet-client-python-768 and
+build-339, described under B; schema-247; geopandas-1336; porespy-809). Its probe count: 226, 174 and
+19 candidate runs abstained for pytest's fixture probe alone, and none of the verdicts they would have
+had differs from the real one. Before this run uv's package cache was pruned (19.6 GiB of downloaded
+wheels and source archives); task environments resolve their packages online as of fixed dates
+(ghostrepo/runner.py, --exclude-newer), so the run downloads them again under the same cutoffs.
+
+Known open before this run. As for the second set, besides the cases each fix leaves open
+(results/heldout_causes.md, Fixes, and docs/soundness.md), one class of hole is known and not fixed
+in this harness. A link to a directory that the checkout tracks (docs/samples -> ../samples/) is
+copied only into the whole-repository control (scripts/dyn_run.py, write_regime); a footprint's
+complete directories omit it, so in the other regimes the directory that holds it can be judged
+whole and the link's path known absent, and a run that uses a path through the link, or lists that
+directory, can differ from the real run with no main-tier record. A fix is written but not reviewed,
+and is not part of this harness. A silent error of this run that comes through such a link is
+counted as a silent error, in every measure, and also listed as this hole's; after the run, the
+report counts the tasks of this set whose checkout tracks such a link.
+
+Two more, found by an audit of the repository for its readers on 2026-12-23, before this record, and
+not fixed in this harness, so that this set measures the harness the second set measured. First, in a
+reconstruction a candidate is applied by position (ghostrepo/ghost.py, apply_patch_edits): its removed
+and context lines are not compared with what the reconstruction knows at those positions, while in the
+real checkout git apply, or GNU patch with fuzz 3 when git apply refuses it (scripts/dyn_run.py,
+git_apply), places each hunk by its context. A patch whose context is not at the positions it names is
+then applied at different places in the two runs. A silent error of this run that comes this way is
+counted as a silent error, in every measure, and also listed as this hole's; after the run, the report
+counts the candidates of this set that git apply refuses on the real checkout. Second, a patch whose
+removed or context lines are the reconstruction's filler (raise __GhostGap__, or a quoted filler call)
+is not refused, so a patch written inside a reconstruction, as an agent trained there could write it,
+can be graded on a program the real repository never runs. Every candidate of this set was written in
+the real repository, so the set does not measure that case.
