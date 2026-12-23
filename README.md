@@ -575,9 +575,9 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   names and no build makes: a link to a directory, a directory with no file below it, version
   control, a virtual environment, a cache, `PKG-INFO`, or bytecode or package metadata that no build
   copies; or unless a part of its own path is one below which the builder makes nothing, as a
-  package directory named `venv`, whose modules a failed import then asks for: `scripts/ask_run.py`
-  gives no verdict on a run whose import of a module the world knows exists failed with only an
-  any-tier record); whether a module is missing (not one the real repository has as a directory
+  package directory named `venv`: `scripts/ask_run.py` asks for every path the world knows exists
+  that a run can import and the build lacks before each round's runs, and gives no verdict while one
+  is left); whether a module is missing (not one the real repository has as a directory
   with no module file, a namespace package's portion, which it lists); whether a package has an
   `__init__.py`, which a name missing from a package whose `__init__.py` is unknown asks as well as
   for the file; that a file asked for is missing (recorded the first time, also where the world

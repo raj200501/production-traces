@@ -209,8 +209,10 @@ def test_ask_run_withholds_the_verdict_of_an_import_the_reconstruction_alone_fai
         wrong = {lab: v for lab, v in s["labels"].items() if v["verdict"] != v["real"]}
         assert not wrong, (name, wrong, s["round_log"])
         assert set(s["labels"]) == {"base", "gold", "good", "bad"}, (name, s["unresolved"])
-        asked = [q for r in s["round_log"] for q in r.get("request_sample", [])]
-        assert "('module', 'acme.venv.utils')" in asked, (name, asked)
+        # (review 3: the module a listing named below acme/venv is asked for before the runs,
+        # ask.ask_unbuilt, rather than by the record of a failed import)
+        asked = [q for r in s["round_log"] for q in r.get("unbuilt_sample", [])]
+        assert "acme/venv/utils.py" in asked, (name, asked)
 
 
 # --- NEW-R1: a run stalled by a directory its patch emptied in the copy -------------------------
@@ -525,4 +527,9 @@ def test_the_task_building_program_leaves_nothing_half_written(tmp_path):
     assert len(os.listdir(base / "AUDIT_ASK")) == 31 and not (base / "TASKS_ASK.partial").exists()
     assert len(json.loads((base / "results" / "ask_tasks.json").read_text())) == 31
     t = _flat(_text("results/ask_protocol.md"))
-    assert "so a stop (or an error) leaves none of the three, and the same program run again once the cause is fixed builds them" in t
+    # (review 3's M1: the claim that the list was written last, so that a stop left none of the
+    # three, was not so; the program and the claim were corrected, and again after the check of
+    # those fixes, tasks-stop-windows: each directory is noted before its rename)
+    assert ("A stop (a check that fails, an error or an interrupt) removes what the run made: the directories it "
+            "renamed too, each noted before its rename") in t
+    assert "So the same program run again once the cause is fixed builds them" in t

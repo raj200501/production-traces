@@ -629,14 +629,16 @@ def cmd_grade(a: argparse.Namespace) -> int:
             return 3
     hit_log = os.path.join(tmp, "hits.log")
     rc, out = run_pytest(tree, a.python, a.pytest_args, a.timeout, {"GHOST_HIT_LOG": hit_log})
-    from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run
+    from .ask import blocks_verdict, drop_answered, map_hits, requests_from_run, submodules_missing
 
     hit_lines = open(hit_log, errors="replace").read().splitlines() if os.path.isfile(hit_log) else []
     # a gap or stub import the hooks could not log, as the output shows it (runner.lost_records)
     hit_lines += [k + " " + what for k, what in lost_records(out, {ln.split(" ", 1)[0] for ln in hit_lines})]
     tops_path = os.path.join(a.ghost_dir, TOPS_FILE)
     shown = json.load(open(tops_path)) if os.path.exists(tops_path) else []
-    names = missing_names(out)
+    # every missing name the output reports: the runner's default reads the first 50 by kind, so a
+    # missing module reported after 50 NameErrors went unread (ghostrepo.ask.names_capped)
+    names = missing_names(out, cap=sys.maxsize)
     importable: Optional[dict] = {}  # listed only when the run missed a module
     if any(n.split(":")[0] in ("mod", "nomod") for n in names):
         try:
@@ -647,6 +649,10 @@ def cmd_grade(a: argparse.Namespace) -> int:
                   file=sys.stderr)
             importable = None
     un = unresolved(tree, names, RepoTops(importable, a.ghost_dir, shown), before)
+    # a name a package of the tree lacks where the tree has no module of that name either, nor had
+    # one before the patch (from M import N of a submodule the reconstruction lacks), is a missing
+    # module M.N: below the root or src, the import roots this run has (ask.submodules_missing)
+    un += [e for e in submodules_missing(names, tree, a.ghost_dir, ["", "src"]) if e not in un]
     gone_path = os.path.join(a.ghost_dir, GONE_FILE)
     if os.path.exists(gone_path):  # a name or module the owner said the repository lacks is no gap
         with open(gone_path) as fh:

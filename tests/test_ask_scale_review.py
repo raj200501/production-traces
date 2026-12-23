@@ -516,8 +516,8 @@ def test_a_task_its_rebuilt_environment_does_not_reproduce_is_left_out(tmp_path,
     assert "error" not in res, res.get("error")
     assert res["not_reproduced"] == ["packages", "gold"] and "starts" not in res
     assert res["packages_ok"] is False and res["extra_packages"] == ["pytest-mock"]
-    # (FakeEnv lists no distributions: what the install said)
-    assert res["packages_missing"] is None
+    # (FakeEnv lists no distributions: each package that does not install on its own, review 3's M4)
+    assert res["packages_missing"] == ["pytest-mock"]
     assert sorted(res["real"]) == ["base", "gold"]  # no candidate graded
     # each task's interpreter and distributions, against the held-out result's
     assert {"python", "dists", "env_vs_audit"} <= set(res)

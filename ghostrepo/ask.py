@@ -15,12 +15,17 @@ answers them against the real repository, the way a repository owner would discl
 * a data file: the file;
 * a gap at a line the reconstruction kept, which the copy a candidate patch made gave up: the
   file (``map_hits``);
-* a directory, or a module the repository has as a directory with no module file (a namespace
-  package's portion): the names of its entries, and which of them are directories;
-* a module the reconstruction lacks that the world knows the repository has, whose failed import
-  the hooks log only at the any tier (one a listing named below a name the builder takes for the
-  checkout's own state, as a package named ``venv``): the module (``unbuilt_modules``, by which
-  ``scripts/ask_run.py`` also withholds the run's verdict);
+* a directory, or a module the repository has as directories with no module file (a namespace
+  package's portions, every one a run's import roots give in their order): the names of their
+  entries, and which of them are directories;
+* before a round's runs, every path the world knows exist that a run can import and the build
+  lacks (``unbuilt_known``: one the builder makes nothing of, as a module a listing named below a
+  package named ``venv``, or a name without an extension, whose failed import the hooks log only
+  for some imports or not at all): a directory's listing, a Python file's skeleton, that another
+  file exists, or that the path is missing (``ask_unbuilt``, by which ``scripts/ask_run.py`` also
+  withholds every verdict of a round whose build still lacks one);
+* a module a run's ``from M import N`` or ``M.N`` did not find as a name (``submodules_missing``:
+  the package M has no module N in the run's tree): the module, or that the repository lacks it;
 * a file the repository lacks: that it does not exist; and, asked for in a round after one that
   disclosed nothing a run could act on, the names in the directory above it too, so that a run that
   makes up a new name each time finds the next one known absent (``disclose``).
@@ -91,11 +96,53 @@ def _type_checking(node: ast.If) -> bool:
         (isinstance(t, ast.Attribute) and t.attr == "TYPE_CHECKING")
 
 
+def locate_module(tree: str, roots: Iterable[str], modname: str) -> tuple[Optional[str], list[str]]:
+    """Where a run imports ``modname`` from in ``tree``, as Python's path finder looks for it with
+    the import roots on ``sys.path`` in order (``roots``, relative to ``tree``; ``""`` is its root):
+    each part of the name in each directory searched, a package (``part/__init__.py``) before a
+    module file (``part.py``) before a directory without either (a namespace package's portion).
+    The first package or module file found gives ``(that file, [])``, whatever portions came before
+    it; else every portion found is searched for the next part, and for the last part they are the
+    answer, ``(None, portions)``. ``(None, [])``: no module by that name. Paths are relative to
+    ``tree``."""
+    search = list(roots)
+    parts = modname.split(".")
+    for i, part in enumerate(parts):
+        found, portions = None, []
+        for base in search:
+            p = f"{base}/{part}" if base else part
+            full = os.path.join(tree, p)
+            if os.path.isfile(os.path.join(full, "__init__.py")):
+                found = p + "/__init__.py"
+            elif os.path.isfile(full + ".py"):
+                found = p + ".py"
+            elif os.path.isdir(full):
+                portions.append(p)
+                continue
+            else:
+                continue
+            break
+        if i == len(parts) - 1:
+            return found, ([] if found else portions)
+        if found:
+            if not found.endswith("/__init__.py"):
+                return None, []  # a module, not a package: nothing below it
+            search = [found[: -len("/__init__.py")]]
+        elif portions:
+            search = portions
+        else:
+            return None, []
+    return None, []
+
+
 class Oracle:
     """The real repository, answering requests for code at the grain an owner discloses.
 
     ``files`` are the paths the owner may disclose (the repository minus the verifier, which every
-    reconstruction already has whole); ``roots`` are the directories modules are imported from.
+    reconstruction already has whole); ``roots`` are the directories modules are imported from, in
+    the order of a run's ``PYTHONPATH`` (``runner.TaskEnv``: the checkout's root, ``src``, then the
+    environment's import roots), which is the order in which a module is looked for
+    (``module_file``, ``module_dirs``); the root comes first whether given or not.
     ``entries``: the files a listing of a directory names, ``files`` unless given. Where every build
     copies the repository's other files whole (``scripts/ask_run.py``: the verifier, binary files,
     what the install wrote), naming them adds nothing; where none does (``python -m ghostrepo
@@ -110,7 +157,10 @@ class Oracle:
         self.files = set(files)
         self.entries = self.files if entries is None else set(entries)
         self.copied = {os.path.normpath(p).replace(os.sep, "/") for p in copied}
-        self.roots = sorted({r.strip("/") for r in roots} | {""}, key=len, reverse=True)
+        # where Python looks for a module, in order (a run's PYTHONPATH: the root, src, the import
+        # roots); a file's module name is taken from the deepest root above it (module_name)
+        self.roots = list(dict.fromkeys(["", *(r.strip("/") for r in roots)]))
+        self._deepest_first = sorted(self.roots, key=len, reverse=True)
         self._lines: dict[str, list[str]] = {}
         self._ast: dict[str, Optional[ast.Module]] = {}
 
@@ -134,28 +184,29 @@ class Oracle:
                 self._ast[path] = None
         return self._ast[path]
 
+    def _locate(self, modname: str) -> tuple[Optional[str], list[str]]:
+        """Where a run imports ``modname`` from in the real checkout (``locate_module`` with the
+        import roots, ``roots``)."""
+        return locate_module(self.tree, self.roots, modname)
+
     def module_file(self, modname: str) -> Optional[str]:
-        rel = modname.replace(".", "/")
-        for r in self.roots:
-            for cand in (rel + ".py", rel + "/__init__.py"):
-                p = f"{r}/{cand}" if r else cand
-                if p in self.files:
-                    return p
-        return None
+        """The file a run imports as ``modname`` in the real checkout (``_locate``), if the owner
+        may disclose it (one of ``files``)."""
+        f = self._locate(modname)[0]
+        return f if f in self.files else None
+
+    def module_dirs(self, modname: str) -> list[str]:
+        """The directories of the real checkout that a run imports as ``modname`` where no module
+        file shadows them (``_locate``): every portion of a namespace package, in the order Python
+        finds them, which it imports whatever they hold. Empty if there is none."""
+        return self._locate(modname)[1]
 
     def module_dir(self, modname: str) -> Optional[str]:
-        """The directory of the real checkout below an import root that imports as ``modname``
-        where no module file does (``module_file``): a namespace package's portion, which Python
-        imports whatever it holds. None if there is none."""
-        rel = modname.replace(".", "/")
-        for r in self.roots:
-            p = f"{r}/{rel}" if r else rel
-            if os.path.isdir(os.path.join(self.tree, p)):
-                return p
-        return None
+        """The first of ``module_dirs``, None if there is none."""
+        return next(iter(self.module_dirs(modname)), None)
 
     def module_name(self, path: str) -> Optional[str]:
-        for r in self.roots:
+        for r in self._deepest_first:
             if r and not path.startswith(r + "/"):
                 continue
             rel = path[len(r) + 1:] if r else path
@@ -378,15 +429,16 @@ class Oracle:
         """Names asked about that the repository defines nowhere (a candidate patch that uses a
         name that does not exist fails the same way in the real repository), and modules asked
         about that the repository does not have, as ``mod:NAME``: neither a module file nor a
-        directory that imports as a namespace package (``module_dir``). An import of a namespace
-        package succeeds in the real repository, so one the reconstruction lacks is no module the
-        repository lacks: the run that asked stays without a verdict, and ``disclose`` answers it
-        with the directory's listing."""
+        directory that imports as a namespace package (``_locate``; a module file the owner may not
+        disclose, as the verifier's, is one too). An import of a namespace package succeeds in the
+        real repository, so one the reconstruction lacks is no module the repository lacks: the run
+        that asked stays without a verdict, and ``disclose`` answers it with the listing of every
+        portion (``module_dirs``)."""
         out = set()
         for r in requests:
             if r[0] == "name" and not self.definitions(r[1], r[2]):
                 out.add(r[1])
-            elif r[0] == "module" and self.module_file(r[1]) is None and self.module_dir(r[1]) is None:
+            elif r[0] == "module" and self._locate(r[1]) == (None, []):
                 out.add("mod:" + r[1])
         return out
 
@@ -688,9 +740,13 @@ STUB_KINDS = ("stub ", "stub_out ")  # a stub module's import, logged or read fr
 
 def drop_answered(hit_lines: Iterable[str], unresolved_names: Iterable[str],
                   gone: Iterable[str], known_absent: Iterable[str] = ()) -> tuple[list[str], list[str]]:
-    """A run's records and unresolved names without those the owner has already answered with
-    "the repository has no such thing" (``gone``: names it defines nowhere, and ``mod:NAME`` for
-    modules it does not have). Such a lookup fails in the real repository too. A stub import read
+    """A run's records and unresolved names without those the owner has already answered with "the
+    repository has no such thing" (``gone``: names it defines nowhere, and ``mod:NAME`` for modules
+    it does not have). Such a lookup fails in the real repository too. Each is matched by its kind:
+    a missing module (``nomod:M``) by ``mod:M`` alone, a missing name (``name:N``, ``mod:M:N``,
+    ``type:T:N``, ``obj:T:N``) by the name N alone; a module said to be gone answers no name, and a
+    name no module (before the check of the third review's fixes, a module named N that was gone
+    answered every ``mod:M:N``, and a name N that was gone a module named N). A stub import read
     from the output (``stub_out``, its record lost) is dropped as the record would be. One recorded
     by its file (a stub run under a name that is not its own) stays: the answers are about names.
 
@@ -709,22 +765,100 @@ def drop_answered(hit_lines: Iterable[str], unresolved_names: Iterable[str],
             p = os.path.dirname(p)
         return False
 
-    un = [e for e in unresolved_names
-          if e.split(":")[-1] not in gone and ("mod:" + e.split(":")[-1]) not in gone]
+    def gone_already(e: str) -> bool:
+        parts = e.split(":")
+        if parts[0] == "nomod":
+            return "mod:" + parts[1] in gone
+        return parts[-1] in gone
+
+    un = [e for e in unresolved_names if not gone_already(e)]
     hits = [h for h in hit_lines
             if not (h.startswith(STUB_KINDS + ("nomodule ",)) and "mod:" + h.split(" ", 1)[1] in gone)
             and not (absent and h.startswith("nofile ") and answered(h.split(" ", 1)[1]))]
     return hits, un
 
 
-def blocks_verdict(hits: dict, hit_lines: Iterable[str]) -> bool:
+# runner.TaskEnv._run_tests keeps a run's first 5,000 distinct records (``hit_lines``) and counts
+# every record (``hits``): a record past them is counted and not kept
+RUNNER_KEPT = 5000
+# runner.missing_names reads at most 50 missing names from a run's output (its ``cap``), by kind in
+# order (names, then names a module lacks, then names a class lacks, then missing modules), and
+# stops reading once it holds 50: a run's ``missing_names`` of 50 may lack a missing module
+NAMES_KEPT = 50
+
+
+def names_capped(names: Iterable[str]) -> bool:
+    """Whether a run's missing names (``runner.missing_names``, the runner's ``missing_names``) may
+    be cut short: it reads them by kind and stops once it holds ``NAMES_KEPT`` (50), so a list of 50
+    may lack a missing module of the repository (``nomod:``) that the output reports after 50 names
+    of the earlier kinds (``NameError``s, say), whose run the hooks may not otherwise mark (a
+    module below another import root, or a failed import caught by the test). Below 50 the list is
+    whole. ``scripts/ask_run.py`` gives no verdict on a run whose list is capped, since it has only
+    the list (the runner keeps the last 3,000 characters of the output); ``python -m ghostrepo
+    grade``, which has the whole output, reads every name."""
+    return len(list(names)) >= NAMES_KEPT
+
+
+def submodules_missing(names: Iterable[str], run_root: str, recon_root: Optional[str],
+                       roots: Iterable[str]) -> list[str]:
+    """``nomod:M.N`` for each ``mod:M:N`` of a run's missing names (``runner.missing_names``: an
+    ``ImportError`` "cannot import name 'N' from 'M'", or an ``AttributeError`` "module 'M' has no
+    attribute 'N'") where M is a package of the run's tree (``run_root``, found as the run's path
+    orders its import roots, ``roots``: ``locate_module``) and neither that tree nor the
+    reconstruction it was copied from (``recon_root``, if given: a module there that the copy lacks
+    is one the candidate's patch removed, which the real run lacks too) has a module M.N.
+
+    ``from M import N`` of a submodule the reconstruction lacks fails so where the real repository
+    may have the module, and nothing else may mark it: the hooks log the failed import
+    (``nomodule``, any tier) only for a package directly in the root or ``src/``;
+    ``runner.unresolved`` takes a definition of a name N anywhere in the tree for an answer; and
+    the owner, asked for the name, finds no definition of it and says it is gone
+    (``Oracle.absent_names``), which ``drop_answered`` then takes for an answer. As ``nomod:M.N``
+    it is a missing module of the repository: the run gets no verdict (``undef_out``) and asks for
+    the module (``requests_from_run``), which the owner discloses or says is gone (``mod:M.N``).
+    A name N that is no module (one the candidate's patch deleted) costs one request more."""
+    roots = list(dict.fromkeys(["", *(r.strip("/") for r in roots)]))
+    out: list[str] = []
+    for e in names:
+        parts = e.split(":")
+        if parts[0] != "mod" or len(parts) != 3:
+            continue
+        f, portions = locate_module(run_root, roots, parts[1])
+        if not ((f or "").endswith("/__init__.py") or (f is None and portions)):
+            continue  # no package of the tree: N is no module of it
+        sub = f"{parts[1]}.{parts[2]}"
+        if locate_module(run_root, roots, sub) != (None, []):
+            continue
+        if recon_root and locate_module(recon_root, roots, sub) != (None, []):
+            continue
+        if "nomod:" + sub not in out:
+            out.append("nomod:" + sub)
+    return out
+
+
+def blocks_verdict(hits: dict, hit_lines: Iterable[str], kept: Optional[Iterable[str]] = None) -> bool:
     """Whether a run must abstain: it logged a main signal (``runner.SIGNAL_MAIN``), where a stub
-    module's import counts by the records left after ``drop_answered``. (``scripts/ask_run.py``
-    also withholds the verdict of a run with a record of ``unbuilt_modules``.)"""
+    module's import counts by the records left after ``drop_answered`` (``hit_lines``). ``hits``
+    counts every record the run logged; ``kept``: the records the runner kept, before
+    ``drop_answered`` (``hit_lines`` unless given). Where the runner kept as many as it keeps
+    (``RUNNER_KEPT``), a record past them was counted and not kept, and ``drop_answered`` never saw
+    it: the run abstains if it counted more stub imports (``stub``, ``stub_out``) or more failed
+    imports (``nomodule``) than ``kept`` holds. A record repeated (a module imported, and failing,
+    more than once) counts more than once, so such a run can abstain on records all kept. Below
+    that, every record is kept, and only the ones ``drop_answered`` left count."""
     from .runner import SIGNAL_MAIN
 
-    return (any(hits.get(k) for k in SIGNAL_MAIN if k not in ("stub", "stub_out"))
-            or any(h.startswith(STUB_KINDS) for h in hit_lines))
+    hit_lines = list(hit_lines)
+    kept = hit_lines if kept is None else list(kept)
+    if any(hits.get(k) for k in SIGNAL_MAIN if k not in ("stub", "stub_out")):
+        return True
+    if any(h.startswith(STUB_KINDS) for h in hit_lines):
+        return True
+    if len(kept) >= RUNNER_KEPT:
+        stubs = sum(1 for h in kept if h.startswith(STUB_KINDS))
+        nomods = sum(1 for h in kept if h.startswith("nomodule "))
+        return hits.get("stub", 0) + hits.get("stub_out", 0) > stubs or hits.get("nomodule", 0) > nomods
+    return False
 
 
 def _manifest(root: str, name: str) -> set[str]:
@@ -735,22 +869,17 @@ def _manifest(root: str, name: str) -> set[str]:
         return set()
 
 
-def emptied_dir_stall(hit_lines: Iterable[str], run_root: str, recon_root: str) -> bool:
-    """Whether every main-tier record (``runner.SIGNAL_MAIN``) of a run in a candidate's patched copy
-    (``run_root``) of the reconstruction (``recon_root``), ``hit_lines`` after ``drop_answered``,
-    comes of a directory the patch emptied there: a directory of the reconstruction above a path the
-    patch deleted or renamed away (``ghost.REMOVED_MANIFEST``) that the copy lacks and has unmade
-    (``ghost.UNMADE_MANIFEST``). Each is
-    a probe at or below it (``pathgap``), or a listing of a directory the reconstruction has whole
-    that the copy no longer has whole (``dirgap``) above it. ``ghost.apply_patch_edits`` removes such
-    a directory and leaves whether the real one is there unknown, whether it was known whole or not
-    (the real one may hold bytecode the install compiled there), and takes the directory above it
-    out of those known whole. No answer about the repository changes what the copy holds there, so
-    such a run asks the same every round and is left without a verdict: ``scripts/ask_run.py``
-    records it apart (``emptied_dir_stalls``). A record of a missing name or module read from the
-    output (``undef_out``) or of ``unbuilt_modules`` is another record, which the caller counts."""
-    from .ghost import COMPLETE_DIRS_MANIFEST, REMOVED_MANIFEST, UNMADE_MANIFEST
-    from .runner import SIGNAL_MAIN
+def emptied_dirs(run_root: str, recon_root: str) -> set[str]:
+    """The directories a candidate's patch emptied in its copy (``run_root``) of the reconstruction
+    (``recon_root``): a directory of the reconstruction above a path the patch deleted or renamed
+    away (``ghost.REMOVED_MANIFEST``) that the copy lacks, or has with nothing in it but bytecode,
+    and has unmade (``ghost.UNMADE_MANIFEST``). Not one the patch wrote in, which it opens instead,
+    nor one a file the run restored below it brought back, nor one the reconstruction never had,
+    which an answer can make. ``ghost.apply_patch_edits`` removes such a directory and leaves
+    whether the real one is there unknown, whether it was known whole or not (the real one may hold
+    bytecode the install compiled there), and takes the directory above it out of those known
+    whole."""
+    from .ghost import REMOVED_MANIFEST, UNMADE_MANIFEST
 
     removed = _manifest(run_root, REMOVED_MANIFEST)
 
@@ -758,14 +887,47 @@ def emptied_dir_stall(hit_lines: Iterable[str], run_root: str, recon_root: str) 
         full = os.path.join(run_root, d)
         return not os.path.isdir(full) or all(e == "__pycache__" for e in os.listdir(full))
 
-    # (a directory of the reconstruction, whole or open, that the copy has unmade and lacks, above
-    # what the patch removed: not one the patch wrote in, which it opens instead, nor one a file the
-    # run restored below it brought back, nor one the reconstruction never had, which an answer can
-    # make)
-    emptied = {d for d in _manifest(run_root, UNMADE_MANIFEST)
-               if any(r.startswith(d + "/") for r in removed) and gone(d)
-               and os.path.isdir(os.path.join(recon_root, d))}
-    unwhole = _manifest(recon_root, COMPLETE_DIRS_MANIFEST) - _manifest(run_root, COMPLETE_DIRS_MANIFEST)
+    return {d for d in _manifest(run_root, UNMADE_MANIFEST)
+            if any(r.startswith(d + "/") for r in removed) and gone(d)
+            and os.path.isdir(os.path.join(recon_root, d))}
+
+
+def emptied_unlisted(run_root: str, recon_root: str, listed: Iterable[str] = ()) -> set[str]:
+    """The directories of ``emptied_dirs`` that the reconstruction does not have whole
+    (``ghost.COMPLETE_DIRS_MANIFEST``) and that no earlier answer listed (``listed``: ``disclose``'s
+    ``named``). Whether the patch empties the real one too is unknown: its listing may name files
+    the world knew nothing of, which keep it in the next round's copy. ``scripts/ask_run.py`` asks
+    for that listing for a run with a patch (a candidate's, or the gold patch) that gets no
+    verdict."""
+    from .ghost import COMPLETE_DIRS_MANIFEST
+
+    answered = _manifest(recon_root, COMPLETE_DIRS_MANIFEST) | {d.strip("/") or "." for d in listed}
+    return {d for d in emptied_dirs(run_root, recon_root) if d not in answered}
+
+
+def emptied_dir_stall(hit_lines: Iterable[str], run_root: str, recon_root: str,
+                      listed: Iterable[str] = ()) -> bool:
+    """Whether every main-tier record (``runner.SIGNAL_MAIN``) of a run in a patched copy (a
+    candidate's, or the gold patch's: ``run_root``) of the reconstruction (``recon_root``),
+    ``hit_lines`` after ``drop_answered``, comes of a directory the patch emptied there
+    (``emptied_dirs``) that the reconstruction has whole (``ghost.COMPLETE_DIRS_MANIFEST``) or an
+    earlier answer listed (``listed``: ``disclose``'s ``named``). Each record is a probe at or
+    below it (``pathgap``), or a listing of a directory the reconstruction has whole that the copy
+    no longer has whole (``dirgap``) above it. Such a run asks for listings that tell nothing new,
+    and no answer about the repository changes what the copy holds there, so it asks the same
+    every round and is left without a verdict: ``scripts/ask_run.py`` records it apart
+    (``emptied_dir_stalls``).
+    A directory the patch emptied that neither holds (``emptied_unlisted``) is not counted: its
+    listing may be new, and ``scripts/ask_run.py`` asks for it. A record of a missing name or
+    module read from the output (``undef_out``) is another record, which the caller counts, and so
+    are a record past the 5,000 the runner keeps (``RUNNER_KEPT``) and a missing name past the 50 it
+    reads (``names_capped``): ``scripts/ask_run.py`` lists a run only where it has none of them."""
+    from .ghost import COMPLETE_DIRS_MANIFEST
+    from .runner import SIGNAL_MAIN
+
+    whole = _manifest(recon_root, COMPLETE_DIRS_MANIFEST)
+    emptied = emptied_dirs(run_root, recon_root) - emptied_unlisted(run_root, recon_root, listed)
+    unwhole = whole - _manifest(run_root, COMPLETE_DIRS_MANIFEST)
     main = [h.strip() for h in hit_lines if h.split(" ", 1)[0] in SIGNAL_MAIN]
     if not emptied or not main:
         return False
@@ -794,8 +956,13 @@ def unbuilt_modules(hit_lines: Iterable[str], world: dict, recon_root: str,
     ``src/hatch/venv``) whose names a listing gave is built without them, and is neither whole nor
     a directory whose entries are unknown. A probe, read or listing there is a gap, but an import of
     one of its modules fails here, where it succeeds in the real repository, with nothing logged at
-    the main tier. A run with such a record gets no verdict (``scripts/ask_run.py``), and its record
-    asks for the module (``requests_from_run``), whose lines the builder makes wherever they are."""
+    the main tier. Its record asks for the module (``requests_from_run``), whose lines the builder
+    makes wherever they are. The hooks log ``nomodule`` only for a dotted name whose top-level
+    package is directly in the root or ``src/``, so this misses such an import below another import
+    root, a top-level one, a record past the first 5,000 a runner keeps, and a lookup that does not
+    go through ``sys.meta_path``: ``scripts/ask_run.py`` decides from ``unbuilt_known`` instead,
+    which reads no record. Nothing but the tests of the second review
+    (``tests/test_ask_scale_review2.py``) calls this; it is kept for them."""
     files = set(world.get("lines") or ()) | set(world.get("files_exist") or ()) | set(world.get("exists") or ())
     dirs = (set(world.get("open_dirs") or ()) | set(world.get("dirs_exist") or ())
             | set(world.get("complete_dirs") or ()) | set(world.get("exists") or ()))  # (a name may be a directory)
@@ -818,6 +985,112 @@ def unbuilt_modules(hit_lines: Iterable[str], world: dict, recon_root: str,
             if not any(os.path.lexists(os.path.join(recon_root, x)) for x in (base + ".py", base + "/__init__.py", base)):
                 out.append(mod)
                 break
+    return out
+
+
+def _module_part(x: str) -> bool:
+    """Whether ``x`` can be a part of a module's dotted name: not empty, without a dot, and not a
+    bytecode cache (``__pycache__``, which holds no source)."""
+    return bool(x) and "." not in x and x != "__pycache__"
+
+
+def importable_path(path: str) -> bool:
+    """Whether a run can import repository-relative ``path`` as a module or a package: its last
+    part, without ``.py`` if it ends so, is a part of a dotted name (``_module_part``), and no part
+    of it is a bytecode cache. Any directory above it may be on ``sys.path``: a test can put one
+    there as it runs, whatever its name (a vendored release ``vendor/attrs-21.4.0``, a plugin
+    directory ``plugins.d``), so the parts above it may hold a dot. A directory without an
+    ``__init__.py`` imports as a namespace package, so a directory of data imports too, and a name
+    without an extension may be a directory. (Before the check of the third review's fixes, every
+    part below the root, ``src`` or another import root had to be a part of a dotted name: a module
+    below a directory whose name has a dot was not asked for, and its import failed with nothing
+    logged.)"""
+    parts = path.split("/")
+    last = parts[-1][:-3] if parts[-1].endswith(".py") else parts[-1]
+    return _module_part(last) and "__pycache__" not in parts
+
+
+def unbuilt_known(world: dict, recon_root: str, is_verifier=lambda p: False) -> list[str]:
+    """The paths ``world`` knows exist that a run can import (``importable_path``: below any
+    directory a run may put on ``sys.path``) and that the reconstruction in ``recon_root`` does not
+    hold, as a file, a stand-in or a directory. Known to exist: a file of ``lines`` or
+    ``files_exist``, a name of ``exists`` (not one ``GhostRepo.from_world`` takes for a misread word
+    of a listing), a directory of ``dirs_exist``, ``open_dirs`` or ``complete_dirs``, and every
+    directory above one of them; not one through a file (``ghost.through_file``), at or below a
+    path known absent (``known_absent``), a file of ``lines`` or ``files_exist`` that is not a
+    ``.py`` file (no module), nor the verifier's (``is_verifier``: every build has it whole).
+
+    The builder makes nothing known only by name below a name it takes for the checkout's own state
+    (``ghost._checkout_state``: a package named ``venv``), nor a name without an extension known
+    only by name (it may be a directory). An import of such a module fails in the reconstruction
+    alone, and the hooks log it only where they see it: ``nomodule`` only for a dotted name whose
+    top-level package is directly in the root or ``src/``, nothing for a top-level name below
+    another import root or below a directory a test put on ``sys.path``, nothing for a lookup that
+    does not go through ``sys.meta_path`` (``importlib.machinery.PathFinder.find_spec``,
+    ``FileFinder.find_spec``, ``imp.find_module``).
+    ``scripts/ask_run.py`` asks for each of these paths before it runs a round (``("unbuilt",
+    path)``, answered by ``disclose``), and gives no verdict while one is left."""
+    from .ghost import _listing_noise, _misread, through_file
+
+    files = {_norm(p) for p in set(world.get("lines") or ()) | set(world.get("files_exist") or ())}
+    exists = {p for p in world.get("exists") or () if not _misread(p)}
+    exists -= _listing_noise(exists)
+    known = files | {_norm(p) for p in exists} | {
+        _norm(p) for k in ("dirs_exist", "open_dirs", "complete_dirs") for p in world.get(k) or ()}
+    paths: set[str] = set()
+    for p in known:
+        while p and p != "." and not p.startswith(("/", "../")) and p != "..":
+            paths.add(p)
+            p = os.path.dirname(p)
+    absent = {_norm(p) for p in world.get("known_absent") or ()}
+    out = []
+    for p in sorted(paths):
+        if (is_verifier(p + "/_") or (p.endswith(".py") and is_verifier(p)) or through_file(p, files)
+                or any(d in absent for d in _ancestors(p)) or (p in files and not p.endswith(".py"))):
+            continue
+        if not os.path.lexists(os.path.join(recon_root, p)) and importable_path(p):
+            out.append(p)
+    return out
+
+
+def ask_unbuilt(world: dict, oracle: "Oracle", build, real_lines, is_verifier, asked: set,
+                facts_cache: Optional[dict] = None) -> tuple[str, dict, list[str]]:
+    """Build ``world`` (``build(world)`` returns the build's root), then ask the owner for every
+    path ``unbuilt_known`` lists that was not asked before (``asked``, which this updates), as
+    ``("unbuilt", path)`` requests (``disclose``), and build again, until a build leaves no such
+    path that was not asked. Returns the last build's root, what was asked (``asked``: the paths;
+    ``builds``; ``lines``, ``facts``, ``known_absent``: what the answers disclosed, as ``disclose``
+    counts it; ``named``: the directories a listing answered) and the paths the last build still
+    lacks (each asked once already: no answer made it). ``scripts/ask_run.py`` does this before
+    every round's runs, and gives no verdict in a round that leaves a path."""
+    dst = build(world)
+    out = {"asked": [], "builds": 1, "lines": 0, "facts": 0, "known_absent": 0, "named": set()}
+    while True:
+        left = unbuilt_known(world, dst, is_verifier)
+        new = [p for p in left if p not in asked]
+        if not new:
+            return dst, out, left
+        asked.update(new)
+        got = disclose(world, oracle, [("unbuilt", p) for p in new], real_lines, is_verifier, facts_cache)
+        out["asked"] += new
+        out["lines"] += got["lines"]
+        out["facts"] += got["facts"]
+        out["known_absent"] += len(got["known_absent"])
+        out["named"] |= got["named"]
+        dst = build(world)
+        out["builds"] += 1
+
+
+def _norm(p: str) -> str:
+    return os.path.normpath(p).replace(os.sep, "/") if p else ""
+
+
+def _ancestors(p: str) -> list[str]:
+    """``p`` and every directory above it, repository-relative."""
+    out = []
+    while p and p != ".":
+        out.append(p)
+        p = os.path.dirname(p)
     return out
 
 
@@ -847,8 +1120,14 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     path is one below which the builder makes nothing (``Oracle.holds_unlisted``), is not taken
     for whole: the names are given, and a listing of it, or a probe of a name it lacks, stays a gap.
 
-    A module asked for that the real checkout has as a directory without a module file (a
-    namespace package's portion, ``Oracle.module_dir``) is answered with that directory's listing.
+    A module asked for that the real checkout has as directories without a module file (a
+    namespace package's portions, ``Oracle.module_dirs``) is answered with every one's listing.
+
+    A path asked for as ``("unbuilt", path)`` (``unbuilt_known``: one the world knows exist that a
+    run can import and the build lacks) is answered with the real directory's listing (known to be
+    a directory, ``dirs_exist``, where no listing names what it holds), the code a Python file's
+    import runs (as ``("module_file", path)``), the fact that another file exists
+    (``files_exist``), or the topmost missing path above it (``known_absent``).
 
     A file asked for that the real checkout lacks is ``known_absent``, from the topmost missing path
     above it (``Oracle.absent_files``), and new the first time, also where the world implies it
@@ -867,7 +1146,8 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     opens, but not those of ``listed``; so does a file of which no line is new but its length, as
     an empty one or one whose lines were all known: the next build has it whole) and of facts, the
     sets of absent directories, gone names, known-absent paths, directories ``listed`` and all
-    directories made whole (``complete``), and the disclosed line numbers per file."""
+    directories made whole (``complete``), and the disclosed line numbers per file; and every
+    directory a listing answered, new or not, whole or not (``named``)."""
     from .scope import scope_facts
 
     facts_cache = {} if facts_cache is None else facts_cache
@@ -876,11 +1156,30 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
         world.setdefault(key, empty())
     world["withheld"] = {p: set(ks) for p, ks in (world.get("withheld") or {}).items()}
     requests = list(requests)
-    # a module the real checkout has as a directory without a module file (a namespace package's
-    # portion, Oracle.module_dir) is answered with that directory's listing: the next build makes
-    # it, and stand-ins of the modules it names, which a run that imports one then asks for
+    # A path the world knows exist that a run can import and the build lacks (unbuilt_known, asked
+    # as ("unbuilt", path) before a round's runs): a directory of the real checkout is answered with
+    # its listing (and known to be a directory where no listing names what it holds), a Python file
+    # the owner may disclose with the code its import runs (as a ("module_file", path) request),
+    # another file is known to be a file (it imports as no module), and a path the checkout lacks is
+    # known absent from the topmost missing path above it (as a ("file", path) request)
+    unbuilt_dirs: set[str] = set()
+    unbuilt_files: set[str] = set()
+    for r in [r for r in requests if r[0] == "unbuilt" and not is_verifier(r[1])]:
+        full = os.path.join(oracle.tree, r[1])
+        if not os.path.lexists(full):
+            requests.append(("file", r[1]))
+        elif os.path.isdir(full):
+            requests.append(("dir", r[1]))
+            unbuilt_dirs.add(r[1])
+        elif r[1].endswith(".py") and r[1] in oracle.files:
+            requests.append(("module_file", r[1]))
+        else:
+            unbuilt_files.add(r[1])
+    # a module the real checkout has as directories without a module file (a namespace package's
+    # portions, Oracle.module_dirs) is answered with every one's listing: the next build makes
+    # them, and stand-ins of the modules they name, which a run that imports one then asks for
     requests += [("dir", d) for r in list(requests) if r[0] == "module" and oracle.module_file(r[1]) is None
-                 for d in [oracle.module_dir(r[1])] if d]
+                 for d in oracle.module_dirs(r[1])]
     # What the real checkout lacks of the files asked for, each as the topmost missing path above
     # it, new the first time. Also one the world implies already (asked for as that very path, in a
     # directory it has whole, where the hooks log a probe of it as "nofile": _ghost_known_absent):
@@ -946,9 +1245,11 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     ask = requests + [("dir", d) for d in sorted(extra)]
     listings, subdirs = oracle.listings(ask), oracle.subdirs(ask)
     no_init: set[str] = set()
+    answered: set[str] = set()  # every directory a listing answered (named), whole or not
     for d, fs in listings.items():
         named = {f for f in fs if not is_verifier(f)}
         dd = d.strip("/")
+        answered.add(dd or ".")
         if d in extra or not oracle.holds_unlisted(d):
             if d not in world["complete_dirs"]:
                 world["complete_dirs"].add(d)
@@ -982,6 +1283,14 @@ def disclose(world: dict, oracle: Oracle, requests: Iterable[tuple], real_lines,
     new_gone = oracle.absent_names(requests) - world["gone"]
     world["gone"] |= new_gone
     world["known_absent"] |= new_known
+    # an unbuilt path known now to be a directory no listing answered (it holds only what no
+    # listing names), or a file that is no Python file: the next build makes it (each counts as a
+    # line, as a listing does)
+    known_kind = {d for d in unbuilt_dirs if d not in listings and d not in world["dirs_exist"]}
+    world["dirs_exist"] |= known_kind
+    new_files = unbuilt_files - world["files_exist"]
+    world["files_exist"] |= new_files
+    new_lines += len(known_kind) + len(new_files)
     return {"lines": new_lines, "facts": new_facts, "absent": new_absent, "gone": new_gone,
-            "known_absent": new_known, "listed": listed, "complete": complete,
+            "known_absent": new_known, "listed": listed, "complete": complete, "named": answered,
             "shown": {p: sorted(ks) for p, ks in sorted(shown.items())}}

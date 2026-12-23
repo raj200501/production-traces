@@ -46,17 +46,24 @@ and the candidates' apart), and for the starts whose last round asked only what 
 (``nothing_new_answered``) the kind of request that accounts for each (``nothing_new_answered_kinds``:
 the one kind of every request the candidates' runs made in that round, ``mixed`` if they made more
 than one kind); of those starts, the ones whose every candidate still asking when the rounds ended
-was blocked only by a directory its patch emptied in the copy (``emptied_dir_starts``, from the last
-round's ``emptied_dir_stalls``: the builder leaves such a directory unknown, so no answer reaches
-it), whatever their class. By task, false
+was blocked only by a directory its patch emptied in the copy that the reconstruction had whole or
+an earlier answer listed (``emptied_dir_starts``, from the last round's ``emptied_dir_stalls``:
+``apply_patch_edits`` leaves such a directory unknown, so no answer to what those runs ask reaches
+it), whatever their class; of those starts too, the ones whose last round held a candidate still
+asking whose missing names reached the 50 the runner reads from a run's output
+(``names_capped_starts``, from the last round's ``names_capped``: ask_run gives such a run no
+verdict, since a missing module may come after them), whatever their class; and what ask_run asked
+for before the runs (``unbuilt``: the starts that asked any path, the requests, the builds made
+again for their answers, and the starts whose last round's build still lacked one). By task, false
 accepts are also counted out of the tasks with a verdict on a candidate the real repository fails,
 and false rejects out of those with one on a candidate it passes. The base and gold runs are counted
 apart (``controls``): their verdicts and quiet disagreements, with the tasks.
 
 What a trace is worth (``trace_vs_empty``), on the tasks both ``empty`` and ``trace_f0`` covered
 fully: the share the trace start asked for beyond what it started with, against the share the empty
-start asked for, both when they gave their last verdict on a candidate, and the rounds to that
-verdict.
+start asked for, both when they gave their last verdict on a candidate, the rounds to that verdict
+(rounds of runs: ``last_round``), and the owner's answers to it (``last_answers``: one after each
+round's runs, and every answer taken before a round's runs, which is in no round of its own).
 
 Given the reward-fidelity audit's results for the same tasks (DYN_OUT, dyn_run.py's output), it also
 compares what each start disclosed with what the verifier footprint discloses (``fp_both_funcs``:
@@ -69,6 +76,11 @@ verifier, over the bytes of all of them (dyn_run's ``disclosure``). A task the a
 (``no_result``), that its analysis leaves out of the regime (``left_out``: ``analyze_dyn.left_out``,
 a degenerate footprint, or one blind to what C code read), or with no candidate (``no_candidates``)
 is not compared, and is counted, in both.
+
+The tasks whose base and gold pair ask_run ran twice more, the first pair's outcomes not telling
+base from gold (``validation_reruns``), are counted by the pair kept and by what became of the task
+(graded, left out as not reproduced), and listed with each pair's outcomes, rc and why a run of it
+gives no ground truth (``reruns_summary``).
 
 The records of tasks no start was graded in are not summarized but listed (``not_summarized``): a
 task whose process died before it finished (stage ``worker_died``: the same ask_run command runs it
@@ -125,9 +137,26 @@ def last_share(s: dict) -> Optional[float]:
 
 
 def last_round(s: dict) -> Optional[int]:
-    """The round in which the start gave its last verdict on a candidate, None if it gave none."""
+    """The round in which the start gave its last verdict on a candidate, None if it gave none. A
+    round is a round of runs: what the owner answered before a round's runs (ask_run's
+    ``ask_unbuilt``) is in no round of its own (``last_answers`` counts it)."""
     given, _ = candidates_of(s)
     return max(v["round"] for v in given.values()) if given else None
+
+
+def last_answers(s: dict) -> Optional[int]:
+    """The owner's answers the start took until its last verdict on a candidate, None if it gave
+    none: one after the runs of each round before that verdict's round, and every answer taken
+    before the runs of that round or an earlier one (each round's ``unbuilt_builds`` less one: a
+    build made again for each answer). None too if a round up to it does not record its builds (a
+    record ask_run wrote before it asked before the runs)."""
+    r = last_round(s)
+    if r is None:
+        return None
+    rl = [x for x in s.get("round_log") or [] if x.get("round", 0) <= r]
+    if len(rl) < r or any("unbuilt_builds" not in x for x in rl):
+        return None
+    return (r - 1) + sum(max(0, x["unbuilt_builds"] - 1) for x in rl)
 
 
 def summarize(results: list[dict]) -> dict:
@@ -187,6 +216,15 @@ def summarize(results: list[dict]) -> dict:
             "final_bytes_diff_median": med([last_share(p["trace_f0"]) - last_share(p["empty"]) for p in full]),
             "rounds_saved_median": med([last_round(p["empty"]) - last_round(p["trace_f0"]) for p in full]),
             "tasks_trace_needs_fewer_rounds": sum(1 for p in full if last_round(p["trace_f0"]) < last_round(p["empty"])),
+            # the owner's answers to that verdict, those taken before a round's runs too (a round
+            # counts the rounds of runs alone); over the tasks whose records count them both
+            "answers_saved_median": med([last_answers(p["empty"]) - last_answers(p["trace_f0"]) for p in full
+                                         if None not in (last_answers(p["empty"]), last_answers(p["trace_f0"]))]),
+            "tasks_trace_needs_fewer_answers": sum(1 for p in full if None not in (last_answers(p["empty"]),
+                                                                                   last_answers(p["trace_f0"]))
+                                                   and last_answers(p["trace_f0"]) < last_answers(p["empty"])),
+            "tasks_answers_unrecorded": sum(1 for p in full if None in (last_answers(p["empty"]),
+                                                                       last_answers(p["trace_f0"]))),
         }
     out["real_disagrees_with_audit"] = [r["instance_id"] for r in results if r.get("real_agrees_with_audit", 1.0) < 1.0]
     # labels without ground truth, left out of every start: the real checkout could not take the
@@ -217,10 +255,12 @@ def why_not_full(s: dict, requests: str = "requests") -> Optional[str]:
     before disclosed only what the repository lacks), ``nothing_new_no_request`` (the last round's
     signals named nothing to ask for: a gap read from the output, one whose location is unknown) or
     ``nothing_new_answered`` (all it asked for was answered before, or the owner has no answer);
-    ``unrecorded`` for a record ask_run wrote before it recorded ``ended``. ``requests`` is the count
-    in the last round's log those two read: ``requests`` (every run's) or ``candidate_requests`` (the
-    candidates' runs', which ask_run records since it records them; read as ``requests`` where it
-    does not).
+    ``unbuilt_left`` before those two, where the rounds ended so (``nothing_new``, ``absent_only``)
+    with the last round's build lacking a path ask_run asked for before the runs (``unbuilt_left``:
+    no run of that round could get a verdict); ``unrecorded`` for a record ask_run wrote before it
+    recorded ``ended``. ``requests`` is the count in the last round's log those two read:
+    ``requests`` (every run's) or ``candidate_requests`` (the candidates' runs', which ask_run
+    records since it records them; read as ``requests`` where it does not).
 
     ``absent_only`` assumes the runs deterministic, as ask_run's rule does: a run does in the next
     round what it did in this one when the reconstruction changed only in what it lacks, so whatever
@@ -236,8 +276,10 @@ def why_not_full(s: dict, requests: str = "requests") -> Optional[str]:
     ended = s.get("ended")
     if ended is None:
         return "unrecorded"
+    last = (s.get("round_log") or [{}])[-1]
+    if ended in ("nothing_new", "absent_only") and last.get("unbuilt_left"):
+        return "unbuilt_left"
     if ended == "nothing_new":
-        last = (s.get("round_log") or [{}])[-1]
         return "nothing_new_answered" if last.get(requests, last.get("requests")) else "nothing_new_no_request"
     return ended
 
@@ -255,7 +297,8 @@ def candidate_summary(rows: list[tuple], stopped_early: frozenset = frozenset())
     """Coverage, silent errors and disclosure of the candidates (labels other than base and gold) in
     ``rows``, (instance_id, start record[, start name]) tuples; see the module's docstring. A task in
     ``stopped_early`` (its record stopped on an error, before its last start) is not covered fully."""
-    runs = verdicts = fa = fr = pos = neg = n_patchfail = n_stopped = n_emptied = 0
+    runs = verdicts = fa = fr = pos = neg = n_patchfail = n_stopped = n_emptied = n_capped = 0
+    unbuilt = {"starts_asked": 0, "requests": 0, "builds_extra": 0, "starts_left": 0}
     by_task: dict[str, dict] = {}
     at_verdict, last, end, asked, rounds = [], [], [], [], []
     why: dict[str, int] = {}
@@ -293,23 +336,35 @@ def candidate_summary(rows: list[tuple], stopped_early: frozenset = frozenset())
         end.append(e)
         asked.append(None if e is None else e - s["start"]["frac_bytes"])
         rounds.append(s["rounds"])
+        # what ask_run asked for before the runs (ask_unbuilt), over every round of the start
+        rl = s.get("round_log") or []
+        n_unbuilt = sum(r.get("unbuilt_requests") or 0 for r in rl)
+        unbuilt["starts_asked"] += bool(n_unbuilt)
+        unbuilt["requests"] += n_unbuilt
+        unbuilt["builds_extra"] += sum(max(0, (r.get("unbuilt_builds") or 1) - 1) for r in rl)
+        unbuilt["starts_left"] += bool(rl and rl[-1].get("unbuilt_left"))
         w = why_not_full({**s, "unresolved": left}, "candidate_requests") if left else None
         if w:
             why[w] = why.get(w, 0) + 1
             lr = (s.get("round_log") or [{}])[-1]
             # the candidates still asking when the rounds ended, and of them those whose every record
-            # came of a directory their patch emptied in the copy (ask_run's emptied_dir_stalls)
+            # came of a directory their patch emptied in the copy that the reconstruction had whole
+            # or an earlier answer listed (ask_run's emptied_dir_stalls)
             asking = [x for x in left if x not in s.get("patchfail", {}) and x not in s.get("stopped", {})]
             stalled = [x for x in lr.get("emptied_dir_stalls") or () if x not in CONTROLS]
             if asking and set(asking) <= set(stalled):
                 n_emptied += 1
+            # and those whose last round held a candidate still asking whose missing names reached
+            # the 50 the runner reads (ask_run's names_capped: no verdict on such a run)
+            capped = [x for x in lr.get("names_capped") or () if x in asking]
+            n_capped += bool(capped)
             entry = {"instance_id": iid, "start": start, "why": w, "candidates_unresolved": len(left),
                      "unresolved_candidates": left, "unresolved": len(s["unresolved"]), "rounds": s["rounds"],
                      "last_request_kinds": lr.get("request_kinds", {}),
                      "last_candidate_request_kinds": lr.get("candidate_request_kinds"),
                      "last_request_sample": lr.get("request_sample", []),
                      "last_candidate_request_sample": lr.get("candidate_request_sample"),
-                     "last_emptied_dir_stalls": stalled}
+                     "last_emptied_dir_stalls": stalled, "last_names_capped": capped}
             if w == "nothing_new_answered":
                 entry["answered_kind"] = answered_kind(s)
                 kinds[entry["answered_kind"]] = kinds.get(entry["answered_kind"], 0) + 1
@@ -348,8 +403,16 @@ def candidate_summary(rows: list[tuple], stopped_early: frozenset = frozenset())
         "why_not_full": dict(sorted(why.items())),
         "nothing_new_answered_kinds": dict(sorted(kinds.items())),
         # of those starts, the ones whose every candidate still asking when the rounds ended was
-        # blocked only by a directory its patch emptied in the copy, which no answer reaches
+        # blocked only by a directory its patch emptied in the copy that the reconstruction had
+        # whole or an earlier answer listed: no answer to what they ask reaches it
         "emptied_dir_starts": n_emptied,
+        # of those starts, the ones whose last round held a candidate still asking whose missing
+        # names reached the 50 the runner reads, whatever their class
+        "names_capped_starts": n_capped,
+        # the paths asked for before the runs (ask_run's ask_unbuilt): the starts that asked any,
+        # the requests, the builds made again for their answers, and the starts whose last round's
+        # build still lacked one
+        "unbuilt": unbuilt,
         "not_full_starts": not_full,
     }
 
@@ -403,6 +466,28 @@ def not_summarized(records: list[dict]) -> dict:
             "no_heldout_truth": {"candidates": sum(len(v) for v in no_truth.values()),
                                  "by_task": dict(sorted(no_truth.items()))},
             "env_differs_from_audit": dict(sorted(env.items()))}
+
+
+def reruns_summary(records: list[dict]) -> dict:
+    """The tasks whose base and gold pair ask_run ran twice more (``validation_reruns``: the first
+    pair's outcomes did not tell base from gold, as dyn_run.py's ``confirm`` decides it), counted by
+    the pair kept (``by_kept``: 0, the first, where most of the three did not tell them apart) and
+    by what became of the task (``graded``: some start was graded; ``left_out``: not reproduced
+    here, with why; ``other``: an error, or a process that died), and listed with each pair's
+    outcomes, rc and why a run of it gives no ground truth (``by_task``)."""
+    rows = {d.get("instance_id"): d for d in records if d.get("validation_reruns")}
+    out: dict = {"tasks": len(rows), "by_kept": {}, "graded": 0, "left_out": 0, "other": 0, "by_task": {}}
+    for iid, d in sorted(rows.items(), key=lambda x: str(x[0])):
+        v = d["validation_reruns"]
+        k = str(v.get("kept"))
+        out["by_kept"][k] = out["by_kept"].get(k, 0) + 1
+        what = "graded" if d.get("starts") else "left_out" if d.get("not_reproduced") else "other"
+        out[what] += 1
+        out["by_task"][iid] = {"kept": v.get("kept"), "outcome": what, "not_reproduced": d.get("not_reproduced"),
+                               "discriminates": v.get("discriminates", v.get("tells_apart")), "rc": v.get("rc"),
+                               "no_truth": v.get("no_truth")}
+    out["by_kept"] = dict(sorted(out["by_kept"].items()))
+    return out
 
 
 FOOTPRINT = "fp_both_funcs"
@@ -498,6 +583,7 @@ def main() -> None:
     graded = [d for d in records if d.get("starts")]
     s = summarize(graded)
     s.update(not_summarized(records))
+    s["validation_reruns"] = reruns_summary(records)
     s["unparseable"] = bad
     if len(sys.argv) > 3:
         s["footprint_comparison"] = footprint_comparison(graded, sys.argv[3])

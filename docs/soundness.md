@@ -62,24 +62,35 @@ not, and A2 is not measured:
   the real repository has nothing (unless a process of the run may have moved something there): a
   miss there is logged at the any tier (`nofile`). A2 is still assumed for a failed import of an
   unknown submodule of a package the reconstruction has, which is logged at the any tier
-  (`nomodule`; an unknown module of the repository is caught only after the run,
-  [Reward-fidelity audit](method.md#5-reward-fidelity-audit)). In disclosure on demand such a module
-  may be known: an owner's listing names it below a name the builder takes for the checkout's own
-  state (a package named `venv`), and the builder makes nothing known only by name there, so the
-  import fails in the reconstruction alone, with only `nomodule` logged. `scripts/ask_run.py` gives
-  such a run no verdict and asks for the module (`ask.unbuilt_modules`); `ghostrepo grade` reads no
-  world and gives it its verdict (open). Nor does the owner say that a module the real checkout has
-  as a directory without a module file (a namespace package's portion) is missing (it lists the
-  directory instead): before `Oracle.module_dir`, a run whose import of one failed in the
-  reconstruction got a verdict once the owner had said so. A2 is assumed too for what tools probe,
-  read and use
-  for their own ends, for the uses that are quiet because they come out the same unless the real
-  repository holds a regular file where a directory is made or a directory where a file is written
-  or removed (see Files), and for what the hooks do not see (the open holes under Files). Listings
-  of a directory the reconstruction has but does not know to be complete are logged at the main tier
-  (see below). How often A2 fails is not measured; in the held-out run, 35 of the 5,848 verdicts of
-  the frozen harness came from runs that logged `nofile` for a path the real repository has, 6 of
-  them silent errors ([cause C](../results/heldout_causes.md#c-a-file-no-trace-showed-schema)).
+  (`nomodule`); an unknown module of the repository is caught only after the run, from the names its
+  output reports missing ([Reward-fidelity audit](method.md#5-reward-fidelity-audit)), of which the
+  runner reads 50, and `from M import N` of an unknown submodule reports a missing name, not a
+  module (Missing names past the 50 the runner reads, and Submodules imported by name, under Known
+  holes). A module the world knows may still be missing from the build: one known only by name below
+  a name the builder takes for the checkout's
+  own state (a package named `venv`), where the builder makes nothing so known, or a name known only
+  to exist with no extension (it may be a package's directory, which it does not make). Its import
+  fails in the reconstruction alone, and the hooks log that at the any tier (`nomodule`) only for a
+  package directly in the root or `src`: nothing below another import root, and nothing for a finder
+  called directly (Modules known and not built, under Known holes). `scripts/ask_run.py` asks for
+  every such module before each round's runs, in any directory a test may put on `sys.path` (one
+  whose name has a dot too, since the check of the third review's fixes), and gives no verdict while
+  one is left (`ask.unbuilt_known`, `ask.ask_unbuilt`); `ghostrepo grade`, which reads no world, and
+  `scripts/dyn_run.py`'s grader, which does not look for them, give such a run its verdict (open).
+  Nor does the owner say that a module the real checkout has as a directory without a module file (a
+  namespace package's portion) is missing (it lists the directory instead): before
+  `Oracle.module_dir`, a run whose import of one failed in the reconstruction got a verdict once the
+  owner had said so. Since the third review of disclosure on demand at scale the owner lists every
+  portion (`Oracle.module_dirs`) and looks a module up as the run's path orders the roots (the root,
+  `src`, then the environment's import roots), not the deepest root first. A2 is assumed too for
+  what tools probe, read and use for their own ends, for the uses that are quiet because they come
+  out the same unless the real repository holds a regular file where a directory is made or a
+  directory where a file is written or removed (see Files), and for what the hooks do not see (the
+  open holes under Files). Listings of a directory the reconstruction has but does not know to be
+  complete are logged at the main tier (see below). How often A2 fails is not measured; in the
+  held-out run, 35 of the 5,848 verdicts of the frozen harness came from runs that logged `nofile`
+  for a path the real repository has, 6 of them silent errors
+  ([cause C](../results/heldout_causes.md#c-a-file-no-trace-showed-schema)).
 * **A3**: hidden lines do not change the static meaning of witnessed code. Measured on the real
   repositories (`scripts/static_departures.py`): it fails in 7.5% of the audit tasks' trajectories with a partly seen Python
   file (11.1% counting hidden side effects at module and class level, which A1 covers); static facts
@@ -690,3 +701,64 @@ their reviews also found these:
   that name, in the runs in a copy of the real checkout and in the reconstructions alike. The two
   sides then agree with each other but not with the real install; this has been seen only as a crash
   at startup, which fails the task's validation.
+* **Modules known and not built.** The builder makes nothing known only by name below a name it
+  takes for the checkout's own state (`ghost._checkout_state`: `venv`, `.git`, caches, package
+  metadata), nor a name known only to exist with no extension (it may be a directory). A module so
+  known is missing from the reconstruction alone, and its import fails there. The hooks log that
+  failed import as `nomodule`, at the any tier, and only for a dotted name whose top-level package
+  is directly in the root or `src`; below another import root of the environment (`lib`) they log
+  nothing, and a finder called directly (`importlib.machinery.PathFinder.find_spec`,
+  `FileFinder.find_spec`, `imp.find_module`) logs nothing anywhere. Where the test catches the
+  `ImportError`, or takes the finder's `None` for an answer, the run gets its verdict, the wrong one
+  where the real run finds the module. The third review of disclosure on demand at scale found this
+  in `scripts/ask_run.py`, which since asks for every such module before each round's runs (A2).
+  `scripts/dyn_run.py`'s grader asks nothing, and its footprint and trace regimes are exposed. In
+  `tests/test_ask_scale_review3.py` (`test_dyn_runs_grader_*`, on Python 3.13 and 3.9), regimes
+  built by `write_regime` and graded as `dyn_run.py` grades (the records counted as the runner
+  counts them, `undef_out` from `RepoTops` with the import roots and `unresolved`, and
+  `analyze_dyn.has_signal` at the main tier) give the run its verdict, the wrong one: for a
+  footprint whose run imported `mypkg` and listed `mypkg/venv` without importing from it (its files
+  known to exist), and a caught import of `mypkg.venv.utils`, below `lib` (nothing logged) and in
+  the root (`nomodule` alone); for a footprint whose run imported `pkg.venv` and listed `pkg/venv`
+  (`utils.py` known to exist), in the root, and `PathFinder.find_spec`, `FileFinder.find_spec` or
+  `imp.find_module` (on 3.9) of `pkg.venv.utils` (nothing logged); and for a trace regime whose
+  trace listed `lib` (`mypkg` known only by name) and a caught `import mypkg` (nothing logged).
+  The check of those fixes found the same below a directory a test puts on `sys.path` whose name
+  has a dot (`vendor/attrs-21.4.0`, `pkg/venv/plugins.d`), which `ask.importable_path` took for no
+  directory a run imports from (V3-C4): `scripts/ask_run.py` since asks for a path whose last part
+  is a module's name in any directory, and `dyn_run.py`'s grader gives such a run its verdict, the
+  wrong one, for a trace regime whose trace listed `vendor/attrs-21.4.0` (`vattr` known only by
+  name) and a caught `import vattr` after the test put that directory on `sys.path` (nothing
+  logged). `ghostrepo grade` reads no world and is exposed alike. Open: the cause is in the builder
+  and the hooks, the frozen harness of the held-out sets.
+* **Missing names past the 50 the runner reads.** The runner reads at most 50 missing names from a
+  run's output (`runner.missing_names`), by kind (names, then names a module lacks, then names a
+  class lacks, then missing modules), and stops once it holds 50: a missing module that the output
+  reports after 50 names of the earlier kinds goes unread. Where those names are answered (a file of
+  the tree defines them, or the owner said they are defined nowhere) and the failed import of the
+  module logged nothing (below another import root) or only `nomodule` (any tier), the run gets its
+  verdict, the wrong one where the real run finds the module. The check of the third review's fixes
+  found this in `scripts/ask_run.py` (V3-C1), which since gives no verdict on a run whose names
+  reach 50 (`ask.names_capped`; it has the names alone, and the last 3,000 characters of the
+  output), and in `ghostrepo grade`, which since reads every name of the whole output.
+  `scripts/dyn_run.py`'s grader reads the runner's 50: in `tests/test_ask_scale_review3.py`
+  (`test_dyn_runs_grader_gives_a_verdict_on_a_run_whose_missing_module_comes_after_50_names`, on
+  Python 3.13 and 3.9) a regime whose run prints 60 names a file of the regime defines, then fails
+  to import a module the regime lacks, gets its verdict, and the same run without the names gets
+  none. Open in `dyn_run.py`: the cause is the runner's cap, in the frozen harness.
+* **Submodules imported by name.** `from M import N` of a submodule `M.N` that the reconstruction
+  lacks fails with "cannot import name 'N' from 'M'", a missing name, and the hooks log the failed
+  import (`nomodule`, any tier) only for a package directly in the root or `src`. Asked for the
+  name, the owner finds no definition of it and says it is gone, and `runner.unresolved` takes a
+  definition of a name `N` anywhere in the tree for an answer: either way the run got its verdict,
+  the wrong one where the real repository has the module. The check of the third review's fixes
+  found this in `scripts/ask_run.py` (V3-C7), which since asks for `M.N` as a module where the run's
+  tree has the package `M` and neither it nor the reconstruction before the patch has a module `M.N`
+  (`ask.submodules_missing`). `ghostrepo grade` does the same for a package below the root or `src`,
+  the only import roots it knows: one below a directory a test puts on `sys.path` is still exposed
+  there. `scripts/dyn_run.py`'s grader asks nothing: where no file of the regime defines `N`, the
+  name is unresolved (`undef_out`) and the run gets no verdict, but where one does the run gets its
+  verdict, the wrong one, below `lib` and in the root alike
+  (`test_dyn_runs_grader_gives_a_verdict_on_from_import_of_a_submodule_whose_name_is_defined`, on
+  Python 3.13 and 3.9). Open in `dyn_run.py`: the cause is in the runner's `unresolved` and the
+  hooks, the frozen harness.

@@ -4,36 +4,56 @@ exactly the code it names, until every candidate has a verdict (see ghostrepo/as
 For each task the reward-fidelity audit finished (AUDIT_OUT/<iid>.json gives the required tests,
 the candidates and the dependency cutoff), this rebuilds the task's environment, grades base, gold
 and every candidate in the real checkout (the ground truth; a patch the checkout cannot take has
-none and is left out), and then, from each starting world, runs rounds: build the reconstruction;
-grade every candidate that has no verdict yet; a run that logged no main signal gives its verdict,
-which is final, unless an import it made failed for a module the world knows the repository has and
-the reconstruction lacks (``ask.unbuilt_modules``: the builder makes nothing a listing named below a
-name it takes for the checkout's own state, as a package named ``venv``, and such an import logs
-only ``nomodule``, at the any tier); the signals of the runs that abstained become requests, the oracle answers them
-from the real checkout, and the next round starts with the answers added. A patch the
-reconstruction cannot take stays unresolved without asking, and so does a run stopped by the
+none and is left out), and then, from each starting world, runs rounds: build the reconstruction,
+ask the owner for every path the world knows exist that a run can import and the build lacks and
+build it again, until it lacks none or no answer makes more (``ask.ask_unbuilt``, ``unbuilt_known``:
+the builder makes nothing of a module a listing named below a name it takes for the checkout's own
+state, as a package named ``venv``, nor of a name without an extension, and a failed import of
+such a module is logged only for some imports, or not at all); grade every candidate that has no
+verdict yet; a run that logged no main signal gives its verdict, which is final, unless the round's
+build still lacks such a path (``unbuilt_left``: no run of that round gets a verdict); the signals
+of the runs that abstained become requests, the oracle answers them from the real checkout, and the
+next round starts with the answers added. Where a run's records reach the 5,000 the runner keeps,
+a stub import or failed import counted past them withholds the verdict too (``blocks_verdict``),
+and so does a run whose missing names reach the 50 the runner reads from its output
+(``ask.names_capped``: the runner stops reading at 50, and a missing module of the repository may
+come after them; each round lists such runs, ``names_capped``). Which missing modules are the
+repository's is decided as dyn_run.py decides it (``RepoTops``, with the environment's import
+roots), and with every top-level name the checkout has below an import root; a missing module the
+patched copy holds below any import root is no gap, and a name a package of the copy lacks where
+neither the copy nor the reconstruction it was made from has a module of that name (``from M
+import N``) is a missing module, ``M.N`` (``unresolved_here``, ``ask.submodules_missing``). A patch
+the reconstruction cannot take stays unresolved without asking, and so does a run stopped by the
 timeout or the storm guard before every required test had an outcome that logged no main signal
-(``stopped``; one that logged a main signal abstains as any other does). A label whose run in the
-real checkout was stopped that way has no ground truth: it is left out, as one the checkout cannot
-take is (``real_stopped`` lists such labels, as dyn_run.py's does a task's stopped real base or gold
-run, and ``real_stopped_rc`` gives each one's rc). So does a label whose real run read the real
-checkout while it ran in a copy of it (``real_leak``: each such label, with a few of its ``leak``
-records). A candidate the held-out run's analysis gives no real verdict (``analyze_dyn.has_truth``:
-its real run there was stopped or read the real checkout, or its real runs made again did not
-mostly give the graded verdict) is left out before any run and listed (``no_heldout_truth``).
+(``stopped``; one that logged a main signal abstains as any other does).
+A candidate whose run in the real checkout was stopped that way has no ground truth: it is left
+out, as one the checkout cannot take is, and so is a base or gold run stopped at all (an rc that is
+not an int, as dyn_run.py takes it: its statuses are what ran before the stop); ``real_stopped``
+lists such labels, and ``real_stopped_rc`` gives each one's rc. So is a label whose real run read
+the real checkout while it ran in a copy of it (``real_leak``: each such label, with a few of its
+``leak`` records). A candidate the held-out run's analysis gives no real verdict
+(``analyze_dyn.has_truth``: its real run there was stopped or read the real checkout, or its real
+runs made again did not mostly give the graded verdict) is left out before any run and listed
+(``no_heldout_truth``).
 
 The environment is rebuilt as the held-out run left it: its dependency cutoff, and the packages it
 added that its environment held (its distributions, ``dists``: dyn_run records every package it
 asked for, installed or not); ``packages_ok`` is False if one of those is not here after the
-install (``packages_missing``; None, and ``packages_ok`` what the install said, if the
-distributions here cannot be listed). Each task records its interpreter (``python``), its distributions
+install (``packages_missing``; where the distributions here cannot be listed, those that do not
+install on their own, rc 0). Each task records its interpreter (``python``), its distributions
 (``dists``), the packages added (``extra_packages``) and how they differ from the held-out run's
 (``env_vs_audit``). A task this environment does not reproduce has no ground truth: if such a
 package is missing, or the gold patch has no real verdict that passes, or the base has none that
 fails a required fail-to-pass test (the held-out run's own condition: a base that fails only a
 pass-to-pass test tells nothing of what the fix changes), the task is left out, with why
 (``not_reproduced``: "packages", "gold", "base"), and none of its candidates is graded (base and
-gold are graded first).
+gold are graded first). As dyn_run.py confirms its pair (its ``confirm``), a base and gold pair
+whose outcomes do not tell them apart (no required fail-to-pass test passes on gold and not on
+base: ``discriminates``), where the packages are here and the checkout takes the gold patch, is run
+twice more, and the first pair whose outcomes tell them apart is kept if most of the three do, the
+first pair otherwise (every pair recorded in ``validation_reruns``: its outcomes, rc and why a run
+of it gives no ground truth). As in dyn_run.py, only the outcomes decide which pair is kept: the
+pair kept then gives ground truth, and reproduces the task, or not.
 
 A round that discloses only what the repository lacks (paths known absent, names it defines
 nowhere) changes what the hooks log, not what a run does, so the runs of the round after it do what
@@ -55,9 +75,16 @@ candidates' runs apart (``candidate_requests``, ``candidate_request_kinds``,
 directories above missing paths were asked for (``list_above_missing``, only in a round that asked
 the owner), those listed (``new_listed``), every directory a listing made whole (``new_complete``),
 the files asked for whole because the patched copy gave up a line the reconstruction kept
-(``whole_file_requests``), and the runs whose every record came of a directory their patch emptied
-in the copy (``emptied_dir_stalls``: ``ask.emptied_dir_stall``; the builder leaves such a directory
-unknown, so no answer ends what they ask, and they stay without a verdict).
+(``whole_file_requests``), the paths asked for before the runs (``unbuilt_requests``,
+``unbuilt_sample``, the builds it took, what the answers disclosed) and those the build still
+lacked (``unbuilt_left``), and the runs whose every record came of a directory their patch emptied
+in the copy that the reconstruction had whole or an earlier answer listed (``emptied_dir_stalls``:
+``ask.emptied_dir_stall``; ``apply_patch_edits`` leaves such a directory unknown, so no answer ends
+what they ask, and they stay without a verdict), listed only where the run has no other record: no
+missing name read from the output, no path the build lacks, no record past the 5,000 the runner
+keeps and no missing name past the 50 it reads. A directory a patch (a candidate's, or the gold
+patch) emptied that neither holds is asked for (``ask.emptied_unlisted``): its listing may keep it
+in the next round's copy.
 
 Starting worlds: ``empty`` (only what every regime has whole: the verifier, the binary files and
 what the install wrote), ``trace_f0`` (the lines one failed trace witnessed) and ``stitch_all`` (all
@@ -70,8 +97,11 @@ Stopping ask_run stops its tasks and their test runs, and a stopped task records
 in ASK_OUT that does not parse (a file written as the machine stopped can come back empty) would be
 taken for a result and never run again (``dyn_run.finished``): ask_run starts no task while there is
 one, and names them, to be deleted first. With ``--check-sha256 FILE`` it starts no task either
-unless every file a line of FILE names (``<sha256>  <path>``, the format of ``sha256sum``, paths
-relative to the current directory) has that hash: the freeze record's inputs and harness.
+unless every file a line of FILE's sha256 blocks names (each from a line ``sha256:`` to the next
+empty line, a carriage return part of a line, as the protocol's ``sed`` check reads the freeze
+record; each line read as GNU ``sha256sum -c`` reads one, ``  <sha256>  <path>`` in its usual form,
+paths relative to the current directory) has that hash: the run's inputs and harness
+(``sha256_mismatches``).
 
 Usage: python scripts/ask_run.py TASKS_DIR AUDIT_OUT ASK_OUT [--only IID ...] [--workers N] [--shuffle SEED]
            [--timeout-scale X] [--check-sha256 FILE]
@@ -100,10 +130,12 @@ from dyn_run import (attempt, finished, git_apply, install_outputs, is_text_file
                      tp_skip, union_worlds, world_part, write_regime, write_result)
 
 from analyze_dyn import has_truth, stopped  # noqa: E402
-from ghostrepo.ask import (Oracle, blocks_verdict, disclose, drop_answered, emptied_dir_stall,  # noqa: E402
-                           map_hits, requests_from_run, unbuilt_modules)
+from ghostrepo.ask import (RUNNER_KEPT, Oracle, ask_unbuilt, blocks_verdict, disclose,  # noqa: E402
+                           drop_answered, emptied_dir_stall, emptied_unlisted, map_hits, names_capped,
+                           requests_from_run, submodules_missing)
 from ghostrepo.ghost import PatchFailed, apply_patch_edits  # noqa: E402
-from ghostrepo.runner import TaskEnv, copytree, python_text, task_python, unresolved  # noqa: E402
+from ghostrepo.runner import (RepoTops, TaskEnv, copytree, importable_tops,  # noqa: E402
+                              module_tops, python_text, task_python, unresolved)
 
 WORK = os.environ.get("GHOST_ASK_WORK", os.path.join(tempfile.gettempdir(), "ghostrepo-ask"))
 # A start that discloses something new every round goes on until this many rounds. In the pilot
@@ -124,6 +156,28 @@ def dist_name(spec: str) -> str:
     without extras, a version or a marker, in lower case, each run of ``-``, ``_`` and ``.`` one
     ``-``."""
     return re.sub(r"[-_.]+", "-", re.split(r"[\s\[<>=!~;@(]", spec.strip(), maxsplit=1)[0]).lower()
+
+
+def unresolved_here(tree: str, names: list[str], tops, before: str, roots,
+                    recon: str | None = None) -> list[str]:
+    """``runner.unresolved`` with ``tops`` (a ``RepoTops``), less each missing module (``nomod:``)
+    that ``tree`` holds below an import root (``roots``): ``unresolved`` looks for the module's file
+    only at the root and in ``src/``, where a module of another import root is never found. With
+    each module ``M.N`` a run did not find as a name of a package M of ``tree`` that has no such
+    module, nor had one in the reconstruction ``recon`` it was copied from (``from M import N`` of
+    a submodule the reconstruction lacks: ``ask.submodules_missing``), as ``nomod:M.N``:
+    ``unresolved`` takes a definition of the name anywhere in the tree for an answer, and the owner
+    says a name defined nowhere is gone."""
+    out = unresolved(tree, names, tops, before)
+
+    def held(e: str) -> bool:
+        if not e.startswith("nomod:"):
+            return False
+        rel = e.split(":", 1)[1].replace(".", os.sep)
+        return any(os.path.exists(os.path.join(tree, r, rel + ext))
+                   for r in roots for ext in (".py", os.sep + "__init__.py", ""))
+    out = [e for e in out if not held(e)]
+    return out + [e for e in submodules_missing(names, tree, recon, roots) if e not in out]
 
 
 def ask_task(args) -> str:
@@ -179,20 +233,28 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     # did not install there was never part of it). This environment is that run's only if each of
     # them is here after the install (``packages_missing``: those that are not; the task is then left
     # out below). A result that records no distributions: every package it names. Distributions that
-    # cannot be listed here: what the install said (``packages_missing`` None)
+    # cannot be listed here: each of those packages must install on its own (below)
     extra = [d for d in audit.get("extra_packages") or () if d]
     held = {d.split("==")[0] for d in audit.get("dists") or ()}
     want = [p for p in extra if not held or dist_name(p) in held]
-    installed_ok = env.add_packages(want) if want else True
+    if want:
+        env.add_packages(want)
     # the interpreter and the distributions every run below uses, against the held-out run's (a
     # resolution that differs is another environment, which may grade otherwise)
     res["python"], res["dists"], res["extra_packages"] = env.python_version(), env.dists(), list(env.installed)
     if res["dists"] or not want:
         here = {d.split("==")[0] for d in res["dists"]}
         res["packages_missing"] = [p for p in want if dist_name(p) not in here]
-        res["packages_ok"] = not res["packages_missing"]
     else:
-        res["packages_missing"], res["packages_ok"] = None, installed_ok
+        # the distributions cannot be listed: add_packages says True if any one of several
+        # installed, so each one must install on its own (add_packages of it alone: rc 0), or it
+        # counts as missing
+        def installs_alone(p: str) -> bool:
+            while p in env.installed:  # (add_packages skips a package it was given before)
+                env.installed.remove(p)
+            return env.add_packages([p])
+        res["packages_missing"] = [p for p in want if not installs_alone(p)]
+    res["packages_ok"] = not res["packages_missing"]
     if not res["packages_ok"]:
         res["install_log"] = "\n".join(env.log)[-3000:]  # a failed download, a full disk (machine failures)
     res["env_vs_audit"] = {}  # what the held-out result records of them (a result from before it did: nothing)
@@ -211,8 +273,17 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     F2P, P2P = meta["FAIL_TO_PASS"], meta["PASS_TO_PASS"]
     known = set(F2P) | set(P2P)
     test_files = sorted({t.split("::")[0] for t in known if os.path.exists(os.path.join(tp_tree, t.split("::")[0]))})
-    local_tops = {p.split("/")[0] for p in manifest} | {p.split("/")[1] for p in manifest if p.startswith("src/") and "/" in p[4:]}
-    local_tops = {x[:-3] if x.endswith(".py") else x for x in local_tops}
+    # which missing modules are the repository's (runner.unresolved), decided as dyn_run decides it
+    # (RepoTops: the reconstruction's import roots, env.import_roots among them, and the world), and
+    # with every top-level name the checkout has below an import root: one probe of what the
+    # environment imports without a tree (None if it cannot be listed: every name not known to be
+    # elsewhere is then taken for the repository's)
+    try:
+        importable = importable_tops(env.py)
+    except Exception as ex:  # (an interpreter that cannot list them: the stricter rule)
+        importable = None
+        res["importable_tops_error"] = str(ex)[-300:]
+    manifest_tops = module_tops(manifest, env.import_roots)
     run_dir = os.path.join(work, "run")
 
     def run(src_tree: str, patch: str, mode: str, timeout: float) -> dict:
@@ -263,33 +334,76 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
     # is not the patched copy: none either (each label, with a few of its leak records)
     res["real_leak"] = {}
 
-    def real_run(lab: str) -> None:
-        r = run(tree, patches[lab], "git", timeout)
+    def no_truth(lab: str, r: dict) -> str:
+        """Why the real run ``r`` of ``lab`` gives no ground truth, "" if it gives one: the checkout
+        could not take the patch ("not_applied"), it was stopped by the timeout or the storm guard
+        ("stopped": for base and gold, any rc that is not an int, as dyn_run.py takes them, whose
+        statuses are what ran before the stop; for a candidate, before every required test had an
+        outcome, analyze_dyn.stopped), or it read the real checkout ("leak")."""
         if not r["applied"]:
-            res["not_applied"].append(lab)
-        elif stopped(r, REQ):
-            res["real_stopped"].append(lab)
-            res["real_stopped_rc"][lab] = r["rc"]
-        elif r["hits"].get("leak"):
-            res["real_leak"][lab] = leak_records(r)
-        else:
+            return "not_applied"
+        if (not isinstance(r["rc"], int)) if lab in ("base", "gold") else stopped(r, REQ):
+            return "stopped"
+        return "leak" if r["hits"].get("leak") else ""
+
+    def keep(lab: str, r: dict) -> None:
+        why = no_truth(lab, r)
+        if not why:
             real[lab] = verdict(r["status"])
             if lab in ("base", "gold"):
                 real_status[lab] = r["status"]
             return
+        if why == "not_applied":
+            res["not_applied"].append(lab)
+        elif why == "stopped":
+            res["real_stopped"].append(lab)
+            res["real_stopped_rc"][lab] = r["rc"]
+        else:
+            res["real_leak"][lab] = leak_records(r)
         del patches[lab]
+
+    def real_run(lab: str) -> None:
+        keep(lab, run(tree, patches[lab], "git", timeout))
+
+    def discriminates(rb: dict, rg: dict) -> bool:
+        """dyn_run.py's ``discriminates``, over the required fail-to-pass tests (dyn_run.py reads
+        the task's whole list, before it knows which gold passes): whether the outcomes of a base
+        and gold pair tell them apart, a test passing on gold and not on base. Only the outcomes
+        count, as in dyn_run.py's ``confirm``: whether the pair kept gives ground truth
+        (``no_truth``) and reproduces the task is decided after it is kept."""
+        return any(rg["status"].get(t) == "PASSED" and rb["status"].get(t) != "PASSED" for t in audit["REQ_F2P"])
 
     audit_real = {"base": verdict(audit["real_base"]["status"]), "gold": verdict(audit["real_gold"]["status"]),
                   **{c["hash"]: c["real"] for c in audit["candidates"]}}
     res["real"] = real
-    for lab in ("base", "gold"):
-        real_run(lab)
-    # The task reproduces in this environment only if the held-out run's packages are here, the gold
-    # patch passes (every required test) and the base fails a required fail-to-pass test (the held-out
-    # run's own condition, dyn_run's discriminates: a base that fails only a pass-to-pass test here
-    # tells nothing of what the fix changes), each run with a real verdict: otherwise nothing here is
-    # ground truth for its candidates, and the task is left out (listed by analyze_ask), as the
-    # held-out run left out a task that did not reproduce
+    # Base and gold, with dyn_run's confirm rule: a pair whose outcomes do not tell base from gold
+    # decides nothing on its own (a test whose outcome varies from run to run passes on the base now
+    # and then), so where the packages are here and the checkout takes the gold patch, base and gold
+    # run twice more, and the first pair whose outcomes tell them apart is kept if most of the three
+    # do; otherwise the first pair is. Only the outcomes decide, as in dyn_run.py: the pair kept may
+    # still give no ground truth (stopped, a leak) or not reproduce the task, and the task is then
+    # left out below. Every pair is recorded (validation_reruns), with why each run of it gives no
+    # ground truth ("" where it gives one)
+    rb, rg = run(tree, "", "git", timeout), run(tree, patches["gold"], "git", timeout)
+    if res["packages_ok"] and rg["applied"] and not discriminates(rb, rg):
+        pairs = [(rb, rg)] + [(run(tree, "", "git", timeout), run(tree, patches["gold"], "git", timeout))
+                              for _ in range(2)]
+        told = [i for i, (b, g) in enumerate(pairs) if discriminates(b, g)]
+        kept = told[0] if 2 * len(told) > len(pairs) else 0
+        res["validation_reruns"] = {
+            "kept": kept, "discriminates": [discriminates(b, g) for b, g in pairs],
+            "rc": [[b["rc"], g["rc"]] for b, g in pairs],
+            "no_truth": [[no_truth("base", b), no_truth("gold", g)] for b, g in pairs],
+            "base": [{t: b["status"].get(t, "MISSING") for t in audit["REQ_F2P"]} for b, _ in pairs],
+            "gold": [{t: g["status"].get(t, "MISSING") for t in REQ} for _, g in pairs]}
+        rb, rg = pairs[kept]
+    keep("base", rb)
+    keep("gold", rg)
+    # The task reproduces in this environment only if the held-out run's packages are here and the
+    # kept pair reproduces it (gold's real verdict passes, base's fails a required fail-to-pass
+    # test, each with ground truth): otherwise nothing here is ground truth for its
+    # candidates, and the task is left out (listed by analyze_ask), as the held-out run left out a
+    # task that did not reproduce
     base_fails_f2p = "base" in real and any(real_status["base"].get(t) != "PASSED" for t in audit["REQ_F2P"])
     why_not = [w for w, bad in (("packages", not res["packages_ok"]), ("gold", real.get("gold") is not True),
                                 ("base", not base_fails_f2p)) if bad]
@@ -363,11 +477,25 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
         # round that disclosed only that, every missing path a run asks about anew is one the runs
         # made up anew: the owner then lists the directory above it too (list_above_missing)
         acted_before = None
+        asked_unbuilt: set[str] = set()  # the paths asked for before a round's runs (ask_unbuilt)
+        named: set[str] = set()  # every directory an answer listed (disclose's named)
         for rnd in range(1, MAX_ROUNDS + 1):
             t1 = time.time()
-            dst = build(world, world["absent"], f"{name}_{rnd}")
+            # Every path the world knows exist that a run can import and the build lacks
+            # (ask.unbuilt_known: what the builder makes nothing of, as a module a listing named
+            # below a package named venv, or a name without an extension below an import root) is
+            # asked for before the runs, and the build made again, until it has them all or no
+            # answer makes more: an import of one fails in the reconstruction alone, and the hooks
+            # log it only for some imports. A round that leaves one gives no verdict
+            dst, pre, unbuilt_left = ask_unbuilt(world, oracle, lambda w: build(w, w["absent"], f"{name}_{rnd}"),
+                                                 real_lines, is_verifier, asked_unbuilt, facts_cache)
+            named |= pre["named"]
             before = python_text(dst)
             disc = disclosed(world)
+            shown = module_tops(set(world["lines"]) | set(world["exists"]) | set(world["files_exist"])
+                                | set(world["dirs_exist"]) | set(world.get("open_dirs", ()))
+                                | set(world["complete_dirs"]), env.import_roots)
+            tops = RepoTops(importable, dst, shown | manifest_tops, env.import_roots)
             reqs: list[tuple] = []
             cand_reqs: set[tuple] = set()  # those of the candidates' runs (not base's or gold's)
             n_ran = len(pending)
@@ -375,6 +503,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
             gave_up: set[str] = set()  # files asked for whole: a line the patched copy gave up (map_hits)
             # runs blocked only by a directory their patch emptied in the copy (ask.emptied_dir_stall)
             emptied: list[str] = []
+            # runs whose missing names reach the 50 the runner reads (ask.names_capped)
+            capped_names: list[str] = []
             for lab in list(pending):
                 r = run(dst, patches[lab], "edits", timeout)
                 if not r["applied"]:
@@ -384,21 +514,25 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                     n_patchfail += 1
                     continue
                 hits = dict(r["hits"])
-                un = unresolved(run_dir, r["missing_names"], local_tops, before) if r["missing_names"] else []
+                un = (unresolved_here(run_dir, r["missing_names"], tops, before, roots, dst)
+                      if r["missing_names"] else [])
                 # a name or module the oracle says the repository does not have is no gap, and a probe
                 # of a path it said is missing (logged at the any tier) asks nothing again
-                hit_lines, un = drop_answered(r.get("hit_lines", []), un, world["gone"], world["known_absent"])
+                kept = r.get("hit_lines", [])
+                hit_lines, un = drop_answered(kept, un, world["gone"], world["known_absent"])
                 hits.pop("undef_out", None)
                 if un:
                     hits["undef_out"] = len(un)
-                # a failed import (nomodule, any tier) of a module the world knows the repository has
-                # and the reconstruction lacks (one a listing named below a name the builder takes
-                # for checkout state, as a package named venv): no verdict, and its record asks for it
-                unbuilt = unbuilt_modules(hit_lines, world, dst, roots)
                 if DEBUG:
                     print(f"[{iid} {name} r{rnd}] {lab[:8]} hits={hits} missing={r['missing_names'][:6]} "
-                          f"un={un[:6]} unbuilt={unbuilt[:6]} lines={hit_lines[:6]}", file=sys.stderr, flush=True)
-                blocked = blocks_verdict(hits, hit_lines) or bool(unbuilt)
+                          f"un={un[:6]} unbuilt={unbuilt_left[:6]} lines={hit_lines[:6]}", file=sys.stderr, flush=True)
+                # (blocks_verdict also counts the stub imports and failed imports past the records
+                # the runner kept, which drop_answered never saw; a run whose missing names reach
+                # the 50 the runner reads may lack a missing module it reported after them)
+                capped = names_capped(r["missing_names"])
+                if capped:
+                    capped_names.append(lab)
+                blocked = blocks_verdict(hits, hit_lines, kept) or bool(unbuilt_left) or capped
                 if not blocked and stopped(r, REQ):
                     # no verdict, and no record to ask about: unresolved, as a patchfail is
                     cut[lab] = r["rc"]
@@ -412,10 +546,15 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 else:
                     # the run's gap locations are lines of the patched copy it ran in
                     rq = requests_from_run(map_hits(hit_lines, run_dir, dst, patches[lab], gave_up), un, dst)
+                    # and a directory its patch emptied there whose listing no answer gave: whether
+                    # the patch empties the real one too is unknown until it is listed
+                    if patches[lab]:
+                        rq += [("dir", e) for e in sorted(emptied_unlisted(run_dir, dst, named))]
                     reqs.extend(rq)
                     if lab not in ("base", "gold"):
                         cand_reqs.update(rq)
-                    if patches[lab] and not un and not unbuilt and emptied_dir_stall(hit_lines, run_dir, dst):
+                    if (patches[lab] and not un and not unbuilt_left and len(kept) < RUNNER_KEPT and not capped
+                            and emptied_dir_stall(hit_lines, run_dir, dst, named)):
                         emptied.append(lab)
             new_lines = new_facts = 0
             new_absent: set[str] = set()
@@ -430,10 +569,18 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                 new_lines, new_facts = got["lines"], got["facts"]
                 new_absent = got["absent"] | got["gone"] | got["known_absent"]
                 new_listed, new_complete = got["listed"], got["complete"]
+                named |= got["named"]
                 acted = bool(new_lines or new_facts or new_listed or got["absent"])
             resolved = sum(1 for v in labels.values() if v["round"] == rnd)  # given a verdict
             rounds.append({"round": rnd, "frac_bytes": disc["frac_bytes"], "lines": disc["lines"],
                            "files": disc["files"], "ran": n_ran, "resolved": resolved,
+                           # asked before the runs (ask_unbuilt): the paths, the builds it took,
+                           # what the answers disclosed, and the paths the round's build still
+                           # lacked
+                           "unbuilt_requests": len(pre["asked"]), "unbuilt_sample": pre["asked"][:8],
+                           "unbuilt_builds": pre["builds"], "unbuilt_new_lines": pre["lines"],
+                           "unbuilt_new_facts": pre["facts"], "unbuilt_known_absent": pre["known_absent"],
+                           "unbuilt_left": len(unbuilt_left), "unbuilt_left_sample": unbuilt_left[:8],
                            "patchfail": n_patchfail, "stopped": n_cut, "pending": len(pending),
                            # every run's requests, each counted once however many runs made it
                            "requests": len(set(reqs)), "request_kinds": _kinds(set(reqs)),
@@ -442,6 +589,8 @@ def _ask(meta: dict, trajs: list[dict], audit: dict, work: str, res: dict, timeo
                            "candidate_requests": len(cand_reqs), "candidate_request_kinds": _kinds(cand_reqs),
                            "candidate_request_sample": sorted({str(q) for q in cand_reqs})[:8],
                            "whole_file_requests": sorted(gave_up), "emptied_dir_stalls": sorted(emptied),
+                           # the runs without a verdict whose missing names reached the runner's 50
+                           "names_capped": sorted(capped_names),
                            "new_lines": new_lines, "new_absent": len(new_absent), "new_facts": new_facts,
                            "list_above_missing": list_above, "new_listed": sorted(new_listed),
                            "new_complete": sorted(new_complete), "acted": acted,
@@ -499,31 +648,142 @@ def unparseable_results(out_dir: str) -> list[str]:
     return bad
 
 
-_SHA256_LINE = re.compile(r"^\s*([0-9a-f]{64})\s+\*?(\S.*?)\s*$")
+def _sed_block(raw: bytes) -> list[bytes]:
+    """The lines the protocol's ``sed -n '/^sha256:$/,/^$/p' FILE | sed '1d;/^$/d;s/^  //'`` passes
+    on: every block from a line ``sha256:`` to the next empty line (or the end of the file), less
+    the first line printed (the first block's header), the empty lines, and two leading spaces.
+    sed splits on newlines alone, so a carriage return is part of a line: in a record with CRLF
+    line ends no line is ``sha256:``, and none is empty."""
+    lines = raw.split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    printed, inside = [], False
+    for ln in lines:
+        if inside:
+            printed.append(ln)
+            inside = ln != b""
+        elif ln == b"sha256:":
+            printed.append(ln)
+            inside = True
+    return [ln[2:] if ln.startswith(b"  ") else ln for ln in printed[1:] if ln != b""]
+
+
+def _unescape(name: bytes) -> bytes | None:
+    """A file name of an escaped line as ``sha256sum`` reads it: ``\\\\``, ``\\n`` and ``\\r``
+    stand for a backslash, a newline and a carriage return; any other escape, a backslash at the
+    end and a NUL make the line one it does not read."""
+    out, i = bytearray(), 0
+    while i < len(name):
+        c = name[i:i + 1]
+        if c == b"\0":
+            return None
+        if c == b"\\":
+            nxt = name[i + 1:i + 2]
+            if nxt not in (b"\\", b"n", b"r"):
+                return None
+            out += {b"\\": b"\\", b"n": b"\n", b"r": b"\r"}[nxt]
+            i += 2
+            continue
+        out += c
+        i += 1
+    return bytes(out)
+
+
+def _hex64(d: bytes) -> bool:
+    return len(d) == 64 and all(c in b"0123456789abcdefABCDEF" for c in d)
+
+
+def _sha256_entry(s: bytes, bsd: int) -> tuple[tuple[bytes, bytes] | None, int]:
+    """The digest and the file name of a line as GNU ``sha256sum -c`` (coreutils 9.4, its
+    ``split_3``) reads one, None for one it does not read (it warns and goes on), and its state:
+    ``bsd`` is -1 until a line of the usual form is read, then 0 if that line had the type mark (a
+    space or ``*``) after the digest's blank, 1 if not (BSD's reversed form, ``<sha256> <name>``,
+    whose name then begins at once on every later line, so ``<sha256>  <name>`` names `` <name>``;
+    a line of the reversed form after one with the mark is not read). The tagged form is
+    ``SHA256 (<name>) = <sha256>``; a backslash first marks an escaped name (``_unescape``)."""
+    white = (b" ", b"\t")
+    i, n = 0, len(s)
+    while s[i:i + 1] in white and i < n:
+        i += 1
+    escaped = s[i:i + 1] == b"\\"
+    i += escaped
+    if s.startswith(b"SHA256", i):
+        i += 6
+        i += s[i:i + 1] == b" "
+        if s[i:i + 1] != b"(":
+            return None, bsd
+        rest = s[i + 1:]
+        j = rest.rfind(b")")
+        if j < 0:
+            return None, bsd
+        name = _unescape(rest[:j]) if escaped else rest[:j].split(b"\0", 1)[0]
+        if name is None:
+            return None, bsd
+        k = j + 1
+        while rest[k:k + 1] in white and k < len(rest):
+            k += 1
+        if rest[k:k + 1] != b"=":
+            return None, bsd
+        k += 1
+        while rest[k:k + 1] in white and k < len(rest):
+            k += 1
+        return ((rest[k:], name) if _hex64(rest[k:]) else None), bsd
+    if n - i < 64 + 2 + (s[i:i + 1] == b"\\"):
+        return None, bsd
+    digest, i = s[i:i + 64], i + 64
+    if s[i:i + 1] not in white:
+        return None, bsd
+    i += 1
+    if not _hex64(digest):
+        return None, bsd
+    if n - i == 1 or s[i:i + 1] not in (b" ", b"*"):
+        if bsd == 0:
+            return None, bsd
+        bsd = 1
+    elif bsd != 1:
+        bsd = 0
+        i += 1
+    name = _unescape(s[i:]) if escaped else s[i:].split(b"\0", 1)[0]
+    return ((digest, name) if name is not None else None), bsd
 
 
 def sha256_mismatches(listing: str) -> list[str]:
-    """What differs from ``listing``'s hashes: every line ``<sha256>  <path>`` in it (as ``sha256sum``
-    writes them; other lines are skipped) names a file, relative to the current directory, that must
-    have that hash. Each file missing or with another hash is returned with why; a listing with no
-    such line is returned as one that checks nothing."""
-    out, n = [], 0
-    with open(listing, encoding="utf-8") as fh:
-        for ln in fh:
-            m = _SHA256_LINE.match(ln)
-            if not m:
-                continue
-            n += 1
-            want, path = m.groups()
-            try:
-                with open(path, "rb") as f:
-                    got = hashlib.sha256(f.read()).hexdigest()
-            except OSError as ex:
-                out.append(f"{path}: {ex.strerror or ex}")
-                continue
-            if got != want:
-                out.append(f"{path}: sha256 {got}, not {want}")
-    return out if n else [f"{listing}: no line names a file and its sha256"]
+    """What differs from ``listing``'s hashes, read as the protocol's check reads the freeze record
+    (``sed -n '/^sha256:$/,/^$/p' FILE | sed '1d;/^$/d;s/^  //' | sha256sum -c``): the lines of each
+    block that starts at a line ``sha256:`` and ends at the next empty line (or at the end of the
+    file), less two leading spaces (``_sed_block``; a line outside every block is not read), each
+    read as GNU ``sha256sum -c`` reads a line of its standard input (``_sha256_entry``; usually
+    ``<sha256>  <path>``): a line that begins with ``#`` is a comment, a carriage return that ends
+    a line is dropped, an empty line is skipped, and a line of no form it reads is skipped (with a
+    warning, there) but may set the form the later lines are read in, as there. Each file a line
+    names, relative to the current directory, must have that hash (in either case); each file
+    missing or with another hash is returned with why. A listing with no line read is returned as
+    one that checks nothing. The tests check this against ``sed`` and ``sha256sum`` (GNU coreutils
+    9.4) on records of many forms; a form they do not cover may be read otherwise."""
+    with open(listing, "rb") as fh:
+        lines = _sed_block(fh.read())
+    out, n, bsd = [], 0, -1
+    for ln in lines:
+        if ln.startswith(b"#"):
+            continue
+        ln = ln[:-1] if ln.endswith(b"\r") else ln
+        if not ln:
+            continue
+        entry, bsd = _sha256_entry(ln, bsd)
+        if entry is None or entry[1] == b"-":  # ("-" names standard input, which holds the lines)
+            continue
+        n += 1
+        want, path = entry[0].decode().lower(), entry[1]
+        shown = path.decode("utf-8", "replace")
+        try:
+            with open(path, "rb") as f:
+                got = hashlib.sha256(f.read()).hexdigest()
+        except OSError as ex:
+            out.append(f"{shown}: {ex.strerror or ex}")
+            continue
+        if got != want:
+            out.append(f"{shown}: sha256 {got}, not {want}")
+    return out if n else [f"{listing}: no line of a sha256 block names a file and its sha256"]
 
 
 def main() -> None:
@@ -538,8 +798,10 @@ def main() -> None:
                     help="take the tasks in a random order drawn with this seed, so that a run stopped "
                          "early has done a random sample of them (the default order favours some tasks)")
     ap.add_argument("--check-sha256", metavar="FILE", default=None,
-                    help="start no task unless every file a line '<sha256>  <path>' of FILE names has "
-                         "that hash (the freeze record: the run's inputs and harness)")
+                    help="start no task unless every file a line of FILE's sha256 blocks names has "
+                         "that hash (each block from a line 'sha256:' to the next empty line, as the "
+                         "protocol's sed check reads the freeze record, each line '  <sha256>  <path>' "
+                         "read as GNU 'sha256sum -c' reads it)")
     a = ap.parse_args()
     if a.check_sha256:
         bad = sha256_mismatches(a.check_sha256)

@@ -12,6 +12,11 @@ __pycache__/
 /static.jsonl
 /eligible.json
 /TASKS*/
+# the inputs of the run of results/ask_protocol.md, committed with results/ask_tasks.json; not
+# what its Tasks program writes before it renames them into place
+!/TASKS_ASK/
+/AUDIT_ASK.partial/
+/results/ask_tasks.json.partial
 /OUT*/
 /out_devfrozen/
 /out_heldout/

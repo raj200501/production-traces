@@ -379,22 +379,49 @@ round's runs would do the same, as long as a run does the same in the same recon
 whose names or outcome vary from run to run can be stopped there where a later round would have
 graded it), or after 60 rounds (`GHOST_ASK_ROUNDS`; `capped`). A patch the reconstruction cannot
 take, and a run stopped before every required test had an outcome with no signal to ask about, get
-no verdict and do not run again. A verdict is given only on a run that logged no main-tier record, so
-every wrong verdict is silent, but for one more rule: a run whose only record of a failed import is
-at the any tier (`nomodule`), of a module the world knows the repository has and the reconstruction
-lacks, gets none (the builder makes nothing a listing named below a name it takes for the
-checkout's own state, as a package named `venv`, so such an import fails in the reconstruction
-alone), and asks for the module. A module the real checkout has as a directory without a module
-file (a namespace package's portion) is not one the repository lacks: a request for it is answered
-with that directory's listing. The real verdict is that of
-the same patch graded in a copy of the real checkout, in the same environment, rebuilt as the
-held-out run built it (with the packages it added that its environment held): a task it does not
-reproduce (such a package is missing, the gold patch does not pass, or the base does not fail a
-required fail-to-pass test, the held-out run's own condition) is left out, and so is a candidate
-the held-out analysis gives no real verdict. A run in a candidate's patched copy that probes a
-directory the patch emptied there, or lists the one above it, asks for what no answer reaches (the
-builder leaves the emptied directory unknown): it stays without a verdict, and is listed apart
-(`emptied_dir_stalls`).
+no verdict and do not run again. A verdict is given only on a run that logged no main-tier record,
+so every wrong verdict is silent, but for these rules. Before each round's runs, every path the
+world knows exist that a run can import (its last part a module's name, in any directory, since a
+test can put any directory on `sys.path`, one whose name has a dot too) and that the build does not
+hold is asked for (`ask.ask_unbuilt`), and the world built again: a name known only to exist with no
+extension (it may be a package's directory, which the builder does not make), or a module known only
+by name below a name the builder takes for the checkout's own state (a package named `venv`), where
+it makes nothing so known. An import of such a
+module fails in the reconstruction alone, and the hooks log it only at the any tier (`nomodule`),
+only for a package directly in the root or `src`, and not for a finder called directly
+(`PathFinder.find_spec`, `FileFinder.find_spec`, `imp.find_module`): no run gets a verdict in a
+round that leaves such a path (`unbuilt_left`). The runner counts every record of a run and keeps
+the first 5,000 distinct ones: a run that reached that number and counted more stub imports, or more
+failed imports (`nomodule`), than the records kept show gets none either. Nor does a run whose
+missing names reach the 50 the runner reads from its output, by kind, stopping once it holds 50 (a
+missing module it reports after them goes unread: `ask.names_capped`; `ghostrepo grade`, which has
+the whole output, reads every name). A name a package of the run's tree lacks ("cannot import name
+'N' from 'M'") where neither the tree nor the reconstruction before the patch has a module `M.N` is
+asked for as the module `M.N` (`ask.submodules_missing`): `from M import N` of a submodule the
+reconstruction lacks fails so, the owner asked for the name finds no definition of it, and a
+definition of `N` elsewhere in the tree is no answer. A module the real checkout
+has as a directory without a module file (a namespace package's portion) is not one the repository
+lacks: a request for it is answered with the listing of every portion (`Oracle.module_dirs`), and
+the owner finds a module as the run's path orders the roots (the root, `src`, then the environment's
+import roots). The real verdict is that of the same patch graded in a copy of the real checkout, in
+the same environment, rebuilt as the held-out run built it (with the packages it added that its
+environment held; where its distributions cannot be listed, each package must install on its own).
+Where those packages are here and the gold patch applies, a pair of base and gold runs whose
+outcomes do not tell base from gold (no required fail-to-pass test passes on gold and not on base)
+is run twice more, and the first pair that tells them apart is kept if most of the three do, else
+the first, as `dyn_run.py` confirms a task (`validation_reruns`): only the outcomes decide which
+pair is kept. A real base or gold run that was stopped (its return code not a number) is no ground
+truth, even where every test had its outcome. A task it does not reproduce (such a package is
+missing, or the pair kept does not reproduce it: the gold patch does not pass, or the base does not
+fail a required fail-to-pass test, the held-out run's own condition, each with ground truth) is left
+out, and so is a candidate the held-out analysis gives no real verdict. A run in a patched copy (a
+candidate's, or the gold patch's) that probes a directory the patch emptied there, or lists the one
+above it, where the reconstruction had that directory whole or an earlier answer listed it, asks for
+what no answer reaches (the builder leaves the emptied directory unknown): it stays without a
+verdict, and is listed apart (`emptied_dir_stalls`) where it has no other record (no missing name to
+ask about, no path asked for before the runs that the build lacks, no record past the 5,000 the
+runner keeps and no missing name past the 50 it reads). Where neither holds, the directory is asked
+for (`ask.emptied_unlisted`), and the run runs again.
 
 ### 5. Reward-fidelity audit
 
@@ -608,15 +635,15 @@ audit decided which modules belong to the repository from the real repository's 
 pipeline without the repository does not have. Since `e5eb882`, before the first freeze, the harness
 and `ghostrepo grade` decide it without that list (`RepoTops` in `ghostrepo/runner.py`). A module is
 the repository's when the reconstruction has its top-level name at an import root (its root, `src/`,
-and in the audit's harness the task's other import roots) or the trace showed it. Otherwise it is
-not, where the reconstruction knows its import roots whole, and elsewhere it is unless the
-environment can import it. A package the reconstruction lacks entirely therefore counts as the
-repository's unless the reconstruction knows its import roots whole or the environment can import
-it. The four runs on frozen harnesses used this check. In the development audit, the module check
-alone withheld 1,220 candidate verdicts; in 82 of them the failed import was not logged at run time
-(the package was absent from the reconstruction), and answering those would have added 30 silent errors
-(streamlink, whose package sits under `src/`). A **silent error** is a verdict that differs from the
-real repository's on a run that logged no main-tier signal.
+and in the audit's harness and `scripts/ask_run.py` the task's other import roots) or the trace
+showed it. Otherwise it is not, where the reconstruction knows its import roots whole, and elsewhere
+it is unless the environment can import it. A package the reconstruction lacks entirely therefore
+counts as the repository's unless the reconstruction knows its import roots whole or the environment
+can import it. The four runs on frozen harnesses used this check. In the development audit, the
+module check alone withheld 1,220 candidate verdicts; in 82 of them the failed import was not logged
+at run time (the package was absent from the reconstruction), and answering those would have added
+30 silent errors (streamlink, whose package sits under `src/`). A **silent error** is a verdict that
+differs from the real repository's on a run that logged no main-tier signal.
 A test whose outcome varies from run to run can make such a difference by chance (cause F in
 [heldout_causes.md](../results/heldout_causes.md): a pass drawn in the reconstruction against a
 failure drawn in the real checkout). In results of a `dyn_run.py` that made these runs again (step
