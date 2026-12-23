@@ -50,12 +50,24 @@ measured:
   to it, removing, moving, linking, changing or entering it) (see Files below). The real repository
   cannot hold a path that the process or the patch removed, one whose nearest path above it that the
   reconstruction has is a regular file or a directory it has whole, or one at or below a path the
-  verifier footprint's run found missing or (since `499e641`) a directory this process made where
+  verifier footprint's run found missing (in disclosure on demand, one the owner said is missing,
+  but not one through a name the builder takes for the checkout's own state, as `.git` or `venv`,
+  which it drops from what is known missing: a miss there is a data gap, and the start stalls on it)
+  or (since `499e641`) a directory this process made where
   the real repository has nothing (unless a process of the run may have moved something there): a
   miss there is logged at the any tier (`nofile`). A2 is still assumed for a failed import of an
   unknown submodule of a package the reconstruction has, which is logged at the any tier
   (`nomodule`; an unknown module of the repository is caught only after the run,
-  [Reward-fidelity audit](method.md#5-reward-fidelity-audit)), for what tools probe, read and use
+  [Reward-fidelity audit](method.md#5-reward-fidelity-audit)). In disclosure on demand such a module
+  may be known: an owner's listing names it below a name the builder takes for the checkout's own
+  state (a package named `venv`), and the builder makes nothing known only by name there, so the
+  import fails in the reconstruction alone, with only `nomodule` logged. `scripts/ask_run.py` gives
+  such a run no verdict and asks for the module (`ask.unbuilt_modules`); `ghostrepo grade` reads no
+  world and gives it its verdict (open). Nor does the owner say that a module the real checkout has
+  as a directory without a module file (a namespace package's portion) is missing (it lists the
+  directory instead): before `Oracle.module_dir`, a run whose import of one failed in the
+  reconstruction got a verdict once the owner had said so. A2 is assumed too for what tools probe,
+  read and use
   for their own ends, for the uses that are quiet because they come out the same unless the real
   repository holds a regular file where a directory is made or a directory where a file is written
   or removed (see Files), and for what the hooks do not see (the open holes under Files). Listings
@@ -358,7 +370,14 @@ script, and fall into three classes.
   the review of the change that unmakes directories a footprint knows only to exist, `d7bfb2e`, and
   left open); a data file known to exist but never shown is written empty, so size probes read 0
   bytes, and a module known only to exist is a one-line stub of 28 bytes, an `__init__.py` one of 30
-  (`858f98e`), whose size a probe reads with nothing logged; a file shown whole loses its carriage
+  (`858f98e`), whose size a probe reads with nothing logged. So is each file an owner's listing names
+  in disclosure on demand that the world knew nothing else of, and `scripts/ask_run.py` asks for
+  listings no run's listing asked for: the directory above a path found missing, in a round after one
+  that disclosed nothing a run can act on, so that a test that makes up a new name each run finds the
+  next one known missing (the review of that change found the reach; it is open, as the fix belongs
+  in the hooks), and the root, listed so above a name made up there, is then whole, so that a listing
+  of it shows the reconstruction's own manifests (`.ghost_*`, below) with nothing logged; a file
+  shown whole loses its carriage
   returns and gains a final newline (repros in `redteam/filesystem/`); a world knows no modes and
   no links, so a file is written without its execute bit and a tracked link as a plain file, and a
   probe of either (`os.access`, `lstat`, `chmod --reference`, `realpath`) answers for a plain,
@@ -589,11 +608,16 @@ list names ([self-audit log](self-audit.md#self-audit-log)). What the fixes leav
   it can be judged whole and the link's path known absent, as a test directory that holds one is in
   every regime but the control: a use of a path through the link then logs `nofile` (any tier) at
   most, and a listing of that directory lacks the link with nothing logged, so a run that does
-  either can differ from the real run with no main-tier record. This hole was found after the
-  held-out holes were fixed and is open: the harness frozen for the second held-out set (`23638ed`)
-  does not fix it. A fix, written before the second held-out run and not part of its harness, was
-  reviewed after it; the review found uses of a path through a left-out link that its hooks still
-  missed and directories its build did not make or made wrongly, so it is not merged
+  either can differ from the real run with no main-tier record. (An owner's listing in disclosure on
+  demand does not take a directory that holds such a link for whole, nor one that holds a directory
+  with no file below it, version control, a virtual environment, a cache, `PKG-INFO`, or bytecode or
+  package metadata that no build copies, which no build makes either, nor one whose own path has a
+  name below which the builder makes nothing: `Oracle.holds_unlisted` in `ghostrepo/ask.py`.) This
+  hole was found after the held-out holes were fixed and is open: the harness frozen for the second
+  held-out set (`23638ed`) does not fix it. A fix, written before the second held-out run and not
+  part of its harness, was reviewed after it; the review found uses of a path through a left-out
+  link that its hooks still missed and directories its build did not make or made wrongly, so it is
+  not merged
   ([`results/heldout2_freeze.txt`](../results/heldout2_freeze.txt), [self-audit](self-audit.md)). 2
   of the development data's 120 repositories track links to directories: qibo, under `doc/`, which
   its tests do not use, and toil (`examples` -> `src/toil/test/docs/scripts/`), whose task never

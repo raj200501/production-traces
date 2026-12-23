@@ -341,6 +341,58 @@ come to a median 26 KB of JSON per task, 28% of the size of the repository's Pyt
 the source it discloses; the "Python source disclosed" column under [Reward fidelity](dev-audit.md#reward-fidelity)
 does not count them.
 
+Disclosure on demand (`ghostrepo/ask.py`, `scripts/ask_run.py`) is not one of the audit's regimes. It
+starts from a world (`empty`: only what every regime has whole; `trace_f0`; `stitch_all`), grades
+the base, the gold patch and every candidate in its reconstruction, and answers each run that
+abstains with what its records name, from the real checkout (the owner): the function around a gap
+(the whole file, for a gap at a line the reconstruction kept that the candidate's patched copy gave
+up because the patched file did not compile with what is known), the skeleton of a module run at
+import and of the modules it imports, a data file whole, the definitions of a name the
+reconstruction defines nowhere, whether a package has an `__init__.py`, a directory's entries (its
+files known to exist, its directories made with their entries unknown), and that a file asked for is
+missing (from the topmost missing path above it, new the first time, also where the world implies it
+already, asked for as that very path in a directory it has whole: the hooks keep a listing of a
+directory a run made there quiet only at or below a path known missing, and the copy a candidate's
+patch made may not hold that directory whole), with the static facts of each file whose code it
+discloses. An answer that makes a file whole without a new line (an empty file, or one whose lines
+were all known but not its length) is new too. A listed directory is then known whole, unless it
+holds what no listing names and no build makes: a link to a directory, a directory with no file below
+it, or a name the builder makes for no listing (version control, caches, virtual environments,
+`PKG-INFO`, and bytecode and package metadata too: a listing of the directory that holds them, known
+whole, would lack them with nothing logged; not what the install wrote, which `scripts/ask_run.py`'s
+builds copy as it is); or unless a part of its own path is one below which the builder makes nothing
+(a name it takes for the checkout's state, as a package directory `venv`, or for a file, as a
+directory named `conf.py`). Then its names are given and its other entries stay unknown. With each
+answer the world is built again, and the runs still without a verdict run again; a probe of a path
+the owner said is missing, logged at the any tier, asks nothing again. An answer of only what the
+repository lacks changes what the hooks log, not what a run does, so in the round after one that
+disclosed nothing a run can act on, a missing path asked about anew is one the runs made up anew (a
+name drawn from `uuid4`): in that round the owner also lists the directory above each such path
+(unless it holds what no listing names), so that the next name made up there is known missing. The
+rounds end when no run is left to ask about (`verdicts`: each has a verdict, or is one that does not
+run again), when a round discloses nothing new (`nothing_new`), when a round after one that
+disclosed nothing a run can act on discloses nothing a run can act on either (`absent_only`: the next
+round's runs would do the same, as long as a run does the same in the same reconstruction; a run
+whose names or outcome vary from run to run can be stopped there where a later round would have
+graded it), or after 60 rounds (`GHOST_ASK_ROUNDS`; `capped`). A patch the reconstruction cannot
+take, and a run stopped before every required test had an outcome with no signal to ask about, get
+no verdict and do not run again. A verdict is given only on a run that logged no main-tier record, so
+every wrong verdict is silent, but for one more rule: a run whose only record of a failed import is
+at the any tier (`nomodule`), of a module the world knows the repository has and the reconstruction
+lacks, gets none (the builder makes nothing a listing named below a name it takes for the
+checkout's own state, as a package named `venv`, so such an import fails in the reconstruction
+alone), and asks for the module. A module the real checkout has as a directory without a module
+file (a namespace package's portion) is not one the repository lacks: a request for it is answered
+with that directory's listing. The real verdict is that of
+the same patch graded in a copy of the real checkout, in the same environment, rebuilt as the
+held-out run built it (with the packages it added that its environment held): a task it does not
+reproduce (such a package is missing, the gold patch does not pass, or the base does not fail a
+required fail-to-pass test, the held-out run's own condition) is left out, and so is a candidate
+the held-out analysis gives no real verdict. A run in a candidate's patched copy that probes a
+directory the patch emptied there, or lists the one above it, asks for what no answer reaches (the
+builder leaves the emptied directory unknown): it stays without a verdict, and is listed apart
+(`emptied_dir_stalls`).
+
 ### 5. Reward-fidelity audit
 
 For each task, `scripts/dyn_run.py`:

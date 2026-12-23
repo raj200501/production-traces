@@ -386,11 +386,24 @@ names the directory. `dyn_heldout.tar.gz` and `dyn_devfrozen.tar.gz` work the sa
   real repository at a fixed grain: the function around a gap; for code that runs at import, the
   module's skeleton and those of the modules it imports; a data file whole; a directory's entries,
   the directories among them made with their own entries unknown (the listed directory is then
-  whole, and a namespace package if no `__init__.py` is among them); whether a package has an
-  `__init__.py` (asked, with the file, when a name is missing from a package whose `__init__.py` is
-  unknown); and the static facts of each file it discloses. Every disclosed line is listed by
-  number, so what was disclosed and why can be audited. The [quickstart](examples/quickstart) shows
-  it end to end; its coverage on the audit's tasks is not reported here.
+  whole, and a namespace package if no `__init__.py` is among them, unless it holds what no listing
+  names and no build makes: a link to a directory, a directory with no file below it, version
+  control, a virtual environment, a cache, `PKG-INFO`, or bytecode or package metadata that no build
+  copies; or unless a part of its own path is one below which the builder makes nothing, as a
+  package directory named `venv`, whose modules a failed import then asks for: `scripts/ask_run.py`
+  gives no verdict on a run whose import of a module the world knows exists failed with only an
+  any-tier record); whether a module is missing (not one the real repository has as a directory
+  with no module file, a namespace package's portion, which it lists); whether a package has an
+  `__init__.py`, which a name missing from a package whose `__init__.py` is unknown asks as well as
+  for the file; that a file asked for is missing (recorded the first time, also where the world
+  implied it); for a gap at a line the reconstruction has but the
+  copy a candidate patch made gave up (the patched file did not compile with what is known), the
+  whole file; and the static facts of each file it discloses. In `scripts/ask_run.py`, a round after
+  one that disclosed nothing a run can act on (only paths the repository lacks) also lists the
+  directory above each path found missing anew, so that a test that makes up a new name each run
+  (a uuid4) finds the next one known missing. Every disclosed line is listed by number, so what was
+  disclosed and why can be audited. The [quickstart](examples/quickstart) shows it end to end; its
+  coverage on the audit's tasks is not reported here.
 * **The verifier footprint.** The lines the tests execute on the base and the gold-patched
   repository, made syntactically whole, at line or function grain (`ghostrepo/footprint.py`). It is a
   disclosure rule, not a guarantee: at line grain the gold patch passes in 58 of 102
@@ -511,7 +524,8 @@ names the directory. `dyn_heldout.tar.gz` and `dyn_devfrozen.tar.gz` work the sa
   least 20 phrases), leaving out one at a time, with `spearman()` of `scripts/llmfill_fidelity.py`
   and its defaults (10,000 permutations, seed 0); [Reproduce](docs/reproduce.md) gives the command.
 * Disclosure on demand (`ghostrepo/ask.py`) is shown end to end on the quickstart; its coverage and
-  cost on the audit's tasks are not reported here.
+  cost on the audit's tasks are not reported here. A protocol for measuring them on the held-out
+  sets' graded tasks, written before that run, is [results/ask_protocol.md](results/ask_protocol.md).
 
 ## Relation to [trace-contract](https://github.com/raj200501/trace-contract)
 
