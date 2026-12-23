@@ -137,7 +137,8 @@ on them ([reproduced](docs/running.md#holes-a-hands-on-review-reproduced),
 
 * Patches a policy writes inside a rebuild: every candidate was written in the real repository.
 * Disclosure on demand at scale: run on 18 tasks, none of sets 2 and 3. A run on 152 tasks of sets
-  2 and 3, fixed in advance with the hash of every input, started on 2026-12-23
+  2 and 3, fixed in advance with the hash of every input, was started on 2026-12-23 and stopped
+  after 14 tasks when the work ended; none of its results was read or is reported
   ([protocol](results/ask_protocol.md), [freeze record](results/ask_freeze.txt)).
 * A setting with no test patch, and no reference fix to choose the tests that count.
 * Languages other than Python; build time; long test suites.
