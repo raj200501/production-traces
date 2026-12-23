@@ -106,8 +106,18 @@ def _run(py, root, log, env, *args):
     return out, [r.replace(rr, "").replace(str(root) + os.sep, "") for r in recs]
 
 
+# pytest's own lookup while it collects fixtures: before 8.4, pytest asks every attribute of a test
+# module for _pytestfixturefunction, and a partial module the test module imports logs that lookup as
+# undef (in a task environment with such a pytest the grader then abstains; the audit installs a
+# task's pytest as of the task's date, 8.3.2 at the latest). Which pytest uv's cache gives the 3.9
+# environment varies, and what these cases test does not depend on it.
+PYTEST_PROBE = "._pytestfixturefunction"
+
+
 def _main(recs):
-    return [r for r in recs if r.split(" ", 1)[0] in SIGNAL_MAIN]
+    """The main-tier records, less pytest's fixture probe (PYTEST_PROBE)."""
+    return [r for r in recs if r.split(" ", 1)[0] in SIGNAL_MAIN
+            and not (r.startswith("undef ") and r.endswith(PYTEST_PROBE))]
 
 
 def _k_run(tmp_path, py, files, *args):

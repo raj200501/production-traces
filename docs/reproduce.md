@@ -35,7 +35,10 @@ on the Python that runs them and on a CPython 3.9 (`GHOST_PY39`, else
 the one `uv python find 3.9` finds, else `python3.9` on `PATH`); without one, the 3.9 cases are
 skipped with the reason. The 3.9 cases run in a virtual environment made from it with pytest >= 8
 installed from uv's cache (`--offline`), as a task environment has pytest; where uv cannot make one,
-the cases that need pytest on 3.9 are skipped with the reason. The published numbers come from the
+the 3.9 cases are skipped with the reason. Which pytest that is depends on the cache (an audit run
+caches a task's pytest as of its date, 8.3.2 at the latest); before 8.4, pytest asks every module a
+test module imports for `_pytestfixturefunction` while it collects fixtures, which a partial module
+logs as undef, and the cases that compare records leave that one out. The published numbers come from the
 audit run before `1944dc8`; at HEAD,
 `dyn_run.py` gives the whole-file baselines and the control the footprint's tree facts, so those rows
 will differ. It also
