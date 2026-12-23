@@ -254,7 +254,10 @@ left out. Optional keys such as `files_exist`, `dirs_exist`, `complete_dirs` and
 assert what exists or is absent, and a wrong one can turn into silent errors: emit them only where
 the trace proves them. `build` ignores the world's lines on verifier paths (test files,
 `conftest.py`, pytest configuration) and takes the verifier only from the checkout `--verifier-from`
-names: without that flag the ghost holds no test files.
+names: without that flag the ghost holds no test files. [Rebuilding a repository from your own
+traces](docs/own-traces.md) says how to write the converter for another agent's tools, what each
+fact claims and what to leave out; [examples/own_traces](examples/own_traces/README.md) runs one
+end to end.
 
 Python 3.10 or later (on Debian or Ubuntu, `apt install python3-venv` first). From the repository
 root:
@@ -615,6 +618,9 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
   repositories' clones, what the holes known open could have touched
   ([development](results/known_open_devfrozen.json), [held-out set
   1](results/known_open_heldout.json), [held-out set 2](results/known_open_heldout2.json)).
+* [Rebuilding a repository from your own traces](docs/own-traces.md): the converter for another
+  agent's traces, what each fact in a world claims and what to leave out, with
+  [an example](examples/own_traces/README.md) run end to end.
 * [Soundness contract](docs/soundness.md): what a run that logged nothing guarantees, under which
   assumptions, and the [known holes](docs/soundness.md#known-holes).
 * [Self-audit log](docs/self-audit.md): every flaw the reviews found, how, and its fix, or that it
@@ -629,7 +635,7 @@ What a pipeline must supply to grade with a ghost, and what the audit used:
 
 * Python repositories and one trace format only: SWE-agent trajectories as
   `nebius/SWE-agent-trajectories` stores them; other traces need an adapter that writes the world
-  file ([Scope](#try-it)).
+  file ([Scope](#try-it), [your own traces](docs/own-traces.md)).
 * One task per repository in the dynamic audit; candidates come from the same agent family.
 * A1 and A2 are assumptions, and they leak more than their wording suggests. Hidden import-time side
   effects, hidden class-level code, files nobody mentioned and existence probes can change a verdict
